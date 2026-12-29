@@ -1,0 +1,18 @@
+# 비밀번호·키
+*.pem
+*.key
+*.ppk
+.env
+.env.*
+
+# 대화 기록·AI 도구 기록
+.claude/
+.remember/
+.claude-mem/
+*.jsonl
+CLAUDE.local.md
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
