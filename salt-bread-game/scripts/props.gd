@@ -76,6 +76,8 @@ static func build_fixture(model: String, s: Vector3, spec: Dictionary) -> Node3D
 		"workbench": _workbench(root, s)
 		"scale": _scale(root, s)
 		"mixer": _mixer(root, s)
+		"divider": _divider(root, s)
+		"reserve_shelf": _reserve_shelf(root, s)
 		"proofer": _proofer(root, s)
 		"oven": _oven(root, s)
 		"pan_rack": _pan_rack(root, s)
@@ -548,13 +550,22 @@ static func num(v: float) -> String:
 ## 벽에 붙인 레시피 종이. 내용은 data 의 recipes 에서 읽는다.
 ## 레시피 종이 내용 (벽에 붙인 종이와 크게 보기 화면이 같은 글을 쓴다)
 static func recipe_lines(recipe_id: String) -> PackedStringArray:
-	var recipe: Dictionary = GameData.section("recipes").get(recipe_id, {})
+	var recipe: Dictionary = GameData.current_recipe() if recipe_id == "" else GameData.recipe(recipe_id)
 	var names := GameData.section("ingredients")
 	var lines := PackedStringArray()
 	var targets := GameData.recipe_targets(recipe)
 	for id in targets:
 		var info: Dictionary = names.get(id, {})
-		lines.append("%s   %s g" % [str(info.get("name", id)), num(float(targets[id]))])
+		var adj := float((recipe.get("adjust", {}) as Dictionary).get(id, 1.0))
+		var note := ""
+		if adj < 1.0:
+			note = " (예약 요청: %d%% 덜)" % roundi((1.0 - adj) * 100.0)
+		elif adj > 1.0:
+			note = " (예약 요청: %d%% 더)" % roundi((adj - 1.0) * 100.0)
+		lines.append("%s   %s g%s" % [str(info.get("name", id)), num(float(targets[id])), note])
+	if recipe.has("cheese_per_piece"):
+		var cpp := float(recipe.get("cheese_per_piece", 10))
+		lines.append("%s   %s g (한 개에 %s g)" % [str((names.get("cheese", {}) as Dictionary).get("name", "치즈")), num(cpp * GameData.pieces(recipe)), num(cpp)])
 	var steps: Array = recipe.get("steps", [])
 	if not steps.is_empty():
 		lines.append("")
@@ -564,12 +575,14 @@ static func recipe_lines(recipe_id: String) -> PackedStringArray:
 
 
 static func recipe_title(recipe_id: String) -> String:
-	var recipe: Dictionary = GameData.section("recipes").get(recipe_id, {})
+	var recipe: Dictionary = GameData.current_recipe() if recipe_id == "" else GameData.recipe(recipe_id)
+	if str(recipe.get("res_label", "")) != "":
+		return "예약 · %s · %d개" % [str(recipe.get("res_label", "")), GameData.pieces(recipe)]
 	return "%s · %d개" % [str(recipe.get("name", "레시피")), GameData.pieces(recipe)]
 
 
 static func recipe_note(recipe_id: String) -> String:
-	var recipe: Dictionary = GameData.section("recipes").get(recipe_id, {})
+	var recipe: Dictionary = GameData.current_recipe() if recipe_id == "" else GameData.recipe(recipe_id)
 	return "허용 오차 ±%s%%" % num(float(recipe.get("tolerance_percent", 5)))
 
 
@@ -869,6 +882,11 @@ static func build_item(spec: Dictionary) -> Node3D:
 		"cup": _cup(root, spec)
 		"takeout_bag": _takeout_bag(root, size)
 		"bread_plate": _bread_plate(root, spec)
+		"cheese": _cheese(root, size)
+		"reserve_box": _reserve_box(root, size)
+		"scrubber": _scrubber(root, size)
+		"cloth": _cloth(root, size)
+		"mop": _mop(root, size)
 		_:
 			box(root, size, Vector3.ZERO, mi_(str(spec.get("material", "plastic_white")), color), 0.004)
 	return root
@@ -1102,3 +1120,95 @@ static func build_poster(r: Node3D) -> void:
 	b.pixel_size = 0.00105
 	for x: float in [-0.22, 0.22]:
 		cyl(r, 0.01, 0.008, Vector3(x, 0.32, 0.008), m("plastic", "#c0392b"), Vector3(90, 0, 0), 12)
+
+
+## 분할기: 스테인리스 받침장 + 위 작업판, 뒤 기둥에 달린 둥근 누름판("Head", divider_logic.gd 가 내림), 앞 조작판
+static func _divider(r: Node3D, s: Vector3) -> void:
+	var h := s * 0.5
+	var steel := m("steel")
+	box(r, Vector3(s.x, s.y - 0.04, s.z), Vector3(0, -0.02, 0), steel, 0.01)
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			box(r, Vector3(0.05, 0.04, 0.05), Vector3(sx * (h.x - 0.05), -h.y + 0.02, sz * (h.z - 0.05)), m("rubber"), 0.008)
+	# 문 + 손잡이
+	box(r, Vector3(s.x - 0.06, s.y - 0.3, 0.012), Vector3(0, -0.06, h.z + 0.004), steel, 0.004)
+	box(r, Vector3(0.14, 0.014, 0.02), Vector3(0, h.y - 0.24, h.z + 0.016), m("steel_dark"), 0.004)
+	# 위 작업판 (분할한 조각이 놓이는 곳)
+	box(r, Vector3(s.x - 0.04, 0.012, s.z - 0.12), Vector3(0, h.y + 0.006, 0.03), m("steel_dark"), 0.003)
+	# 뒤 기둥 + 누름판
+	box(r, Vector3(0.1, 0.5, 0.08), Vector3(0, h.y + 0.25, -h.z + 0.05), steel, 0.01)
+	box(r, Vector3(0.06, 0.04, 0.24), Vector3(0, h.y + 0.46, -h.z + 0.17), steel, 0.008)
+	var head := Node3D.new()
+	head.name = "Head"
+	head.position = Vector3(0, h.y + 0.36, 0.03)
+	r.add_child(head)
+	cyl(head, 0.03, 0.12, Vector3(0, 0.06, 0), steel, Vector3.ZERO, 16)
+	cyl(head, 0.17, 0.03, Vector3(0, -0.015, 0), steel, Vector3.ZERO, 40)
+	# 칸 나누는 날 (누름판 아래 별 모양)
+	for i in 6:
+		box(head, Vector3(0.33, 0.02, 0.004), Vector3(0, -0.04, 0), m("steel_dark"), 0.001, Vector3(0, i * 30.0, 0))
+	# 조작판
+	box(r, Vector3(0.22, 0.08, 0.02), Vector3(0, h.y - 0.08, h.z + 0.01), m("plastic_dark"), 0.006)
+	cyl(r, 0.014, 0.012, Vector3(-0.05, h.y - 0.08, h.z + 0.024), m("button_green"), Vector3(90, 0, 0), 20)
+	cyl(r, 0.014, 0.012, Vector3(0.0, h.y - 0.08, h.z + 0.024), m("button_red"), Vector3(90, 0, 0), 20)
+	var lamp := cyl(r, 0.008, 0.01, Vector3(0.06, h.y - 0.08, h.z + 0.024), m("plastic_dark"), Vector3(90, 0, 0), 12)
+	lamp.name = "Lamp"
+	var tag := label(r, "분할기", Vector3(0, h.y - 0.17, h.z + 0.012), 40, Color("#33302c"))
+	tag.pixel_size = 0.0007
+
+
+## 수세미: 노란 스펀지 + 위에 초록 거친 면
+static func _scrubber(r: Node3D, s: Vector3) -> void:
+	box(r, Vector3(s.x, s.y * 0.7, s.z), Vector3(0, -s.y * 0.15, 0), mi_("plastic_white", Color("#f2c94c")), 0.008)
+	box(r, Vector3(s.x, s.y * 0.3, s.z), Vector3(0, s.y * 0.35, 0), mi_("rubber", Color("#3c7a3a")), 0.004)
+
+
+## 행주: 접힌 흰 천 + 파란 줄
+static func _cloth(r: Node3D, s: Vector3) -> void:
+	box(r, s, Vector3.ZERO, mi_("plastic_white", Color("#f4f1ea")), 0.005)
+	for i in 2:
+		box(r, Vector3(s.x + 0.002, s.y + 0.001, 0.012), Vector3(0, 0, -s.z * 0.3 + i * 0.022), mi_("plastic_white", Color("#4a78b0")), 0.001)
+
+
+## 밀대 걸레: 긴 자루 + 아래 납작한 머리 + 회색 걸레
+static func _mop(r: Node3D, s: Vector3) -> void:
+	var h := s * 0.5
+	cyl(r, 0.012, s.y - 0.04, Vector3(0, 0.02, 0), mi_("plastic_white", Color("#3a6fa8")), Vector3.ZERO, 12)
+	cyl(r, 0.016, 0.06, Vector3(0, h.y - 0.03, 0), mi_("rubber"), Vector3.ZERO, 12)
+	box(r, Vector3(s.x, 0.025, s.z * 0.7), Vector3(0, -h.y + 0.04, 0), mi_("plastic_white", Color("#3a6fa8")), 0.006)
+	box(r, Vector3(s.x + 0.01, 0.03, s.z), Vector3(0, -h.y + 0.015, 0), mi_("plastic_white", Color("#b9b5ad")), 0.008)
+
+
+## 치즈 블록: 노란 덩어리 + 비닐 띠 + 이름
+static func _cheese(r: Node3D, s: Vector3) -> void:
+	box(r, s, Vector3.ZERO, mi_("butter", Color("#f2b84b")), 0.004)
+	box(r, Vector3(s.x * 0.5, s.y + 0.002, s.z + 0.002), Vector3(-s.x * 0.2, 0, 0), mi_("foil", "#e8e2f0"), 0.004)
+	label(r, "치즈", Vector3(-s.x * 0.2, s.y * 0.5 + 0.0025, 0), 40, Color("#b0402a"), Vector3(-90, 0, 0))
+
+
+## 예약 선반: 나무 틀 두 단 + 칸마다 카드, 위에 "예약" 판
+static func _reserve_shelf(r: Node3D, s: Vector3) -> void:
+	var h := s * 0.5
+	var wood := m("wood_light")
+	for sx: float in [-1.0, 1.0]:
+		box(r, Vector3(0.025, s.y, s.z), Vector3(sx * (h.x - 0.0125), 0, 0), wood, 0.004)
+	box(r, Vector3(s.x, s.y, 0.015), Vector3(0, 0, -h.z + 0.0075), m("wood"), 0.003)
+	for i in 3:
+		var y := -h.y + 0.03 + float(i) * 0.56
+		box(r, Vector3(s.x - 0.05, 0.025, s.z - 0.02), Vector3(0, y + 0.0125 - 0.025, 0.005), wood, 0.004)
+	for i in 4:
+		var row := i / 2
+		var col := i % 2
+		var card := label(r, "예약 칸", Vector3((float(col) - 0.5) * s.x * 0.48, -h.y + 0.018 + float(row) * 0.56, h.z + 0.004), 30, Color("#4a3020"))
+		card.name = "SlotCard%d" % i
+		card.pixel_size = 0.0006
+	box(r, Vector3(0.36, 0.09, 0.015), Vector3(0, h.y - 0.05, h.z + 0.01), m("wood"), 0.004)
+	var t := label(r, "예약", Vector3(0, h.y - 0.05, h.z + 0.019), 64, Color("#f6e8cc"))
+	t.pixel_size = 0.0008
+
+
+## 예약 상자: 크라프트 종이 상자 + 뚜껑 띠 + 끈
+static func _reserve_box(r: Node3D, s: Vector3) -> void:
+	box(r, s, Vector3.ZERO, mi_("kraft"), 0.006)
+	box(r, Vector3(s.x + 0.004, 0.02, s.z + 0.004), Vector3(0, s.y * 0.5 - 0.01, 0), mi_("kraft", Color("#b98a55")), 0.004)
+	box(r, Vector3(0.016, s.y + 0.003, s.z + 0.003), Vector3(s.x * 0.38, 0, 0), mi_("plastic_white", Color("#b03030")), 0.002)

@@ -29,6 +29,9 @@ var quality: Dictionary = {}
 ## 성형 상태
 var flatten := 0.0  ## 0 = 덩어리, 1 = 길쭉한 삼각형으로 다 밀림
 var butter_g := 0.0
+var cheese_g := 0.0  ## 치즈 소금빵: 말 때 넣은 치즈 (g)
+var recipe_id := ""  ## 어느 레시피 볼에서 나온 반죽인지 (치즈 소금빵 반죽이면 치즈를 올리라고 알려 줌)
+var res_info: Dictionary = {}  ## 예약 주문용으로 만든 반죽이면 그 주문 {id, label, ...}
 var roll := 0.0  ## 0 → 1 넓은 쪽부터 말린 정도
 var rolled := false  ## 끝까지 말아서 모양이 굳음
 var rolling_now := false  ## 지금 손으로 말고 있음 (아니면 덜 말린 부분이 풀린다)
@@ -37,6 +40,10 @@ var baked_sec := 0.0
 var _bake_mat: StandardMaterial3D
 ## 구운 뒤 위에 소금을 뿌렸는지
 var salted := false
+var bake_day := -1  ## 구운 날 (처음 오븐에 들어간 날)
+var age_days := 0  ## 구운 지 며칠 (1 = 딱딱, 2 = 곰팡이)
+var _flies: Array[Node3D] = []
+var _fly_t := 0.0
 var _log_r := 0.0
 var _log_len := 0.0
 var _skirt_mi: MeshInstance3D  ## 바닥에 버터가 녹아 튀겨진 바삭한 테두리 (구울 때 생김)
@@ -51,6 +58,9 @@ var _shape_root: Node3D
 var _sheet_mi: MeshInstance3D
 var _log_mi: MeshInstance3D
 var _butter_mi: MeshInstance3D
+var _cheese_mi: MeshInstance3D
+var _cheese_ends: Array[MeshInstance3D] = []
+static var _cheese_mat: StandardMaterial3D
 var _box: BoxShape3D
 var _col: CollisionShape3D
 var _key := ""
@@ -73,6 +83,8 @@ static func spawn(parent: Node, data: Dictionary, bottom_pos: Vector3) -> RigidB
 	d.set("contents", c.duplicate())
 	d.set("measure_result", mr.duplicate(true))
 	d.set("quality", q.duplicate())
+	d.set("recipe_id", str(data.get("recipe_id", "")))
+	d.set("res_info", (data.get("res_info", {}) as Dictionary).duplicate(true))
 	d.set("impact_sound", str((GameData.section("sounds").get("impact_by_model", {}) as Dictionary).get("dough", "")))
 	d.call("_build")
 	d.position = bottom_pos + Vector3.UP * (float(d.get("dome_height")) * 0.5 + 0.002)
@@ -92,6 +104,8 @@ func portion(frac: float) -> Dictionary:
 		"proof": proof,
 		"measure_result": measure_result,
 		"quality": quality,
+		"recipe_id": recipe_id,
+		"res_info": res_info,
 	}
 
 
@@ -135,7 +149,7 @@ func add_flatten(amount: float) -> void:
 	if rolled or roll > 0.001 or baked_sec > 0.0:
 		return
 	flatten = clampf(flatten + amount, 0.0, 1.0)
-	_rebuild()
+	_soon_rebuild()
 
 
 ## 밀린 반죽 넓은 쪽에 버터 올리기. 올릴 수 없으면 false.
@@ -147,13 +161,29 @@ func add_butter(g: float) -> bool:
 	return true
 
 
+## 밀린 반죽에 치즈 올리기 (치즈 소금빵). 버터와 같이, 말기 전에. 올릴 수 없으면 false.
+func add_cheese(g: float) -> bool:
+	if not is_sheet() or cheese_g > 0.0 or roll > 0.001:
+		return false
+	cheese_g = g
+	_rebuild()
+	return true
+
+
+## 치즈 소금빵인지
+func is_cheese() -> bool:
+	return cheese_g > 0.0
+
+
 func add_roll(amount: float) -> void:
 	if not is_sheet():
 		return
 	roll = clampf(roll + amount, 0.0, 1.0)
 	if roll >= 1.0:
 		_finish_roll()
-	_rebuild()
+		_rebuild()
+	else:
+		_soon_rebuild()
 
 
 func _finish_roll() -> void:
@@ -176,8 +206,8 @@ func shape_score() -> float:
 
 ## 레시피 기준 한 조각 목표 무게
 static func piece_target_g() -> float:
-	var recipe_id := str(GameData.section("process").get("recipe", ""))
-	var recipe: Dictionary = GameData.section("recipes").get(recipe_id, {})
+	var recipe_id := GameData.selected_id()
+	var recipe: Dictionary = GameData.recipe(recipe_id)
 	var ing: Dictionary = GameData.recipe_targets(recipe)
 	var sum := 0.0
 	for id in ing:
@@ -186,11 +216,14 @@ static func piece_target_g() -> float:
 
 
 func weight_grams() -> float:
-	return grams + butter_g
+	return grams + butter_g + cheese_g
 
 
 func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
+	# 겹쳐 있다 튕겨 나가도 멀리 날아가 사라지지 않게 속도를 묶는다
+	if not freeze and linear_velocity.length() > 3.0:
+		linear_velocity = linear_velocity.normalized() * 3.0
 	# 끝까지 안 말고 손을 떼면 말린 부분이 스르르 풀린다
 	if not rolled and roll > 0.0 and not rolling_now and baked_sec <= 0.0:
 		roll = move_toward(roll, 0.0, delta * float(GameData.section("process").get("unroll_speed", 0.6)))
@@ -209,6 +242,9 @@ func _build() -> void:
 		_material.albedo_color = Color("#f2e7cf")
 		_material.vertex_color_use_as_albedo = false  # 결 명암은 구울 때부터 (bake)
 		_butter_mat = Kit.material("butter", null, false)
+		_cheese_mat = StandardMaterial3D.new()
+		_cheese_mat.albedo_color = GameData.color(GameData.section("ingredients").get("cheese", {}).get("color"), Color("#f2b84b"))
+		_cheese_mat.roughness = 0.4
 
 	_shape_root = Node3D.new()
 	add_child(_shape_root)
@@ -223,6 +259,17 @@ func _build() -> void:
 	_butter_mi.mesh = Kit.bevel_box(Vector3(0.07, 0.014, 0.016), 0.004)
 	_butter_mi.material_override = _butter_mat
 	_shape_root.add_child(_butter_mi)
+	_cheese_mi = MeshInstance3D.new()
+	_cheese_mi.mesh = Kit.bevel_box(Vector3(0.055, 0.008, 0.03), 0.003)
+	_cheese_mi.material_override = _cheese_mat
+	_shape_root.add_child(_cheese_mi)
+	# 다 말면 양 끝으로 치즈가 살짝 삐져나온다 (구우면 녹아 흘러내린 모양)
+	for i in 2:
+		var e := MeshInstance3D.new()
+		e.mesh = Kit.bevel_box(Vector3(0.02, 0.016, 0.03), 0.006)
+		e.material_override = _cheese_mat
+		_shape_root.add_child(e)
+		_cheese_ends.append(e)
 
 	_box = BoxShape3D.new()
 	_col = CollisionShape3D.new()
@@ -261,8 +308,28 @@ func _log_z(r: float, log_r: float) -> float:
 	return lerpf(d.x / 3.0, -d.x * 2.0 / 3.0, r) + log_r * 0.5
 
 
+## 밀기·말기처럼 한 프레임에 여러 번 바뀔 때: 모양은 프레임마다 한 번만 다시 만든다 (멈칫 줄이기)
+var _rebuild_queued := false
+
+
+func _soon_rebuild() -> void:
+	if not is_inside_tree():
+		_rebuild()
+		return
+	if _rebuild_queued:
+		return
+	_rebuild_queued = true
+	_do_rebuild.call_deferred()
+
+
+func _do_rebuild() -> void:
+	_rebuild_queued = false
+	if is_instance_valid(self):
+		_rebuild()
+
+
 func _rebuild() -> void:
-	var key := "%d_%d_%d_%d" % [roundi(flatten * 200.0), roundi(roll * 200.0), int(butter_g > 0.0), int(rolled)]
+	var key := "%d_%d_%d_%d" % [roundi(flatten * 120.0), roundi(roll * 120.0), int(butter_g > 0.0), int(rolled)] + "_%d" % int(cheese_g > 0.0)
 	if key == _key:
 		return
 	_key = key
@@ -300,7 +367,7 @@ func _rebuild() -> void:
 		var log_len := width * 0.95
 		_log_r = log_r
 		_log_len = log_len
-		_log_mi.mesh = _log_mesh(log_r, log_len, 1.0 + 2.0 * r)
+		_log_mi.mesh = _log_mesh(log_r, log_len, 1.0 + 2.5 * r, rolled)
 		var z := 0.0 if rolled else _log_z(r, log_r)
 		_log_mi.position = Vector3(0, 0, z)
 		_log_mi.visible = true
@@ -317,6 +384,15 @@ func _rebuild() -> void:
 	var z_cut_now := lerpf(z_wide, z_tip, roll)
 	_butter_mi.visible = butter_g > 0.0 and not rolled and z_cut_now > butter_z - 0.005
 	_butter_mi.position = Vector3(0, sheet_h + 0.006, butter_z)
+	var cheese_z := z_wide - 0.065
+	_cheese_mi.visible = cheese_g > 0.0 and not rolled and z_cut_now > cheese_z - 0.005
+	_cheese_mi.position = Vector3(0, sheet_h + 0.004, cheese_z)
+	for i in _cheese_ends.size():
+		var e := _cheese_ends[i]
+		e.visible = cheese_g > 0.0 and rolled
+		if e.visible:
+			var sx := -1.0 if i == 0 else 1.0
+			e.position = Vector3(sx * (_log_len * 0.5 - 0.004), _log_r * 0.55, 0.0)
 
 	# 높이·충돌 맞추기 (바닥 높이는 그대로 두고 위로만 커지거나 줄어듦)
 	var old_half := half_extents.y if _box.size.y > 0.0 else -1.0
@@ -332,7 +408,9 @@ func _rebuild() -> void:
 		global_position += global_basis.y * (h * 0.5 - old_half)
 
 	if rolled:
-		display_name = "성형한 반죽"
+		display_name = "성형한 치즈 반죽" if cheese_g > 0.0 else "성형한 반죽"
+	elif cheese_g > 0.0:
+		display_name = "치즈 넣은 반죽"
 	elif butter_g > 0.0:
 		display_name = "버터 올린 반죽"
 	elif flatten >= 1.0:
@@ -448,19 +526,21 @@ static func _pillow(outline: PackedVector2Array, h: float) -> ArrayMesh:
 static func log_point(t: float, a: float, r: float, length: float, turns: float) -> Vector3:
 	var taper := pow(maxf(sin(PI * t), 0.0), 0.42)
 	var phase := TAU * turns * t + a
-	var ridge := pow(0.5 + 0.5 * cos(phase), 2.0)
-	# 결 사이에 살짝 파인 홈 (감긴 반죽 경계)
-	var groove := pow(0.5 - 0.5 * cos(phase), 12.0)
-	var rr := r * taper * (0.92 + 0.13 * ridge - 0.06 * groove)
+	# 감긴 반죽 한 겹 한 겹이 둥근 마디로 볼록하고, 겹 사이 경계는 깊게 파인다
+	var f := fposmod(phase / TAU, 1.0)
+	var lobe := pow(maxf(sin(PI * f), 0.0), 0.38)
+	# 마디의 앞쪽(다음 겹에 덮이는 쪽)이 조금 더 부풀어 겹친 느낌
+	var lean := 0.05 * sin(PI * f) * (1.0 - f)
+	var rr := r * taper * (0.74 + 0.28 * lobe + lean)
 	var center_y := r * 0.78 * taper
 	var y := maxf(center_y + rr * 0.95 * sin(a), 0.0)
 	var bend := r * 0.3 * pow(2.0 * t - 1.0, 2.0)  # 양 끝이 살짝 앞으로 휘는 초승달 느낌
 	return Vector3((t - 0.5) * length, y, rr * 1.08 * cos(a) + bend)
 
 
-static func _log_mesh(r: float, length: float, turns: float) -> ArrayMesh:
-	var nt := 40
-	var na := 36
+static func _log_mesh(r: float, length: float, turns: float, fine: bool = false) -> ArrayMesh:
+	var nt := 56 if fine else 40
+	var na := 40 if fine else 32
 	var grid: Array[PackedVector3Array] = []
 	var shade: Array[PackedFloat32Array] = []
 	for i in nt + 1:
@@ -472,14 +552,16 @@ static func _log_mesh(r: float, length: float, turns: float) -> ArrayMesh:
 			row.append(log_point(t, a, r, length, turns))
 			# 결 띠의 볼록한 곳·윗면·양 끝은 진하게, 결 사이 홈은 밝게, 바닥은 버터에 튀겨져 진하게
 			# (구우면 겉색에 곱해져 결이 보인다)
-			var ridge := pow(0.5 + 0.5 * cos(TAU * turns * t + a), 3.0)
+			var fph := fposmod((TAU * turns * t + a) / TAU, 1.0)
+			var ridge := pow(maxf(sin(PI * fph), 0.0), 1.5)
 			var p := row[row.size() - 1]
 			var tip := pow(absf(2.0 * t - 1.0), 3.0)
 			var bottom := 1.0 - clampf(p.y / maxf(r * 0.25, 0.0001), 0.0, 1.0)
 			# 결 사이로 살짝 벌어진 속살(밝은 줄)과 고르지 않게 구워진 얼룩
-			var groove := pow(0.5 - 0.5 * cos(TAU * turns * t + a), 12.0)
-			var mottle := 0.045 * sin(t * 37.0 + a * 5.0) * sin(t * 13.0 - a * 3.0 + 1.3)
-			srow.append(clampf(0.88 - 0.22 * ridge - 0.1 * maxf(sin(a), 0.0) - 0.2 * tip - 0.16 * bottom + 0.12 * groove + mottle, 0.35, 1.0))
+			var groove := pow(1.0 - maxf(sin(PI * fph), 0.0), 3.0) * clampf(0.3 + sin(a), 0.0, 1.0)
+			var mottle := 0.05 * sin(t * 37.0 + a * 5.0) * sin(t * 13.0 - a * 3.0 + 1.3) + 0.03 * sin(t * 91.0 + a * 11.0)
+			# 겹 꼭대기는 진하게 구워지고, 겹 사이 갈라진 틈은 하얀 속살
+			srow.append(clampf(0.92 - 0.38 * ridge * maxf(sin(a), 0.25) - 0.08 * maxf(sin(a), 0.0) - 0.22 * tip - 0.12 * bottom + 0.6 * groove + mottle, 0.3, 1.35))
 		grid.append(row)
 		shade.append(srow)
 
@@ -515,6 +597,16 @@ static func _log_mesh(r: float, length: float, turns: float) -> ArrayMesh:
 	return st.commit()
 
 
+## 밝기 → 꼭짓점 색: 어두운 곳(겹 꼭대기·바닥)은 더 붉은 갈색, 1 넘는 곳(겹 사이 틈)은 크림색 속살
+static func _tint(s: float) -> Color:
+	if s > 1.0:
+		var k := (s - 1.0) / 0.35
+		var kk := clampf(k, 0.0, 1.0)
+		return Color(0.84 + 0.16 * kk, 0.8 + 0.2 * kk, 0.72 + 0.28 * kk)
+	# 꼭짓점 색은 1 을 못 넘어서, 전체를 조금 어둡게 두고 틈만 원래 밝기(= 구운 색 그대로)로
+	return Color(s * 0.84, pow(s, 1.18) * 0.8, pow(s, 1.5) * 0.72)
+
+
 ## 꼭짓점 색(밝기)이 있는 삼각형. 면 방향은 법선에 맞춰 뒤집는다 (Kit._tri 와 같은 규칙).
 static func _tri_c(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3, sa: float, sb: float, sc: float) -> void:
 	var face_n := (b - a).cross(c - a)
@@ -530,13 +622,13 @@ static func _tri_c(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, na: Vect
 		var ts := sb
 		sb = sc
 		sc = ts
-	st.set_color(Color(sa, sa, sa))
+	st.set_color(_tint(sa))
 	st.set_normal(na)
 	st.add_vertex(a)
-	st.set_color(Color(sb, sb, sb))
+	st.set_color(_tint(sb))
 	st.set_normal(nb)
 	st.add_vertex(b)
-	st.set_color(Color(sc, sc, sc))
+	st.set_color(_tint(sc))
 	st.set_normal(nc)
 	st.add_vertex(c)
 
@@ -546,6 +638,9 @@ static func _tri_c(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, na: Vect
 ## 오븐이 매 프레임 부른다. 색이 진해지고 처음 20초 동안 부푼다.
 func bake(dt: float) -> void:
 	baked_sec += dt
+	if bake_day < 0:
+		var shop := get_tree().get_first_node_in_group("shop") if is_inside_tree() else null
+		bake_day = int(shop.get("day")) if shop != null else 1
 	if _bake_mat == null:
 		_bake_mat = _material.duplicate() as StandardMaterial3D
 		_sheet_mi.material_override = _bake_mat
@@ -561,17 +656,17 @@ func bake(dt: float) -> void:
 	if rolled:
 		_update_skirt()
 	var brown := clampf((baked_sec - 20.0) / 25.0, 0.0, 1.0)
-	_bake_mat.roughness = lerpf(0.55, 0.4, brown)
+	_bake_mat.roughness = lerpf(0.6, 0.5, brown)
 	_bake_mat.normal_scale = lerpf(0.2, 0.45, brown)
 	# 버터가 배어 나와 겉이 반질반질해진다
 	_bake_mat.clearcoat_enabled = true
-	_bake_mat.clearcoat = lerpf(0.0, 0.55, brown)
-	_bake_mat.clearcoat_roughness = 0.35
+	_bake_mat.clearcoat = lerpf(0.0, 0.3, brown)
+	_bake_mat.clearcoat_roughness = 0.5
 	_bake_mat.subsurf_scatter_strength = lerpf(0.3, 0.05, brown)
 	if not rolled:
 		display_name = "굽는 반죽"
 	else:
-		display_name = "소금빵"
+		display_name = "치즈 소금빵" if cheese_g > 0.0 else "소금빵"
 
 
 ## 끝까지 말면 삼각형의 뾰족한 끝이 빵 뒤쪽 아래에 혀처럼 납작하게 붙는다
@@ -611,9 +706,9 @@ func _update_skirt() -> void:
 		for i in n:
 			var a := TAU * float(i) / float(n)
 			# 가장자리가 들쭉날쭉 (버터가 흘러나온 모양)
-			var wob := 1.0 + 0.1 * sin(a * 5.0 + 0.7) + 0.06 * sin(a * 11.0 + 2.1) + 0.04 * sin(a * 17.0)
-			var x := cos(a) * _log_len * 0.47 * wob
-			var z := sin(a) * _log_r * 1.3 * wob + _log_r * 0.12 * pow(cos(a), 2.0)
+			var wob := 1.0 + 0.05 * sin(a * 5.0 + 0.7) + 0.03 * sin(a * 11.0 + 2.1) + 0.015 * sin(a * 17.0)
+			var x := cos(a) * _log_len * 0.44 * wob
+			var z := sin(a) * _log_r * 1.12 * wob + _log_r * 0.12 * pow(cos(a), 2.0)
 			outline.append(Vector2(x, z))
 		_skirt_mat = StandardMaterial3D.new()
 		_skirt_mat.roughness = 0.3
@@ -621,7 +716,7 @@ func _update_skirt() -> void:
 		_skirt_mat.clearcoat = 0.7
 		_skirt_mat.clearcoat_roughness = 0.2
 		_skirt_mi = MeshInstance3D.new()
-		_skirt_mi.mesh = _pillow(outline, 0.0022)
+		_skirt_mi.mesh = _pillow(outline, 0.0016)
 		_skirt_mi.material_override = _skirt_mat
 		_shape_root.add_child(_skirt_mi)
 	var grow := clampf(baked_sec / 18.0, 0.0, 1.0)
@@ -631,7 +726,7 @@ func _update_skirt() -> void:
 	var sr := _shape_root.scale
 	_skirt_mi.scale = Vector3(lerpf(0.75, 1.0, grow), 1.0 / maxf(sr.y, 0.01), lerpf(0.75, 1.0, grow))
 	var c := bake_color(baked_sec + 14.0)
-	_skirt_mat.albedo_color = Color(c.r * 0.82, c.g * 0.74, c.b * 0.6)
+	_skirt_mat.albedo_color = Color(c.r * 0.92, c.g * 0.8, c.b * 0.62)
 
 
 ## 오븐에서 꺼낼 때: 굽기 결과를 품질에 저장
@@ -695,11 +790,13 @@ func add_salt_topping() -> bool:
 	salted = true
 	quality["salt_topping"] = true
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#fbfbf8")
-	mat.roughness = 0.2
-	mat.metallic_specular = 0.9
+	mat.albedo_color = Color("#ffffff")
+	mat.roughness = 0.45
+	mat.metallic_specular = 0.6
+	mat.emission_enabled = true
+	mat.emission = Color("#5a5650")  # 그늘에서도 하얗게 보이게 (굵은 소금 결정)
 	var flake := BoxMesh.new()
-	flake.size = Vector3(0.005, 0.0025, 0.004)  # 굵은 소금 알갱이 (납작한 결정)
+	flake.size = Vector3(0.0042, 0.0026, 0.0036)  # 굵은 소금 알갱이 (납작한 결정)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = get_instance_id()
 	for i in int(GameData.section("process").get("salt_flakes", 9)):
@@ -710,8 +807,8 @@ func add_salt_topping() -> bool:
 		mi.rotation = Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4))
 		if rolled and _log_r > 0.0:
 			# 빵 윗면 가운데에만 조금 (길이 방향 가운데 1/4, 꼭대기 근처)
-			var t := 0.5 + rng.randfn(0.0, 0.06)
-			var a := PI * 0.5 + rng.randfn(0.0, 0.25)
+			var t := clampf(0.5 + rng.randfn(0.0, 0.11), 0.25, 0.75)
+			var a := PI * 0.5 + rng.randfn(0.0, 0.3)
 			mi.position = log_point(t, a, _log_r, _log_len, 3.0) + Vector3.UP * 0.0015
 		else:
 			var hh := dome_height
@@ -725,9 +822,14 @@ func bread_info() -> Dictionary:
 	return {
 		"grams": grams,
 		"butter_g": butter_g,
+		"cheese_g": cheese_g,
+		"recipe_id": recipe_id,
+		"res_info": res_info,
 		"rolled": rolled,
 		"baked_sec": baked_sec,
 		"salted": salted,
+		"age_days": age_days,
+		"bake_day": bake_day,
 		"knead": knead,
 		"proof": proof,
 		"measure_result": measure_result.duplicate(true),
@@ -739,6 +841,7 @@ func bread_info() -> Dictionary:
 func freeze_data() -> Dictionary:
 	var d := portion(1.0)
 	d["butter_g"] = butter_g
+	d["cheese_g"] = cheese_g
 	d["frozen"] = true
 	return d
 
@@ -747,6 +850,7 @@ func freeze_data() -> Dictionary:
 func thaw(data: Dictionary) -> void:
 	flatten = 1.0
 	butter_g = float(data.get("butter_g", 0.0))
+	cheese_g = float(data.get("cheese_g", 0.0))
 	roll = 1.0
 	rolled = true
 	rolling_now = false
@@ -756,3 +860,99 @@ func thaw(data: Dictionary) -> void:
 ## 다 구운 빵인지 (진열·판매 대상)
 func is_bread() -> bool:
 	return baked_sec > 0.0
+
+
+# ---------------------------------------------------------------- 남은 빵 (다음 날로)
+
+## 하루를 마칠 때 저장하는 빵 상태 (다음 날 restore 로 되살림)
+func save_data() -> Dictionary:
+	var d := bread_info()
+	d["contents"] = contents.duplicate()
+	d["bake_day"] = bake_day
+	return d
+
+
+## 저장한 빵을 되살린다. age: 구운 지 며칠
+static func restore(parent: Node, d: Dictionary, xf: Transform3D, age: int) -> RigidBody3D:
+	var b: RigidBody3D = spawn(parent, d, xf.origin)
+	b.set("butter_g", float(d.get("butter_g", 0.0)))
+	b.set("cheese_g", float(d.get("cheese_g", 0.0)))
+	b.set("flatten", 1.0 if bool(d.get("rolled", false)) else 0.0)
+	b.set("roll", 1.0 if bool(d.get("rolled", false)) else 0.0)
+	b.set("rolled", bool(d.get("rolled", false)))
+	b.call("_rebuild")
+	b.set("bake_day", int(d.get("bake_day", 0)))
+	b.call("bake", float(d.get("baked_sec", 0.0)))
+	if bool(d.get("salted", false)):
+		b.call("add_salt_topping")
+	b.set("quality", (d.get("quality", {}) as Dictionary).duplicate())
+	b.global_transform = xf
+	b.call("set_age", age)
+	return b
+
+
+func is_stale() -> bool:
+	return age_days >= int(GameData.section("spoilage").get("stale_days", 1))
+
+
+func is_moldy() -> bool:
+	return age_days >= int(GameData.section("spoilage").get("mold_days", 2))
+
+
+## 구운 지 며칠인지 정하고 모양을 바꾼다: 딱딱하면 색이 어둡고 푸석, 곰팡이면 초록 얼룩 + 날파리
+func set_age(age: int) -> void:
+	age_days = age
+	if _bake_mat == null or age <= 0:
+		return
+	var sp := GameData.section("spoilage")
+	_bake_mat.albedo_color = _bake_mat.albedo_color.lerp(GameData.color(sp.get("stale_color"), Color("#8a7a62")), 0.6)
+	_bake_mat.clearcoat = 0.0
+	_bake_mat.roughness = 0.95
+	if is_moldy():
+		_add_mold(sp)
+		display_name = "곰팡이 핀 빵"
+	else:
+		display_name = "딱딱해진 " + ("치즈 소금빵" if cheese_g > 0.0 else "소금빵")
+
+
+func _add_mold(sp: Dictionary) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = GameData.color(sp.get("mold_color"), Color("#7f9a6a"))
+	mat.roughness = 1.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = get_instance_id()
+	for i in int(sp.get("mold_spots", 7)):
+		var mi := MeshInstance3D.new()
+		var sph := SphereMesh.new()
+		var r := rng.randf_range(0.006, 0.013)
+		sph.radius = r
+		sph.height = r * 0.9
+		mi.mesh = sph
+		mi.material_override = mat
+		if rolled and _log_r > 0.0:
+			mi.position = log_point(rng.randf_range(0.15, 0.85), PI * 0.5 + rng.randfn(0.0, 0.5), _log_r, _log_len, 3.0)
+		else:
+			mi.position = Vector3(rng.randf_range(-0.5, 0.5) * half_extents.x, dome_height * 0.8, rng.randf_range(-0.5, 0.5) * half_extents.z)
+		_shape_root.add_child(mi)
+	var fly_mat := StandardMaterial3D.new()
+	fly_mat.albedo_color = Color("#151515")
+	var fly_mesh := SphereMesh.new()
+	fly_mesh.radius = 0.0045
+	fly_mesh.height = 0.006
+	for i in int(sp.get("flies", 3)):
+		var f := MeshInstance3D.new()
+		f.mesh = fly_mesh
+		f.material_override = fly_mat
+		add_child(f)
+		_flies.append(f)
+	set_process(true)
+
+
+func _process(delta: float) -> void:
+	if _flies.is_empty():
+		return
+	_fly_t += delta
+	for i in _flies.size():
+		var ph := _fly_t * (3.0 + float(i) * 0.7) + float(i) * 2.1
+		var rr := 0.05 + 0.02 * sin(_fly_t * 1.3 + float(i))
+		_flies[i].global_position = global_position + Vector3(cos(ph) * rr, 0.07 + 0.03 * sin(ph * 1.7), sin(ph) * rr)

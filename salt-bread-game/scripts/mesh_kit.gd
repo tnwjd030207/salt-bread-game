@@ -6,11 +6,22 @@ extends RefCounted
 
 static var _materials: Dictionary = {}
 static var _textures: Dictionary = {}
+## 같은 크기·모양 메시는 한 번만 만들어 나눠 쓴다 (손님·기구를 만들 때 멈칫 줄이기). 만든 메시는 고치지 않는다.
+static var _meshes: Dictionary = {}
 
 
 # ---------------------------------------------------------------- 메시
 
 static func bevel_box(size: Vector3, bevel: float) -> ArrayMesh:
+	var key := "b%s_%s" % [size, bevel]
+	if _meshes.has(key):
+		return _meshes[key]
+	var mesh := _bevel_box(size, bevel)
+	_meshes[key] = mesh
+	return mesh
+
+
+static func _bevel_box(size: Vector3, bevel: float) -> ArrayMesh:
 	var h := size * 0.5
 	var b := clampf(bevel, 0.0, minf(h.x, minf(h.y, h.z)) * 0.9)
 	var planes: Array[Plane] = []
@@ -77,6 +88,15 @@ static func convex_from_planes(planes: Array[Plane]) -> ArrayMesh:
 ## profile: (반지름, 높이) 점들. 바닥 중심 → 바깥 → 위 → (속이 빈 경우) 안쪽 순서로 준다.
 ## 이웃 단면의 꺾임이 smooth_deg 보다 작으면 부드럽게, 크면 또렷한 모서리로 남긴다.
 static func lathe(profile: PackedVector2Array, segments: int = 40, smooth_deg: float = 40.0) -> ArrayMesh:
+	var key := "l%d_%s_%s_%s" % [hash(profile), profile.size(), segments, smooth_deg]
+	if _meshes.has(key):
+		return _meshes[key]
+	var mesh := _lathe(profile, segments, smooth_deg)
+	_meshes[key] = mesh
+	return mesh
+
+
+static func _lathe(profile: PackedVector2Array, segments: int = 40, smooth_deg: float = 40.0) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count := profile.size() - 1

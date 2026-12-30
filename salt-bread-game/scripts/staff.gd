@@ -43,16 +43,17 @@ func _ready() -> void:
 	_rng.seed = hash(job) + 7
 	sync_to_physics = false
 	_job_spec = (shop.call("staff_jobs") as Dictionary).get(job, {})
-	set_meta("fixture_name", "알바 (%s)" % str(_job_spec.get("name", job)))
+	var sk: Dictionary = shop.call("skill_spec", job)
+	set_meta("fixture_name", "알바 (%s · %s)" % [str(_job_spec.get("name", job)), str(sk.get("name", "초보"))])
 	ctype = "normal"
 	age = "staff"
 	_build_body(shop.call("cfg"))
-	_speed = float(GameData.section("staff").get("walk_speed", 1.3))
+	_speed = float(GameData.section("staff").get("walk_speed", 1.3)) * float(sk.get("walk_mult", 1.0))
 	# 앞치마
 	var apron := Props.mi_("sleeve", GameData.color(GameData.section("staff").get("apron_color"), Color("#2f4a3a")))
 	Props.box(_body, Vector3(0.3, 0.6, 0.012), Vector3(0, 1.02, 0.118), apron, 0.004)
 	Props.box(_body, Vector3(0.36, 0.03, 0.2), Vector3(0, 1.0, 0), apron, 0.008)
-	var tag := Props.label(_body, str(_job_spec.get("name", job)), Vector3(0.08, 1.3, 0.126), 26, Color("#ffffff"))
+	var tag := Props.label(_body, "%s·%s" % [str(_job_spec.get("name", job)), str(sk.get("name", "초보"))], Vector3(0.08, 1.3, 0.126), 26, Color("#ffffff"))
 	tag.pixel_size = 0.0004
 	# 머리 위: 지금 하는 일
 	_status = Label3D.new()
@@ -149,7 +150,8 @@ func _run_step(delta: float) -> void:
 				_next_step()
 		"work":
 			if first:
-				_step_t = float(s[1])
+				# 숙련도가 높을수록 빨리 (분할은 숙련도별 시간을 따로 씀)
+				_step_t = float(s[1]) * (1.0 if job == "divide" else float(_skill().get("speed", 1.0)))
 				_anim = str(s[2])
 				_sound_t = 0.0
 			_step_t -= delta
@@ -266,9 +268,15 @@ func _animate_work(delta: float) -> void:
 			_arms[0].rotation.x = lerpf(_arms[0].rotation.x, -0.9 - 0.12 * absf(sin(t * 14.0)), k)
 		"bend":  # 허리 숙여 줍기
 			_arms[0].rotation.x = lerpf(_arms[0].rotation.x, -0.5, k)
-	if _anim != "pour":
+		"wipe":  # 행주로 둥글게 닦기
+			_arms[0].rotation.x = lerpf(_arms[0].rotation.x, -1.0 - 0.18 * sin(t * 6.0), k)
+			_arms[0].rotation.z = lerpf(_arms[0].rotation.z, 0.25 * cos(t * 6.0), k)
+		"mop":  # 걸레 자루를 앞뒤로 밀기
+			_arms[0].rotation.x = lerpf(_arms[0].rotation.x, -0.7 - 0.3 * sin(t * 4.0), k)
+			_arms[1].rotation.x = lerpf(_arms[1].rotation.x, -0.6 - 0.3 * sin(t * 4.0), k)
+	if _anim != "pour" and _anim != "wipe":
 		_arms[0].rotation.z = lerpf(_arms[0].rotation.z, 0.0, k)
-	var bend := 0.55 if _anim == "bend" else (0.12 if _anim in ["cut", "pour", "wrap", "pay"] else 0.0)
+	var bend := 0.55 if _anim == "bend" else (0.12 if _anim in ["cut", "pour", "wrap", "pay", "mop"] else (0.3 if _anim == "wipe" else 0.0))
 	_hunch = lerpf(_hunch, bend, clampf(delta * 5.0, 0.0, 1.0))
 	# 할 일이 없으면 가끔 두리번
 	if _head != null:
@@ -289,6 +297,11 @@ func _hold(kind: String) -> void:
 			Props.cyl(_carry, 0.11, 0.015, Vector3(0, 0.0, 0.05), Props.mi_("paper", "#f4f1ea"), Vector3.ZERO, 20)
 		"scraper":
 			Props.box(_carry, Vector3(0.12, 0.08, 0.006), Vector3(0, -0.04, 0.02), Props.mi_("steel"), 0.002)
+		"cloth":
+			Props.box(_carry, Vector3(0.14, 0.014, 0.1), Vector3(0, -0.02, 0.03), Props.mi_("plastic_white", Color("#f4f1ea")), 0.004)
+		"mop":
+			Props.cyl(_carry, 0.012, 1.0, Vector3(0, -0.3, 0.12), Props.mi_("plastic_white", Color("#3a6fa8")), Vector3(-25, 0, 0), 10)
+			Props.box(_carry, Vector3(0.34, 0.04, 0.1), Vector3(0, -0.78, 0.34), Props.mi_("plastic_white", Color("#b9b5ad")), 0.008)
 	_carry.visible = kind != ""
 
 
@@ -430,8 +443,9 @@ func _plan_measure() -> void:
 		_steps.append(["do", func() -> bool:
 			if not is_instance_valid(_target) or bool(_target.get("is_held")) or (_target as BowlScript).has_dough():
 				return false
-			# 사람 손이라 조금씩 틀린다 (±2%)
-			var got := float(shop.call("consume", ing, want * _rng.randf_range(0.98, 1.02)))
+			# 사람 손이라 조금씩 틀린다 (숙련도별 measure_spread)
+			var sp := float(_skill().get("measure_spread", 0.02))
+			var got := float(shop.call("consume", ing, want * _rng.randf_range(1.0 - sp, 1.0 + sp)))
 			if got > 0.0:
 				(_target as BowlScript).add(ing, got)
 			return true])
@@ -454,6 +468,20 @@ func _empty_bowl() -> BowlScript:
 
 # ---------------------------------------------------------------- 분할
 
+## 숙련도 (data staff.skills)
+func _skill() -> Dictionary:
+	return shop.call("skill_spec", job)
+
+
+func _divider() -> Node:
+	var d := get_tree().current_scene.get_node_or_null("divider")
+	return d.get_node_or_null("Logic") if d != null else null
+
+
+var _fracs: Array = []
+var _slots: Array = []
+
+
 func _plan_divide() -> void:
 	var dough := _big_piece()
 	if dough == null:
@@ -461,6 +489,55 @@ func _plan_divide() -> void:
 	_target = dough
 	var n := clampi(roundi(dough.grams / maxf(DoughScript.piece_target_g(), 1.0)), 2, 24)
 	_cuts = n
+	var sk := _skill()
+	var dv := _divider()
+	# 분할기가 있으면: 반죽을 들고 가서 분할기로 (누구든 정확, 숙련도에 따라 시간만 조금 다름)
+	if dv != null and not bool(dv.call("busy")) and str(dv.call("reject_reason", dough)) == "":
+		var dv_pos := (dv.get_parent() as Node3D).global_position
+		var sec := float(sk.get("divider_sec", 10.0))
+		_steps = [
+			["status", "반죽을 분할기로 옮기는 중"],
+			["walk", _approach(dough.global_position, 0.55)],
+			["face", dough.global_position],
+			["work", 0.7, "bend"],
+			["do", func() -> bool:
+				if not is_instance_valid(_target) or bool(_target.get("is_held")) or _target.get("holder") != null:
+					return false
+				_pick(_target as RigidBody3D)
+				return true],
+			["walk", _approach(dv_pos, 0.6)],
+			["face", dv_pos],
+			["work", 0.5, "reach"],
+			["do", func() -> bool:
+				if _carried == null or not is_instance_valid(_carried) or str(dv.call("reject_reason", _carried)) != "":
+					return false
+				var d := _carried
+				_carried = null
+				d.collision_layer = _carried_layer
+				dv.call("insert", d)
+				dv.call("start", sec)
+				return true],
+			["status", "분할기 돌리는 중 · %d개" % n],
+			["work", sec, "brew"],
+			["do", func() -> bool:
+				_set_status("분할기로 %d개 나눴어요" % n)
+				return true],
+		]
+		_go_home()
+		return
+	# 손으로: 숙련도에 따라 오래 걸리고, 낮을수록 조각 무게가 들쭉날쭉
+	var total := float(sk.get("divide_sec", 60.0)) * float(n) / 12.0
+	var per := total / float(maxi(n - 1, 1))
+	var spread := float(sk.get("divide_spread", 0.1))
+	_fracs.clear()
+	var sum := 0.0
+	for i in n:
+		var f := maxf(1.0 + _rng.randfn(0.0, spread), 0.4)
+		_fracs.append(f)
+		sum += f
+	for i in n:
+		_fracs[i] = float(_fracs[i]) / sum
+	_slots = _piece_slots(dough, n)
 	_steps = [
 		["status", "분할하러 가는 중"],
 		["walk", _approach(dough.global_position, 0.55)],
@@ -468,40 +545,72 @@ func _plan_divide() -> void:
 		["do", func() -> bool:
 			_hold("scraper")
 			return true],
-		["status", "분할 중 · %d개" % n],
-		["work", 0.45 * float(n), "cut", func() -> void: Sfx.play_at(self, Sfx.dough_cut(_rng.randi() % 3), -10.0), 0.45],
-		["do", func() -> bool:
-			_hold("")
-			if not is_instance_valid(_target) or bool(_target.get("is_held")):
-				return false
-			_split(_target as DoughScript, _cuts)
-			return true],
 	]
+	for k in n - 1:
+		var kk := k
+		_steps.append(["status", "분할 중 · %d / %d개" % [k + 1, n]])
+		_steps.append(["work", per, "cut", func() -> void: Sfx.play_at(self, Sfx.dough_cut(_rng.randi() % 3), -10.0), per + 1.0])
+		_steps.append(["do", func() -> bool: return _cut_one(kk)])
+	_steps.append(["do", func() -> bool:
+		_hold("")
+		_set_status("%d개로 나눴어요" % n)
+		get_tree().call_group("tutorial", "on_event", "cut")
+		return true])
 	_go_home()
 
 
-func _split(dough: DoughScript, n: int) -> void:
+## 큰 반죽에서 k 번째 조각을 떼어 자리에 놓는다. 마지막 자르기면 남은 것도 마지막 자리로.
+func _cut_one(k: int) -> bool:
+	if not is_instance_valid(_target) or bool(_target.get("is_held")) or _target.get("holder") != null:
+		return false
+	var d := _target as DoughScript
+	var rem := 0.0
+	for i in range(k, _fracs.size()):
+		rem += float(_fracs[i])
+	var take := float(_fracs[k]) / maxf(rem, 0.0001)
+	var piece: Dictionary = d.portion(take)
+	var rest: Dictionary = d.portion(1.0 - take)
+	var center := d.global_position - Vector3.UP * d.dome_height * 0.5
+	d.queue_free()
+	var scene := get_tree().current_scene
+	DoughScript.spawn(scene, piece, _slots[k])
+	DirtScript.soil_fixture(get_tree(), "workbench", "bench", "작업대 밀가루", float(GameData.section("cleaning").get("bench_per_cut", 0.05)))
+	if k + 1 >= _fracs.size() - 1:
+		DoughScript.spawn(scene, rest, _slots[k + 1])
+		_target = null
+	else:
+		_target = DoughScript.spawn(scene, rest, center)
+	return true
+
+
+## 조각을 놓을 자리: 큰 반죽 옆, 작업대에서 남은 자리가 더 넓은 쪽에 4줄로
+func _piece_slots(dough: DoughScript, n: int) -> Array:
 	var center := dough.global_position - Vector3.UP * dough.dome_height * 0.5
+	var bench := get_tree().current_scene.get_node_or_null("workbench") as Node3D
+	var bx := bench.global_position.x if bench != null else center.x
+	var bz := bench.global_position.z if bench != null else center.z
+	var side := 1.0 if center.x < bx else -1.0
+	var r_big := DoughScript.radius_for(dough.grams, dough.proof)
 	var r := DoughScript.radius_for(dough.grams / float(n), dough.proof)
-	var data: Dictionary = dough.portion(1.0 / float(n))
-	dough.queue_free()
-	var cols := ceili(sqrt(float(n) * 1.6))
-	var gap := r * 2.0 + 0.02
+	var gap := r * 2.0 + 0.015
+	var rows := 4
+	var out: Array = []
 	for i in n:
-		var cx := float(i % cols) - float(cols - 1) * 0.5
-		var cz := float(i / cols) - float(ceili(float(n) / float(cols)) - 1) * 0.5
-		DoughScript.spawn(get_tree().current_scene, data, center + Vector3(cx * gap, 0, cz * gap))
-	say("%d개로 나눴어요" % n)
-	get_tree().call_group("tutorial", "on_event", "cut")
+		var col := i / rows
+		var row := i % rows
+		var x := center.x + side * (r_big + 0.04 + r + float(col) * gap)
+		var z := bz + (float(row) - float(rows - 1) * 0.5) * gap
+		out.append(Vector3(x, center.y, z))
+	return out
 
 
-## 작업대 위의 아직 안 나눈 큰 반죽 (목표 무게의 1.6배 이상)
+## 작업대 위의 아직 안 나눈 큰 반죽 (목표 무게의 1.6배 이상, 기구에 안 끼운 것)
 func _big_piece() -> DoughScript:
 	var target := DoughScript.piece_target_g()
 	for n in get_tree().get_nodes_in_group("items"):
 		if n is DoughScript:
 			var d := n as DoughScript
-			if d.is_piece() and not d.is_held and d.grams >= target * 1.6 and d.global_position.y > 0.85 and d.linear_velocity.length() < 0.05:
+			if d.is_piece() and not d.is_held and d.get("holder") == null and d.grams >= target * 1.6 and d.global_position.y > 0.85 and d.linear_velocity.length() < 0.05:
 				return d
 	return null
 
@@ -511,6 +620,7 @@ func _big_piece() -> DoughScript:
 func _plan_clean() -> void:
 	var fallen := _fallen_items()
 	if fallen.is_empty():
+		_plan_wipe()
 		return
 	var item: RigidBody3D = fallen[0]
 	_target = item
@@ -589,13 +699,70 @@ func _drop_carried(at: Variant, throw: bool = false) -> void:
 ## 바닥(높이 0.25m 아래)에 멈춰 있는 물건
 func _fallen_items() -> Array:
 	var out: Array = []
+	# 철판에 실린 빵·반죽(팬 랙 아래 칸 등)은 떨어진 게 아님
+	var on_pans := {}
+	for p in get_tree().get_nodes_in_group("items"):
+		if p.has_method("carried_items"):
+			for c in p.call("carried_items"):
+				on_pans[c] = true
+			for c in p.call("items_on_top"):
+				on_pans[c] = true
 	for n in get_tree().get_nodes_in_group("items"):
 		if not (n is ItemBase):
 			continue
 		var it := n as RigidBody3D
-		if bool(it.get("is_held")) or it.get("holder") != null or it == _carried:
+		if bool(it.get("is_held")) or it.get("holder") != null or it == _carried or on_pans.has(it):
 			continue
 		if it.global_position.y < 0.25 and it.linear_velocity.length() < 0.1:
 			if it is DoughScript or it.has_meta("service_kind") or bool(it.get("has_home")):
 				out.append(it)
 	return out
+
+
+# ---------------------------------------------------------------- 청소 (테이블·바닥)
+
+## 떨어진 물건이 없으면: 먹고 간 홀 테이블을 행주로, 바닥 얼룩을 밀대 걸레로
+func _plan_wipe() -> void:
+	var cl := GameData.section("cleaning")
+	var best: Node3D = null
+	var best_d := 1e9
+	for n in get_tree().get_nodes_in_group("dirt"):
+		var d := n as Node3D
+		if not is_instance_valid(d) or d.is_queued_for_deletion() or not bool(d.call("is_dirty")):
+			continue
+		var k := str(d.get("kind"))
+		if k != "table" and k != "floor":
+			continue
+		var dist := d.global_position.distance_to(global_position) - (2.0 if k == "table" else 0.0)
+		if dist < best_d:
+			best_d = dist
+			best = d
+	if best == null:
+		return
+	var is_table := str(best.get("kind")) == "table"
+	var spot := (best.get_parent() as Node3D).global_position if is_table else best.global_position
+	# 바닥 얼룩은 다 닦이면 없어지므로 약한 참조로 들고 있는다
+	var dref: WeakRef = weakref(best)
+	var sec := float(cl.get("staff_table_sec" if is_table else "staff_mop_sec", 3.0))
+	var tick := 0.25
+	var per := tick / maxf(sec * float(_skill().get("speed", 1.0)), 0.1)
+	_steps = [
+		["status", "테이블 닦으러 가는 중" if is_table else "바닥 닦으러 가는 중"],
+		["do", func() -> bool:
+			_hold("cloth" if is_table else "mop")
+			return true],
+		["walk", _approach(spot, 0.62 if is_table else 0.45)],
+		["face", spot],
+		["status", "테이블 닦는 중" if is_table else "걸레질 중"],
+		["work", sec, "wipe" if is_table else "mop", func() -> void:
+			var dd: Object = dref.get_ref()
+			if dd != null:
+				dd.call("scrub", per), tick],
+		["do", func() -> bool:
+			var dd: Object = dref.get_ref()
+			if dd != null and bool(dd.call("is_dirty")):
+				dd.call("scrub", 1.0)
+			_hold("")
+			return true],
+	]
+	_go_home()

@@ -33,7 +33,8 @@
     "sugar": { "name": "설탕", "kind": "powder", "color": "#f3ead2", "density": 0.85, "min_rate": 2, "max_rate": 25, "tilt_deg": 110, "flow_start": 0.4, "verb": "붓기" },
     "salt": { "name": "소금", "kind": "powder", "color": "#fbfbfa", "density": 1.2, "min_rate": 0.6, "max_rate": 8, "tilt_deg": 110, "flow_start": 0.4, "verb": "붓기" },
     "yeast": { "name": "이스트", "kind": "powder", "color": "#c8a878", "density": 0.6, "min_rate": 0.5, "max_rate": 6, "tilt_deg": 120, "flow_start": 0.4, "verb": "붓기" },
-    "butter": { "name": "버터", "kind": "chunk", "color": "#f3dd8a", "density": 0.95, "min_rate": 2, "max_rate": 8, "tilt_deg": 0, "flow_start": 0.15, "verb": "떼어 넣기" }
+    "butter": { "name": "버터", "kind": "chunk", "color": "#f3dd8a", "density": 0.95, "min_rate": 2, "max_rate": 8, "tilt_deg": 0, "flow_start": 0.15, "verb": "떼어 넣기" },
+    "cheese": { "name": "치즈", "kind": "chunk", "color": "#f2b84b", "density": 1.1, "min_rate": 2, "max_rate": 8, "tilt_deg": 0, "flow_start": 0.15, "verb": "떼어 넣기" }
   },
 
   "room": {
@@ -146,6 +147,8 @@
       "size": [0.6, 1.1, 0.6], "position": [0.9, 0.55, -2.15] },
     { "id": "mixer_2", "name": "반죽기", "model": "mixer", "logic": "mixer", "purchase": true,
       "size": [0.6, 1.1, 0.6], "position": [1.65, 0.55, -2.15] },
+    { "id": "divider", "name": "분할기", "model": "divider", "logic": "divider", "purchase": true,
+      "size": [0.55, 0.9, 0.6], "position": [-2.05, 0.45, -2.15] },
     { "id": "proofer", "name": "발효기", "model": "proofer", "logic": "proofer",
       "size": [0.7, 1.7, 0.7], "position": [2.6, 0.85, -1.9], "rotation_deg": [0, -90, 0] },
     { "id": "oven", "name": "데크 오븐", "model": "oven", "logic": "oven",
@@ -183,7 +186,9 @@
     { "id": "freezer", "name": "냉동실", "model": "freezer", "logic": "freezer", "purchase": true,
       "size": [0.8, 0.9, 0.6], "position": [-1.0, 0.45, 2.08], "rotation_deg": [0, 180, 0] },
     { "id": "monitor", "name": "모니터", "model": "monitor", "logic": "monitor", "purchase": true,
-      "size": [0.3, 0.26, 0.14], "position": [2.2, 1.13, 3.92], "rotation_deg": [0, 180, 0] }
+      "size": [0.3, 0.26, 0.14], "position": [2.2, 1.13, 3.92], "rotation_deg": [0, 180, 0] },
+    { "id": "reserve_shelf", "name": "예약 선반", "model": "reserve_shelf", "logic": "reserve_shelf", "requires_owned": "monitor",
+      "size": [1.0, 1.25, 0.34], "position": [-1.7, 0.625, 2.69] }
   ],
 
   "items": [
@@ -222,13 +227,26 @@
       "ingredient": "butter", "pour_offset": [0.0, -0.02, 0.0],
       "size": [0.12, 0.04, 0.07],
       "position": [0.05, 0.922, -2.0], "mass": 0.45 },
+    { "id": "cheese", "name": "치즈", "model": "cheese", "recipe": "cheese_salt_bread",
+      "ingredient": "cheese", "pour_offset": [0.0, -0.02, 0.0],
+      "size": [0.11, 0.035, 0.08],
+      "position": [0.33, 0.9195, -2.15], "mass": 0.5 },
     { "id": "rolling_pin", "name": "밀대", "model": "rolling_pin", "tool": "rolling_pin", "no_roll": true, "anchor": true,
       "radius_top": 0.025, "height": 0.45,
       "collision": "cylinder",
       "position": [-0.15, 0.927, -1.85], "rotation_deg": [0.0, 0.0, 90.0], "mass": 0.35 },
-    { "id": "scraper", "name": "스크래퍼", "model": "scraper", "tool": "scraper", "hold_rotation_deg": [90, 0, 0],
+    { "id": "scraper", "name": "스크래퍼", "model": "scraper", "tool": "scraper", "hold_rotation_deg": [90, 90, 0],
       "size": [0.12, 0.02, 0.1],
       "position": [0.25, 0.912, -1.95], "mass": 0.08 },
+    { "id": "scrubber", "name": "수세미", "model": "scrubber", "tool": "scrubber",
+      "size": [0.1, 0.035, 0.07],
+      "position": [-2.42, 0.92, 1.36], "rotation_deg": [0, 90, 0], "mass": 0.03 },
+    { "id": "cloth", "name": "행주", "model": "cloth", "tool": "cloth",
+      "size": [0.16, 0.014, 0.12],
+      "position": [0.15, 0.908, -2.3], "mass": 0.05 },
+    { "id": "mop", "name": "밀대 걸레", "model": "mop", "tool": "mop", "anchor": true, "no_roll": true, "hold_rotation_deg": [55, 0, 0],
+      "size": [0.34, 1.0, 0.1],
+      "position": [-2.86, 0.5, 2.27], "rotation_deg": [0, 90, 0], "mass": 0.6 },
     { "id": "baking_pan", "name": "철판", "model": "sheet_pan",
       "size": [0.6, 0.02, 0.4],
       "position": [2.27, 0.912, 1.4], "rotation_deg": [0, 90, 0], "mass": 1.4 },
@@ -270,16 +288,18 @@
     "dump_min_proof": 0.3,
     "_shaping_note": "성형: 다 밀었을 때 삼각형 크기(m), 마우스 1픽셀당 밀리는/말리는 정도, 덜 말았을 때 풀리는 속도(초당)",
     "sheet_length": 0.26,
-    "sheet_width": 0.11,
+    "sheet_width": 0.13,
     "flatten_per_px": 0.0024,
     "roll_per_px": 0.005,
     "unroll_speed": 0.6,
     "_bake_note": "굽기: 문을 열어 두면 이 비율로만 구워짐, 처음 20초 동안 부푸는 정도. 구운 색·점수는 bake_colors",
     "bake_open_rate": 0.3,
     "bake_rise": 0.22,
-    "salt_flakes": 9,
+    "salt_flakes": 13,
     "_display_note": "진열대 자리 (가로 × 세로 줄)",
     "display_columns": 7,
+    "_bowl_note": "bowl_max_pieces: 볼 하나에 담을 수 있는 최대 개수 (이만큼 반죽이 알맞게 발효하면 볼 테두리까지 참). 더 부으면 안 담김",
+    "bowl_max_pieces": 20,
     "display_rows": 3,
     "display_rows_start": 1,
     "display_yaw_deg": 38,
@@ -303,7 +323,17 @@
       "pieces": 12, "min_pieces": 2, "max_pieces": 24,
       "butter_per_piece": 8,
       "tolerance_percent": 5,
-      "steps": ["반죽: 매끈해질 때까지 치대기", "발효: 볼 테두리까지 부풀 때까지", "분할: {pieces}개, 같은 무게로", "성형: 밀대로 길게 → 버터 → 넓은 쪽부터 말기", "굽기: 오븐 문 창으로 보고 황금색이면 꺼내기"]
+      "steps": ["반죽: 매끈해질 때까지 치대기", "발효: 처음보다 두 배쯤 부풀어 팽팽해질 때까지", "분할: {pieces}개, 같은 무게로", "성형: 밀대로 길게 → 버터 → 넓은 쪽부터 말기", "굽기: 오븐 문 창으로 보고 황금색이면 꺼내기"]
+    },
+    "cheese_salt_bread": {
+      "name": "치즈 소금빵",
+      "_note": "반죽은 플레인 소금빵 그대로(base), 밀고 버터를 올린 뒤 치즈도 올려 함께 만다. cheese_per_piece: 한 개에 넣는 치즈(g)",
+      "base": "plain_salt_bread",
+      "cheese_per_piece": 10,
+      "_unlock_note": "unlock_day: 이 날(일차)부터 계산대 컴퓨터 레시피 탭에 나옴, price: 사는 값(원). 값이 0이거나 없으면 처음부터 가짐",
+      "unlock_day": 4,
+      "price": 50000,
+      "steps": ["반죽: 플레인 소금빵과 같아요 (매끈해질 때까지 치대기)", "발효: 처음보다 두 배쯤 부풀어 팽팽해질 때까지", "분할: {pieces}개, 같은 무게로", "성형: 밀대로 길게 → 버터 → 치즈 → 넓은 쪽부터 말기", "굽기: 오븐 문 창으로 보고 황금색이면 꺼내기"]
     }
   },
 
@@ -326,7 +356,7 @@
       { "done": "event:mixer_on", "text": "볼을 들고 반죽기에 끼운 뒤, 반죽기 윗부분(머리)을 클릭해 작동하세요." },
       { "done": "check:kneaded", "text": "반죽기가 도는 동안 반죽이 매끈해질 때까지 기다려요." },
       { "done": "event:proofer_in", "text": "반죽이 다 됐어요. 반죽기를 클릭해 멈추고 아랫부분(볼)을 클릭해 꺼낸 뒤, 볼을 들고 발효기를 클릭해 넣으세요." },
-      { "done": "check:proofed", "text": "유리문으로 보다가 반죽이 볼 테두리까지 부풀면 발효기를 클릭해 꺼내요." },
+      { "done": "check:proofed", "text": "유리문으로 보다가 반죽이 처음보다 두 배쯤 부풀어 표면이 팽팽해지면 발효기를 클릭해 꺼내요." },
       { "done": "check:dumped", "text": "볼을 들고 작업대 윗면을 클릭하면 반죽이 나와요." },
       { "done": "event:cut", "text": "스크래퍼를 들고 반죽을 클릭해 잘라요. 레시피 개수만큼 같은 크기로 나누면 좋아요." },
       { "done": "check:flattened", "text": "밀대를 들고 조각을 겨눈 채 마우스를 누르고 앞뒤로 끌어 길게 밀어요." },
@@ -340,7 +370,12 @@
       { "done": "event:open", "text": "준비가 끝나면 영업 팻말을 클릭해 '영업 중'으로 돌려요. 그때부터 영업 시간이 흘러요." },
       { "done": "event:checkout", "text": "손님이 빵을 골라 계산대 앞에 서면 계산대(계산기)를 클릭해 계산해요." },
       { "done": "event:handed", "text": "계산한 손님은 옆에서 기다려요. 포장 손님이면 계산대 위 종이봉투 더미, 매장 손님이면 접시 더미를 클릭해 빵을 담고, 든 채로 손님을 클릭해 건네요." },
-      { "done": "wait:8", "text": "튜토리얼 끝! 영업이 끝나고 손님이 다 나가면 출입문을 클릭해 하루를 마감해요. 재료·봉투는 계산대 컴퓨터에서 언제든 주문해요." }
+      { "done": "check:clean_pan", "text": "마감 청소 ① 구운 철판에는 기름때가 껴요 (씻기 전엔 오븐에 안 들어가요). 철판을 싱크대 가까이 두고, 싱크대 옆 수세미를 들고 철판을 누른 채 마우스를 이리저리 움직여 문질러 씻어요." },
+      { "done": "check:clean_bench", "text": "마감 청소 ② 작업대에 밀가루가 묻었어요. 행주(작업대 위)를 들고 작업대를 누른 채 문질러 닦아요." },
+      { "done": "check:clean_table", "text": "마감 청소 ③ 손님이 먹고 간 홀 테이블은 행주로 닦아요. 안 닦으면 다음 손님이 그 자리에 앉지 않아요." },
+      { "done": "check:clean_floor", "text": "마감 청소 ④ 바닥 얼룩은 주방 구석의 밀대 걸레를 들고 얼룩을 누른 채 문질러 닦아요." },
+      { "done": "check:clean_all", "text": "마감 청소 ⑤ 반죽기·계산대 같은 기구에 얼룩이 있으면 행주로 닦아요. 기구에 마우스를 올리면 얼룩이 있는지 알려 줘요." },
+      { "done": "wait:10", "text": "튜토리얼 끝! 20:00에 영업이 끝나고 손님이 다 나가면 출입문을 클릭해 하루를 마감해요. 마감할 때 안 닦은 곳이 남아 있으면 평판이 조금 깎여요. 팔지 못한 빵은 버려지지 않고 다음 날 딱딱해지고, 이틀이 지나면 곰팡이가 피니 쓰레기통에 버려요. 재료·봉투는 계산대 컴퓨터에서 언제든 주문해요." }
     ]
   },
 
@@ -392,6 +427,8 @@
     "review_after_sec": 2.5,
     "table_top_y": 0.755,
     "review_lines": [1, 2],
+    "_cheese_note": "cheese_fan_chance: 진열대에 치즈 소금빵이 있으면 그걸 먼저 고르는 손님 비율",
+    "cheese_fan_chance": 0.4,
     "_impatient_note": "계산대 맨 앞에서(또는 봉투를 기다리며) 이만큼(초 × 손님 종류의 patience) 기다리면 한마디",
     "impatient_after_sec": 14,
     "impatient_hand_after_sec": 16,
@@ -421,6 +458,7 @@
   "reactions": {
     "_note": "손님이 계산 후 하는 말. 문제가 여럿이면 가장 큰 것 하나 (raw > undercooked/burnt > 나머지)",
     "good": ["겉은 바삭하고 속은 촉촉해요! 또 올게요", "버터 향이 진짜 좋네요", "딱 제가 좋아하는 소금빵이에요", "와, 아직 따뜻해요!", "짭짤하고 고소해요", "이 집 소금빵 소문 듣고 왔는데 진짜네요", "바삭바삭 소리가 나요", "버터가 쭉 배어 있어요", "친구한테도 알려 줄게요", "오늘 빵 잘 나왔네요!"],
+    "cheese_good": ["치즈가 쭉 늘어나요!", "짭짤한 치즈랑 버터가 잘 어울려요", "치즈 소금빵 처음 먹어 보는데 맛있네요", "녹은 치즈가 바삭하게 구워졌어요"],
     "raw": ["이거… 안 구운 반죽 아닌가요?"],
     "undercooked": ["속이 덜 익었어요", "겉이 하얗고 덜 구워졌네요", "가운데가 좀 말랑하게 덜 익었어요", "조금만 더 구우셨어야 할 것 같아요"],
     "burnt": ["탄 맛이 나요", "너무 많이 탔어요", "바닥이 새까매요", "쓴 맛이 나요…"],
@@ -453,6 +491,10 @@
     "order_drink": ["아메리카노도 한 잔 주세요", "커피도 하나요"],
     "reserve_ok": ["예약한 거 찾으러 왔어요", "예약했던 빵이요!"],
     "reserve_fail": ["예약했는데 준비가 안 됐네요…"],
+    "stale": ["빵이 딱딱해요… 어제 거 아니에요?", "겉이 말라서 질겨요", "오늘 구운 빵 맞아요?"],
+    "mold_seen": ["진열대에 곰팡이 핀 빵이 있어요! 그냥 갈게요", "날파리가… 여긴 좀 아닌 것 같아요"],
+    "reserve_wait": ["예약한 빵 아직 준비 중이에요? 조금 기다릴게요", "예약 상자 아직인가요?"],
+    "wrong_box": ["제 예약 상자가 아닌 것 같아요", "이름이 다른데요?"],
     "smile_good": ["음~ 맛있어요"],
     "impatient": ["저기요, 계산 좀 해 주세요", "사장님, 계산이요~", "아직이에요?", "계산 기다리고 있어요"],
     "impatient_hurry": ["빨리 좀요! 급해요", "저 진짜 급한데요…", "아직이에요? 늦었어요!", "얼른 좀 부탁드려요!"],
@@ -481,14 +523,43 @@
     "brew_sec": 5.0,
     "cup_cost": 500
   },
+  "spoilage": {
+    "_note": "남은 빵은 그 자리에 남아 다음 날로 넘어간다. stale_days 지나면 딱딱함(팔면 평판 깎임), mold_days 지나면 곰팡이·날파리(못 팖, 진열대에 있으면 손님이 그냥 나감). 냉동실 반죽은 상하지 않음",
+    "stale_days": 1,
+    "mold_days": 2,
+    "_score_note": "stale_score_penalty: 딱딱한 빵 점수에서 빼는 값 (0~100)",
+    "stale_score_penalty": 40,
+    "stale_color": "#8a7a62",
+    "mold_color": "#7f9a6a",
+    "mold_spots": 7,
+    "flies": 3
+  },
   "reservations": {
-    "_note": "모니터가 있으면 들어오는 예약 주문. interval_sec: 다음 예약까지 현실 초 [최소, 최대], count: 빵 개수, lead_minutes: 지금부터 몇 분 뒤(게임 시각) 찾으러 오는지, answer_sec: 이 안에 수락·거절 안 하면 취소, fail_score: 준비 못 했을 때 평판 점수",
-    "interval_sec": [70, 140],
-    "count": [3, 8],
-    "lead_minutes": [90, 240],
+    "_note": "모니터가 있으면 들어오는 예약 문의 (모두 내일 찾으러 옴). interval_sec: 다음 문의까지 현실 초 [최소, 최대], answer_sec: 이 안에 수락·거절 안 하면 사라짐(거절·놓쳐도 벌점 없음), max_open: 동시에 떠 있는 문의 수, pickup_minutes: 내일 찾으러 오는 시각 범위(게임 분, 600 = 10:00), wait_sec: 찾으러 왔는데 상자가 안 찼을 때 기다려 주는 현실 초, fail_score: 끝내 못 받으면 평판 점수",
+    "interval_sec": [60, 120],
     "answer_sec": 60,
     "max_open": 2,
-    "fail_score": 0
+    "pickup_minutes": [600, 1140],
+    "wait_sec": 60,
+    "fail_score": 0,
+    "_slots_note": "예약 선반 칸 (한 칸 = 한 주문 상자). 모니터를 사면 slots_start 칸, 기구 사기에서 reserve_slot_3·4 로 늘림",
+    "slots_start": 2,
+    "_kinds_note": "종류. chance: 나올 비율, count: 빵 개수, min_reputation: 평판이 이만큼 돼야 나옴. 맞춤: 맛 요청을 맞추면 tip_percent 만큼 팁 + 평판 regular_rep (단골). 단체: price_mult 배 값 + 평판 rep_bonus, request_chance 확률로 맛 요청",
+    "kinds": {
+      "normal": { "name": "일반", "chance": 0.55, "count": [3, 8] },
+      "custom": { "name": "맞춤", "chance": 0.3, "count": [3, 8], "tip_percent": 20, "regular_rep": 3 },
+      "group": { "name": "단체", "chance": 0.15, "count": [12, 20], "min_reputation": 55, "price_mult": 1.1, "rep_bonus": 6, "request_chance": 0.4 }
+    },
+    "_requests_note": "맛 요청. adjust: 재료 배율 (소금 0.7 = 30% 덜). match_percent: 밀가루 대비 비율이 요청한 배율에서 이만큼(%) 안이면 맞춘 것",
+    "requests": {
+      "less_salty": { "text": "덜 짜게", "adjust": { "salt": 0.7 } },
+      "more_salty": { "text": "더 짭짤하게", "adjust": { "salt": 1.3 } },
+      "less_sweet": { "text": "덜 달게", "adjust": { "sugar": 0.6 } },
+      "sweeter": { "text": "조금 더 달게", "adjust": { "sugar": 1.4 } }
+    },
+    "match_percent": 12,
+    "names": ["김", "이", "박", "최", "정", "강", "조", "윤", "장", "임", "한", "오", "서", "신", "권"],
+    "group_names": ["동네 유치원", "구청 행사", "회사 회의", "교회 모임", "동호회 모임", "학원 간식", "병원 직원들"]
   },
   "ads": {
     "_note": "광고. price: 원, days: 효과가 가는 날 수(오늘 포함), boost: 손님이 오는 빈도 증가(0.5 = 1.5배), needs_monitor: 모니터가 있어야 할 수 있음",
@@ -497,11 +568,56 @@
     "influencer": { "name": "인플루언서", "price": 150000, "unlock_day": 7, "days": 2, "boost": 1.2, "needs_monitor": true },
     "poster_position": [-2.95, 1.55, 5.6]
   },
+  "cleaning": {
+    "_note": "청소. 맞는 도구를 들고 얼룩을 누른 채 마우스를 움직여 문지름. scrub_per_px: 마우스 1픽셀당 지워지는 양(1 = 다 지움)",
+    "scrub_per_px": 0.0011,
+    "tool_names": { "scrubber": "수세미", "cloth": "행주", "mop": "밀대 걸레" },
+    "_kinds_note": "얼룩 종류. tool: 닦는 도구, color·alpha: 얼룩 색과 진하기, spots: 얼룩 점 수, spot_min·max: 점 크기(m). floor 의 size: 바닥 얼룩 넓이, reach: 이만큼 가까이 겨누면 닦임",
+    "kinds": {
+      "pan": { "tool": "scrubber", "color": "#2e2014", "alpha": 0.8, "spots": 8, "spot_min": 0.03, "spot_max": 0.07 },
+      "bench": { "tool": "cloth", "color": "#f4efe4", "alpha": 0.5, "spots": 14, "spot_min": 0.025, "spot_max": 0.07 },
+      "fixture": { "tool": "cloth", "color": "#5e4a34", "alpha": 0.6, "spots": 4, "spot_min": 0.02, "spot_max": 0.045 },
+      "table": { "tool": "cloth", "color": "#3e2a18", "alpha": 0.8, "spots": 9, "spot_min": 0.01, "spot_max": 0.03 },
+      "floor": { "tool": "mop", "color": "#3f372f", "alpha": 0.6, "spots": 5, "spot_min": 0.06, "spot_max": 0.13, "size": 0.5, "reach": 0.5 }
+    },
+    "_pan_note": "철판은 굽고 나면 기름때가 생겨, 싱크대(sink_dist m 안)로 가져가 수세미로 씻어야 다시 오븐에 넣을 수 있음",
+    "sink_dist": 1.1,
+    "_bench_note": "작업대는 반죽을 자르거나(bench_per_cut) 밀 때마다(bench_per_shape) 밀가루가 묻음. 마감 때 행주로 닦기",
+    "bench_per_cut": 0.05,
+    "bench_per_shape": 0.1,
+    "_random_note": "아침마다 random_count 개(최소~최대)의 기구에 얼룩이 생김 (있는 것만). top: 얼룩이 생기는 윗면 높이 보정(m, 기구 중심 기준 size.y/2 에 더함)",
+    "random_count": [1, 2],
+    "random_targets": { "scale": { "area": [0.24, 0.24] }, "mixer": { "area": [0.24, 0.3] }, "display_case": { "area": [1.5, 0.45] }, "counter": { "area": [1.0, 0.45] }, "coffee_machine": { "area": [0.8, 0.4] } },
+    "_floor_note": "손님이 들어올 때 floor_spot_chance 확률로 홀 바닥에 얼룩, 재료를 바닥에 spill_floor_g g 넘게 흘리면 그 자리에 얼룩",
+    "floor_spot_chance": 0.3,
+    "_area_note": "floor_area: 손님 발자국 얼룩이 생기는 홀 바닥 범위 [[x, z] 최소, [x, z] 최대]",
+    "floor_area": [[-0.6, 4.4], [2.0, 6.7]],
+    "spill_floor_g": 4,
+    "_table_note": "손님이 먹고 가면 테이블이 더러워지고, 닦기 전에는 다른 손님이 앉지 않음",
+    "_penalty_note": "출입문을 닫을 때 남은 얼룩 한 곳마다 평판 penalty_per_place, 최대 penalty_max",
+    "penalty_per_place": 0.6,
+    "penalty_max": 4.0,
+    "_staff_note": "청소 알바: 홀 테이블 닦는 시간 staff_table_sec, 바닥 얼룩 하나 걸레질 staff_mop_sec (숙련도 speed 를 곱함)",
+    "staff_table_sec": 4.0,
+    "staff_mop_sec": 3.0
+  },
+
+  "divider": {
+    "_note": "분할기 (기구 사기). player_sec: 플레이어가 돌릴 때 걸리는 시간(초)",
+    "player_sec": 5
+  },
+
   "staff": {
     "_note": "알바. 한 명에게 한 가지 일. wage: 하루 일당(원, 다음 날 아침에 냄). spot: 서 있는 곳, yaw_deg: 보는 방향. delay_sec: 일을 시작하기 전 기다리는 시간",
     "_unlock_note": "unlock_day: 이 날(일차)부터 고용할 수 있음. 광고(ads)도 같은 방식",
     "stations": { "shelf": [-2.2, 0.0, -0.8], "trash": [-2.35, 0.0, 1.85], "door_in": [1.2, 0.0, 2.1], "door_out": [1.2, 0.0, 2.9], "hall_gap": [0.3, 0.0, 3.3], "hall_front": [0.3, 0.0, 4.6], "coffee": [2.15, 0.0, 3.12], "hand_over": [1.0, 0.0, 3.4], "bag_stack": [1.25, 0.0, 3.4] },
     "walk_speed": 1.3,
+    "_skills_note": "숙련도. wage_mult: 일당 배율(일의 wage × 이 값), min_reputation: 평판이 이만큼 되면 이 숙련도 지원자가 옴(0~100), speed: 일하는 시간 배율(작을수록 빠름, 분할 손 작업 제외), walk_mult: 걷는 속도 배율, measure_spread: 계량 오차(0.02 = ±2%). divide_sec: 분할 알바가 손으로 12개 나누는 시간(초, 개수에 비례), divide_spread: 조각 무게가 들쭉날쭉한 정도(0.1 = 약 ±10%), divider_sec: 분할기로 나누는 시간(옮기는 시간 빼고)",
+    "skills": {
+      "beginner": { "name": "초보", "wage_mult": 1.0, "min_reputation": 0, "speed": 1.0, "walk_mult": 1.0, "measure_spread": 0.03, "divide_sec": 60, "divide_spread": 0.16, "divider_sec": 7 },
+      "intermediate": { "name": "중급", "wage_mult": 1.4, "min_reputation": 60, "speed": 0.8, "walk_mult": 1.15, "measure_spread": 0.015, "divide_sec": 50, "divide_spread": 0.08, "divider_sec": 6 },
+      "expert": { "name": "숙련", "wage_mult": 1.9, "min_reputation": 75, "speed": 0.6, "walk_mult": 1.3, "measure_spread": 0.005, "divide_sec": 40, "divide_spread": 0.03, "divider_sec": 5 }
+    },
     "jobs": {
       "cashier": { "name": "계산·포장", "wage": 30000, "unlock_day": 4, "spot": [1.0, 0.0, 3.35], "yaw_deg": 0, "delay_sec": 3.0 },
       "barista": { "name": "음료", "wage": 30000, "unlock_day": 5, "spot": [2.15, 0.0, 3.0], "yaw_deg": 90, "delay_sec": 2.0 },
@@ -525,11 +641,14 @@
     "list": [
       { "id": "display_row_2", "name": "진열대 2단", "price": 120000, "desc": "진열대에 빵을 한 줄 더 놓을 수 있게" },
       { "id": "display_row_3", "name": "진열대 3단", "price": 180000, "desc": "진열대 맨 뒷줄까지 쓰기", "requires": "display_row_2" },
+      { "id": "reserve_slot_3", "name": "예약 선반 칸", "price": 40000, "desc": "예약 상자를 하나 더 둘 수 있어 예약을 하루 하나 더 받음", "requires": "monitor", "stack": "reserve_slot" },
+      { "id": "reserve_slot_4", "name": "예약 선반 칸", "price": 40000, "desc": "예약 상자를 하나 더 둘 수 있어 예약을 하루 하나 더 받음", "requires": "monitor", "stack": "reserve_slot" },
       { "id": "monitor", "name": "모니터", "price": 150000, "desc": "예약 주문·온라인 광고·리뷰 확인" },
       { "id": "coffee_machine", "name": "커피머신", "price": 400000, "desc": "카운터 뒤 음료 바. 아메리카노 판매" },
       { "id": "freezer", "name": "냉동실", "price": 250000, "desc": "성형한 반죽을 넣어 두고 다음 날 굽기" },
       { "id": "hall_table_3", "name": "홀 테이블", "price": 150000, "desc": "매장 손님 자리 하나 더" },
       { "id": "bowl_2", "name": "반죽기 볼", "price": 30000, "desc": "볼 하나 더 (반죽 두 개를 같이 만들 때)" },
+      { "id": "divider", "name": "분할기", "price": 1200000, "desc": "큰 반죽을 올리고 누르면 5초 만에 똑같은 무게로 나눔. 분할 알바가 쓰면 내 손이 필요 없음" },
       { "id": "mixer_2", "name": "반죽기", "price": 350000, "desc": "반죽기 하나 더 (첫 반죽기 옆)" },
       { "id": "baking_pan_3", "name": "철판", "price": 20000, "desc": "철판 1개 (팬 랙에 꽂혀 와요)", "stack": "pan" },
       { "id": "baking_pan_4", "name": "철판", "price": 20000, "desc": "철판 1개", "stack": "pan" },
@@ -547,14 +666,16 @@
     "rent_cycle_days": 7,
     "notice_grace_days": 3,
     "revisit_days": 3,
-    "default_prices": { "plain_salt_bread": 3000 },
+    "_prices_note": "치즈 소금빵은 정한 소금빵 값 + (치즈 소금빵 기본값 - 플레인 기본값)",
+    "default_prices": { "plain_salt_bread": 3000, "cheese_salt_bread": 3800 },
     "_supplies_note": "발주 재료. pack_g 한 봉 무게, price 한 봉 값, shelf_days 들어온 다음 날부터 쓸 수 있는 날 수, start_g 처음 재고. 물은 수돗물이라 없음",
     "supplies": {
       "flour": { "pack_g": 2000, "price": 6000, "shelf_days": 30, "start_g": 3000 },
       "sugar": { "pack_g": 1000, "price": 3000, "shelf_days": 60, "start_g": 500 },
       "salt": { "pack_g": 1000, "price": 2000, "shelf_days": 365, "start_g": 300 },
       "yeast": { "pack_g": 100, "price": 4000, "shelf_days": 14, "start_g": 60 },
-      "butter": { "pack_g": 450, "price": 9000, "shelf_days": 10, "start_g": 450 }
+      "butter": { "pack_g": 450, "price": 9000, "shelf_days": 10, "start_g": 450 },
+      "cheese": { "pack_g": 500, "price": 8000, "shelf_days": 7, "start_g": 0, "recipe": "cheese_salt_bread" }
     },
     "_seizable_note": "월세를 못 내면 이 순서로 가져간다 (저울·반죽기·작업대·오븐은 안 가져감)",
     "seizable": [

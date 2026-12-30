@@ -6,6 +6,7 @@ extends "res://scripts/fixture_logic.gd"
 
 const Props := preload("res://scripts/props.gd")
 const PanScript := preload("res://scripts/pan_item.gd")
+const DirtScript := preload("res://scripts/dirt.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 
 const DOOR_OPEN_DEG := 88.0
@@ -70,6 +71,8 @@ func get_action(held: Object, hit_pos: Vector3) -> String:
 	if bool(at["door"]) or not open:
 		return "클릭: 문 닫기" if open else "클릭: 문 열기"
 	if held != null:
+		if held is PanScript and st["pan"] == null and _dirty(held):
+			return "기름때 낀 철판이에요 · 싱크대에서 수세미로 씻어요"
 		return "클릭: 팬 넣기" if held is PanScript and st["pan"] == null else ""
 	if st["pan"] != null:
 		return "클릭: 팬 꺼내기"
@@ -87,6 +90,9 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 		_set_door(i, not open)
 		return {}
 	if held != null:
+		if held is PanScript and st["pan"] == null and _dirty(held):
+			hud_toast("기름때 낀 철판은 못 넣어요. 싱크대에서 수세미로 씻어요")
+			return {}
 		if held is PanScript and st["pan"] == null:
 			var pan := held as PanScript
 			st["pan"] = pan
@@ -105,6 +111,10 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 		for dough in out.carried_items():
 			if dough.has_method("finish_bake"):
 				dough.call("finish_bake")
+		# 구운 철판엔 기름때가 낀다 (싱크대에서 수세미로 씻기)
+		if not out.carried_items().is_empty():
+			var d := DirtScript.attach(out, "pan", "철판 기름때", Vector2(out.half_extents.x * 2.0 - 0.04, out.half_extents.z * 2.0 - 0.04), out.half_extents.y)
+			d.call("soil", 1.0)
 		Sfx.play_at(self, Sfx.noise_burst(0.18, 0.05, 0.5), -6.0)
 		Sfx.play_at(self, Sfx.knock(760.0, 0.12, 0.4, 0.6), -8.0)
 		get_tree().call_group("tutorial", "on_event", "oven_out")
@@ -147,3 +157,8 @@ func _physics_process(delta: float) -> void:
 		for dough in (pan as PanScript).carried_items():
 			if dough.has_method("bake"):
 				dough.call("bake", delta * rate)
+
+
+func _dirty(pan: Object) -> bool:
+	var d := DirtScript.of(pan as Node)
+	return d != null and bool(d.call("is_dirty"))

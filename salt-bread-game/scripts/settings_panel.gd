@@ -1,5 +1,5 @@
 extends RefCounted
-## 설정 조절 줄들 (마우스 감도, 전체 소리, 효과음, 주변 소리).
+## 설정 조절 줄들 (마우스 감도, 전체 소리, 효과음, 주변 소리, 전체 화면·창 모드).
 ## 게임 안 Esc 창(hud.gd)과 메인 화면(title.gd)이 같이 쓴다. 값은 자동 로드 Settings 에 바로 반영.
 
 
@@ -17,6 +17,28 @@ static func build(box: Control, name_color: Color, value_color: Color) -> void:
 		(row[0] as HSlider).value_changed.connect(func(v: float) -> void:
 			Settings.set_volume(bus, v)
 			(row[1] as Label).text = "%d%%" % roundi(v * 100.0))
+	# 화면: 전체 화면 / 창 모드 (고르는 대로. 웹에서도 됨)
+	var srow := HBoxContainer.new()
+	srow.add_theme_constant_override("separation", 12)
+	box.add_child(srow)
+	var sl := Label.new()
+	sl.text = "화면"
+	sl.custom_minimum_size.x = 110
+	sl.add_theme_font_size_override("font_size", 18)
+	sl.add_theme_color_override("font_color", name_color)
+	srow.add_child(sl)
+	var sb := Button.new()
+	sb.add_theme_font_size_override("font_size", 18)
+	sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var refresh := func() -> void:
+		var full := DisplayServer.window_get_mode() >= DisplayServer.WINDOW_MODE_FULLSCREEN
+		sb.text = "지금 전체 화면 · 창 모드로 바꾸기" if full else "지금 창 모드 · 전체 화면으로 바꾸기"
+	refresh.call()
+	sb.pressed.connect(func() -> void:
+		var full := DisplayServer.window_get_mode() >= DisplayServer.WINDOW_MODE_FULLSCREEN
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		sb.get_tree().create_timer(0.3).timeout.connect(refresh))
+	srow.add_child(sb)
 
 
 ## [슬라이더, 값 글씨] 를 돌려준다

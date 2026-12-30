@@ -7,6 +7,9 @@ const PourAudio := preload("res://scripts/pour_audio.gd")
 ## 이번 붓기에서 볼 밖으로 흘린 양 (g)
 var spilled_g := 0.0
 var _warned_empty := false
+var _warned_full := false
+var _warned_kneaded := false
+var _floor_spill_g := 0.0
 
 var _stream: MeshInstance3D
 var _stream_mat: StandardMaterial3D
@@ -79,8 +82,33 @@ func update_pour(item: Node3D, bowl: Node3D, ingredient_id: String, pour_offset:
 		_show(false, kind)
 		return 0.0
 
+	# 반죽을 시작한 볼에는 재료를 더 못 넣는다 (계량은 반죽 전에 끝내기)
+	if bowl != null and "knead" in bowl and float(bowl.get("knead")) > 0.02:
+		_audio.intensity = 0.0
+		_show(false, kind)
+		if not _warned_kneaded:
+			_warned_kneaded = true
+			var hud_k := get_tree().get_first_node_in_group("hud")
+			if hud_k != null:
+				hud_k.call("toast", "반죽을 시작한 볼에는 재료를 더 넣을 수 없어요 (계량은 반죽 전에)", 3.5)
+		return 0.0
+	_warned_kneaded = false
 	var rate := lerpf(float(info.get("min_rate", 5.0)), float(info.get("max_rate", 50.0)), flow)
 	var grams := rate * delta
+	# 볼이 가득 차면 더 안 들어간다 (최대 개수 분량, process.bowl_max_pieces)
+	if bowl != null and bowl.has_method("dough_room_g"):
+		var room := float(bowl.call("dough_room_g"))
+		if room <= 0.0:
+			if not _warned_full:
+				_warned_full = true
+				var hud_f := get_tree().get_first_node_in_group("hud")
+				if hud_f != null:
+					hud_f.call("toast", "볼이 가득 찼어요 (볼 하나에 최대 %d개 분량)" % int(GameData.section("process").get("bowl_max_pieces", 24)), 3.5)
+			_audio.intensity = 0.0
+			_show(false, kind)
+			return 0.0
+		_warned_full = false
+		grams = minf(grams, room)
 	# 물 주전자는 든 물에서 뺀다 (비면 싱크대에서 받아야 함)
 	var cap := float(item.get("capacity_g")) if "capacity_g" in item else 0.0
 	# 싱크대를 압류당해 물을 받을 곳이 없으면 주전자 물은 줄지 않는다
@@ -121,6 +149,12 @@ func update_pour(item: Node3D, bowl: Node3D, ingredient_id: String, pour_offset:
 	else:
 		spilled_g += grams
 		land_y = _floor_below(pour_point, item)
+		# 바닥에 많이 흘리면 그 자리에 얼룩 (밀대 걸레로 닦기)
+		if land_y < 0.1:
+			_floor_spill_g += grams
+			if _floor_spill_g >= float(GameData.section("cleaning").get("spill_floor_g", 4.0)):
+				_floor_spill_g = 0.0
+				preload("res://scripts/dirt.gd").floor_spot(get_tree(), pour_point, 0.7)
 
 	var color := GameData.color(info.get("color"), Color.WHITE)
 	var fall := maxf(pour_point.y - land_y, 0.01)

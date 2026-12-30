@@ -33,6 +33,11 @@ var _ball: MeshInstance3D
 var _ball_key := ""
 var _dough_mat: StandardMaterial3D
 var _top_h := 0.0  ## 내용물 맨 위 (볼 안쪽 바닥 기준 높이)
+## 이 볼에 담는 레시피와 개수 (처음 재료를 넣을 때 레시피 종이에서 고른 것). 이름표로 보이고, 계량 점수도 이것 기준.
+var recipe_id := ""
+var recipe_pieces := 0
+var _tag: Label3D
+var res_info: Dictionary = {}  ## 예약 주문으로 채운 볼이면 그 주문 (GameData.selected_res)
 
 
 func setup(spec: Dictionary) -> void:
@@ -147,9 +152,38 @@ func has_dough() -> bool:
 	return knead > 0.05 and is_doughable()
 
 
+## 볼에 담을 수 있는 최대 무게 (g): 최대 개수 × 한 조각 무게, 조금 넉넉히
+func dough_capacity_g() -> float:
+	return float(GameData.section("process").get("bowl_max_pieces", 24)) * GameData.piece_grams() * 1.05
+
+
+func dough_room_g() -> float:
+	return maxf(dough_capacity_g() - total(), 0.0)
+
+
+## 보이는 반죽 부피 배율: 최대 개수만큼 반죽이 알맞게 발효하면 볼 테두리(가득)까지 차게.
+## 그보다 적으면 그 비율만큼만 차서, 양에 따라 반죽 크기가 달라 보인다.
+var _vis_k := 0.0
+
+func _visual_k() -> float:
+	if _vis_k <= 0.0:
+		var rim_ml := 0.0
+		var y := inner_bottom_y()
+		var top := height * 0.5 - WALL - 0.006
+		while y < top:
+			var r := inner_radius_at(y)
+			rim_ml += PI * r * r * 0.001 * 1e6
+			y += 0.001
+		var rise_max := float(GameData.section("process").get("proof_rise", 2.0))
+		_vis_k = rim_ml / maxf(dough_capacity_g() / 1.05 / 1.05 * rise_max, 1.0)
+	return _vis_k
+
+
 func add(id: String, grams: float) -> void:
 	if grams <= 0.0:
 		return
+	if recipe_id == "" and total() <= 0.0:
+		_set_recipe(GameData.selected_id() if GameData.selected_res.is_empty() else str(GameData.selected_res.get("recipe", "")), GameData.pieces(GameData.current_recipe()), GameData.selected_res)
 	contents[id] = float(contents.get(id, 0.0)) + grams
 	_refresh()
 
@@ -168,6 +202,7 @@ func add_proof(amount: float) -> void:
 
 func clear() -> void:
 	contents.clear()
+	_set_recipe("", 0, {})
 	knead = 0.0
 	proof = 0.0
 	measure_result = {}
@@ -182,6 +217,8 @@ func take_dough() -> Dictionary:
 		"contents": contents.duplicate(),
 		"knead": knead,
 		"proof": proof,
+		"recipe_id": recipe_id,
+		"res_info": res_info.duplicate(true),
 		"measure_result": measure_result.duplicate(true),
 		"quality": {
 			"measure": float(measure_result.get("score", 0.0)),
@@ -199,6 +236,8 @@ func put_dough(d: Dictionary) -> void:
 	var add_g := float(d.get("grams", 0.0))
 	if add_g <= 0.0:
 		return
+	if recipe_id == "" and str(d.get("recipe_id", "")) != "":
+		_set_recipe(str(d.get("recipe_id", "")), GameData.pieces(GameData.recipe(str(d.get("recipe_id", "")))), d.get("res_info", {}))
 	var add_contents: Dictionary = d.get("contents", {})
 	for id in add_contents:
 		contents[id] = float(contents.get(id, 0.0)) + float(add_contents[id])
@@ -215,9 +254,38 @@ func put_dough(d: Dictionary) -> void:
 
 
 func _recipe() -> Dictionary:
-	var id := str(GameData.section("process").get("recipe", "plain_salt_bread"))
-	var r: Variant = GameData.section("recipes").get(id, {})
-	return r if r is Dictionary else {}
+	var r := GameData.recipe(recipe_id if recipe_id != "" else GameData.selected_id())
+	if not res_info.is_empty():
+		r = GameData.with_res(r, res_info)
+	if recipe_pieces > 0:
+		r["fixed_pieces"] = recipe_pieces  # 담을 때 정한 개수로 채점
+	return r
+
+
+## 이름표: "플레인 소금빵 · 12개" (볼 위에 떠 있음, 비면 사라짐)
+func _set_recipe(id: String, n: int, res: Dictionary = {}) -> void:
+	recipe_id = id
+	recipe_pieces = n
+	res_info = res.duplicate(true)
+	if _tag == null:
+		_tag = Label3D.new()
+		_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_tag.font_size = 34
+		_tag.pixel_size = 0.0011
+		_tag.outline_size = 10
+		_tag.modulate = Color("#fffaf0")
+		_tag.outline_modulate = Color("#4a3020")
+		_tag.no_depth_test = false
+		add_child(_tag)
+	_tag.position = Vector3(0, height * 0.5 + 0.05, 0)
+	_tag.visible = id != ""
+	if id != "":
+		_tag.text = "%s · %d개" % [str(GameData.recipe(id).get("name", id)), n]
+		if not res_info.is_empty():
+			_tag.text = "예약 %s\n%s" % [str(res_info.get("label", "")), _tag.text]
+			_tag.modulate = Color("#ffe9b0")
+		else:
+			_tag.modulate = Color("#fffaf0")
 
 
 ## 레시피 대비 계량 점수 (0~100). 허용 오차(%) 안이면 감점 없음.
@@ -371,7 +439,7 @@ func _show_raw(dry_scale: float) -> void:
 ## 반죽: 덩어리 여러 개 → 하나로 뭉쳐 매끈해짐. 발효하면 부풀어 볼을 채운다.
 func _show_dough() -> void:
 	var bottom := inner_bottom_y()
-	var volume_ml := total() / 1.05 * rise_factor(proof)
+	var volume_ml := total() / 1.05 * rise_factor(proof) * _visual_k()
 	# 뭉친 뒤(0.75)부터 다 치댈 때(1.0)까지 눈에 띄게: 울퉁불퉁·푸석한 무광 → 동그랗고 매끈한 윤기
 	var smooth := clampf((knead - 0.75) / 0.25, 0.0, 1.0)
 	smooth = smooth * smooth * (3.0 - 2.0 * smooth)
@@ -410,7 +478,7 @@ func _show_dough() -> void:
 		var rise_max := float(GameData.section("process").get("proof_rise", 2.0))
 		var vis := (rise_factor(proof) - 1.0) / maxf(rise_max - 1.0, 0.01)
 		var flat := lerpf(0.7, 0.45, over)
-		var base_ml := total() / 1.05 * ball_share
+		var base_ml := total() / 1.05 * ball_share * _visual_k()
 		# 덜 치댄 반죽은 표면이 울퉁불퉁 (다 치대면 0)
 		var bumps := (1.0 - smooth) * (1.0 - clampf(vis, 0.0, 1.0) * 0.7)
 		var key := "%d_%d_%d_%d" % [roundi(vis * 200.0), roundi(base_ml), roundi(flat * 100.0), roundi(bumps * 12.0)]
@@ -456,14 +524,18 @@ func _mound_mesh(layer: float, peak: float) -> ArrayMesh:
 	return Kit.lathe(pts, 32, 50.0)
 
 
-## 볼 안에 앉은 반죽. vis: 발효로 부푼 정도 (0 = 막 치댄 상태, 1 = 알맞게 발효 = 볼 테두리까지, 1보다 크면 테두리 위로 봉긋).
-## 볼이 깊어서 옆에서도 보이도록, 알맞게 부풀면 반죽 꼭대기가 볼 테두리에 닿게 한다.
+## 볼 안에 앉은 반죽. vis: 발효로 부푼 정도 (0 = 막 치댄 상태, 1 = 알맞게 발효, 1보다 크면 더 봉긋).
+## 알맞게 부푼 높이는 반죽 양에 따라: 최대 개수(process.bowl_max_pieces)면 볼 테두리까지, 적으면 그만큼 낮게.
 func _dough_mesh(base_ml: float, flat: float, vis: float) -> ArrayMesh:
 	var bottom := inner_bottom_y()
 	var r0 := minf(pow(base_ml / (2.0 / 3.0 * PI * flat), 1.0 / 3.0) / 100.0, inner_radius_at(bottom + 0.02))
 	var h0 := base_ml / (2.0 / 3.0 * PI * pow(r0 * 100.0, 2.0)) / 100.0
 	var rim := height - WALL - 0.006
-	var h := maxf(lerpf(h0, rim, vis), h0 * 0.8)
+	var rise_max := float(GameData.section("process").get("proof_rise", 2.0))
+	var full := clampf(_level_for_volume(base_ml * rise_max) * 1.1, h0, rim)
+	var h := maxf(lerpf(h0, full, vis), h0 * 0.8)
+	if h > rim + 0.03:
+		h = rim + 0.03
 	# 부풀수록 볼 벽에 붙어 넓어진다
 	var r := lerpf(r0, inner_radius_at(bottom + minf(h, rim) * 0.6), clampf(vis, 0.0, 1.0) * 0.85)
 	var pts := PackedVector2Array([Vector2(0, 0)])

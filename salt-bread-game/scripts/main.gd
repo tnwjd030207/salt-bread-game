@@ -30,6 +30,8 @@ const LOGIC_SCRIPTS := {
 	"freezer": preload("res://scripts/freezer_logic.gd"),
 	"monitor": preload("res://scripts/monitor_logic.gd"),
 	"pan_rack": preload("res://scripts/pan_rack_logic.gd"),
+	"divider": preload("res://scripts/divider_logic.gd"),
+	"reserve_shelf": preload("res://scripts/reserve_shelf_logic.gd"),
 }
 
 const WALL_THICKNESS := 0.2
@@ -55,9 +57,14 @@ func _ready() -> void:
 		var fid := str(spec.get("id", ""))
 		if taken.has(fid) or (bool(spec.get("purchase", false)) and not owned.has(fid)):
 			continue
+		if str(spec.get("requires_owned", "")) != "" and not owned.has(str(spec.get("requires_owned", ""))):
+			continue
 		_build_fixture(spec)
 	for spec in GameData.list("items"):
 		if bool(spec.get("purchase", false)) and not owned.has(str(spec.get("id", ""))):
+			continue
+		# 레시피에 딸린 재료(치즈 등)는 그 레시피를 샀을 때만
+		if str(spec.get("recipe", "")) != "" and not (save.get("recipes_owned", []) as Array).has(str(spec.get("recipe", ""))):
 			continue
 		_build_item(spec)
 
@@ -467,6 +474,15 @@ func _build_window(wall: Node3D, center: Vector3, size: Vector2, t: float) -> vo
 	sill_col.shape = sill_shape
 	sill_body.add_child(sill_col)
 	wall.add_child(sill_body)
+	# 유리 자리에 보이지 않는 벽: 물건을 창밖으로 던지거나 내놓지 못하게
+	var pane := StaticBody3D.new()
+	pane.position = center
+	var pane_shape := BoxShape3D.new()
+	pane_shape.size = Vector3(size.x, size.y, t)
+	var pane_col := CollisionShape3D.new()
+	pane_col.shape = pane_shape
+	pane.add_child(pane_col)
+	wall.add_child(pane)
 	# 유리 + 바깥 새벽 하늘
 	var glass := Props.box(wall, Vector3(size.x - 0.04, size.y - 0.04, 0.006), center + Vector3(0, 0, -0.02), Kit.material("glass_clear"), 0.001)
 	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -652,3 +668,14 @@ func _build_poster(shop: Node) -> void:
 	root.rotation_degrees = Vector3(0, 90, 0)
 	add_child(root)
 	Props.build_poster(root)
+
+
+## 레시피를 산 뒤: 그 레시피에 딸린 재료 도구(data items 의 recipe)를 아직 없으면 바로 놓는다
+func spawn_recipe_items() -> void:
+	var shop := get_tree().get_first_node_in_group("shop")
+	for spec in GameData.list("items"):
+		var rid := str(spec.get("recipe", ""))
+		if rid == "" or has_node(str(spec.get("id", ""))):
+			continue
+		if shop != null and bool(shop.call("owns_recipe", rid)):
+			_build_item(spec)

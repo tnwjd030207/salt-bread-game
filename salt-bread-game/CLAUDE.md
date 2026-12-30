@@ -1,4 +1,4 @@
-# 소금빵 가게 (salt-bread-game)
+# 소금빵 가게 시뮬레이션 (salt-bread-game)
 
 - 엔진: Godot 4.7.2, GDScript (물리: Jolt)
 - 실행: Godot에서 `project.godot` 열고 F5

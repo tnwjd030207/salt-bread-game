@@ -356,3 +356,94 @@ static func door_bell() -> AudioStreamWAV:
 					s += sin(TAU * base * float(p[0]) * tt) * float(p[1]) * exp(-tt / float(p[2])) * float(st[1])
 			_put(data, i, s * 0.22)
 		return _wav(data))
+
+
+# ---------------------------------------------------------------- 미리 만들기
+
+## 게임 중에 처음 나는 소리를 그 자리에서 만들면 잠깐 멈칫하므로, 시작 화면에서 미리 만들어 둔다.
+## warm_step() 을 한 프레임에 한 번씩 부르면 하나씩 만든다 (다 만들면 false).
+static var _warm_i := 0
+
+
+static func _warm_jobs() -> Array[Callable]:
+	var jobs: Array[Callable] = []
+	jobs.append(func() -> void: knock(1100.0, 0.05, 0.35, 0.6))
+	jobs.append(func() -> void: knock(1250.0, 0.15, 0.4, 0.5))
+	jobs.append(func() -> void: knock(1400.0, 0.05, 0.3, 0.4))
+	jobs.append(func() -> void: knock(1700.0, 0.04, 0.3, 0.5))
+	jobs.append(func() -> void: knock(1800.0, 0.02, 0.2, 0.4))
+	jobs.append(func() -> void: knock(1800.0, 0.03, 0.3, 0.5))
+	jobs.append(func() -> void: knock(1900.0, 0.04, 0.35, 0.5))
+	jobs.append(func() -> void: knock(2400.0, 0.02, 0.2, 0.3))
+	jobs.append(func() -> void: knock(260.0, 0.05, 0.5, 0.8))
+	jobs.append(func() -> void: knock(2600.0, 0.05, 0.25, 0.3))
+	jobs.append(func() -> void: knock(300.0, 0.06, 0.4, 0.5))
+	jobs.append(func() -> void: knock(330.0, 0.06, 0.3, 0.2))
+	jobs.append(func() -> void: knock(520.0, 0.03, 0.25, 0.8))
+	jobs.append(func() -> void: knock(700.0, 0.04, 0.4, 0.6))
+	jobs.append(func() -> void: knock(700.0, 0.05, 0.4, 0.6))
+	jobs.append(func() -> void: knock(760.0, 0.12, 0.4, 0.6))
+	jobs.append(func() -> void: knock(900.0, 0.02, 0.25, 0.3))
+	jobs.append(func() -> void: knock(900.0, 0.02, 0.3, 0.4))
+	jobs.append(func() -> void: knock(900.0, 0.03, 0.3, 0.5))
+	jobs.append(func() -> void: knock(900.0, 0.04, 0.35, 0.6))
+	jobs.append(func() -> void: knock(980.0, 0.08, 0.5, 0.8))
+	jobs.append(func() -> void: noise_burst(0.06, 0.02, 0.5))
+	jobs.append(func() -> void: noise_burst(0.07, 0.03, 0.5))
+	jobs.append(func() -> void: noise_burst(0.07, 0.15, 0.35))
+	jobs.append(func() -> void: noise_burst(0.08, 0.02, 0.4))
+	jobs.append(func() -> void: noise_burst(0.08, 0.03, 0.6))
+	jobs.append(func() -> void: noise_burst(0.1, 0.02, 0.5))
+	jobs.append(func() -> void: noise_burst(0.12, 0.01, 0.3))
+	jobs.append(func() -> void: noise_burst(0.12, 0.02, 0.6))
+	jobs.append(func() -> void: noise_burst(0.12, 0.05, 0.7))
+	jobs.append(func() -> void: noise_burst(0.12, 0.3))
+	jobs.append(func() -> void: noise_burst(0.15, 0.04, 0.8))
+	jobs.append(func() -> void: noise_burst(0.15, 0.25))
+	jobs.append(func() -> void: noise_burst(0.18, 0.05, 0.5))
+	jobs.append(func() -> void: noise_burst(0.2, 0.04, 0.8))
+	jobs.append(func() -> void: noise_burst(0.22, 0.08, 0.5))
+	jobs.append(func() -> void: noise_burst(0.3, 0.05))
+	jobs.append(func() -> void: noise_burst(0.3, 0.05, 0.6))
+	jobs.append(func() -> void: noise_burst(0.3, 0.1, 0.5))
+	jobs.append(func() -> void: noise_burst(0.35, 0.05, 0.4))
+	jobs.append(func() -> void: noise_burst(0.4, 0.06))
+	jobs.append(func() -> void: noise_burst(0.5, 0.08))
+	jobs.append(func() -> void: noise_burst(0.5, 0.12, 0.25))
+	jobs.append(func() -> void: noise_burst(0.5, 0.3, 0.12))
+	jobs.append(func() -> void: tone(1318.0, 0.35, 0.25))
+	jobs.append(func() -> void: tone(1320.0, 0.12, 0.25))
+	jobs.append(func() -> void: tone(1560.0, 0.15, 0.25))
+	jobs.append(func() -> void: tone(1568.0, 0.12, 0.2))
+	jobs.append(func() -> void: tone(1568.0, 0.25, 0.25))
+	jobs.append(func() -> void: tone(2400.0, 0.09, 0.25))
+	for v in 4:
+		jobs.append(func() -> void: step(v))
+	for v in 3:
+		jobs.append(func() -> void: bite(v))
+		jobs.append(func() -> void: dough_cut(v))
+	for v in 6:
+		jobs.append(func() -> void: chirp(v))
+	jobs.append(func() -> void: paper())
+	jobs.append(func() -> void: register())
+	jobs.append(func() -> void: door_bell())
+	jobs.append(func() -> void: tick_loop())
+	# 물건이 부딪히는 소리 (data sounds.impacts)
+	var impacts: Dictionary = GameData.section("sounds").get("impacts", {})
+	for k in impacts:
+		var a: Array = impacts[k]
+		jobs.append(func() -> void: knock(float(a[0]), float(a[1]), float(a[2]), float(a[3])))
+	return jobs
+
+
+static var _jobs: Array[Callable] = []
+
+
+static func warm_step() -> bool:
+	if _jobs.is_empty() and _warm_i == 0:
+		_jobs = _warm_jobs()
+	if _warm_i >= _jobs.size():
+		return false
+	_jobs[_warm_i].call()
+	_warm_i += 1
+	return true

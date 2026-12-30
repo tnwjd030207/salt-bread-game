@@ -263,6 +263,17 @@ func _check_state(name: String) -> bool:
 			var shop := tree.get_first_node_in_group("shop")
 			var display: Node = shop.call("display") if shop != null else null
 			return display != null and int(display.call("available_count")) > 0
+		"clean_pan", "clean_bench", "clean_table", "clean_floor", "clean_all":
+			var want := name.substr(6)
+			var left := 0
+			for n in tree.get_nodes_in_group("dirt"):
+				if not is_instance_valid(n) or n.is_queued_for_deletion() or not bool(n.call("is_dirty")):
+					continue
+				if want == "all" or str(n.get("kind")) == want:
+					left += 1
+			if left > 0:
+				_set_extra("남은 곳 %d군데" % left)
+			return left == 0
 	return false
 
 

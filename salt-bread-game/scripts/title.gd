@@ -6,6 +6,7 @@ const ShopScript := preload("res://scripts/shop.gd")
 const GAME_SCENE := "res://scenes/main.tscn"
 const FONT_PATH := "res://assets/fonts/noto_kr_medium.tres"
 const SettingsPanel := preload("res://scripts/settings_panel.gd")
+const Sfx := preload("res://scripts/sfx.gd")
 
 var _font: Font
 var _new_button: Button
@@ -13,11 +14,12 @@ var _new_armed := false
 var _help: Label
 var _settings: PanelContainer
 var _t := 0.0
-var _bread_tex: Texture2D = preload("res://assets/brand/splash.png")
+var _bread_tex: Texture2D = preload("res://assets/brand/title_bread.png")  # 게임 속 3D 빵을 찍은 그림 (tools/render_bread.gd), 둘레 여백 40px
 
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	set_process(true)
 	get_tree().paused = false
 	_font = load(FONT_PATH) as Font
 	var theme_res := Theme.new()
@@ -30,12 +32,12 @@ func _ready() -> void:
 	box.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	box.offset_left = 120
 	box.offset_top = -230
-	box.offset_right = 620
+	box.offset_right = 860
 	box.offset_bottom = 300
 	box.add_theme_constant_override("separation", 14)
 	add_child(box)
 
-	var title := _label(box, "소금빵 가게", 76, Color("#4a2e16"))
+	var title := _label(box, "소금빵 가게 시뮬레이션", 60, Color("#4a2e16"))
 	title.add_theme_constant_override("outline_size", 0)
 	_label(box, "새벽 5시, 오늘도 빵을 굽습니다", 24, Color("#7a5634"))
 	var gap := Control.new()
@@ -60,7 +62,7 @@ func _ready() -> void:
 		"밀대를 들고 반죽을 누른 채 앞뒤로 끌기: 밀기 · 말기",
 		"Shift 누르는 동안 달리기 · C 앉기·일어서기 · Esc 설정(감도·소리)·일시 정지",
 		"새벽에 빵을 만들어 진열하고, 영업 팻말을 '영업 중'으로 돌리면 영업 시작",
-		"20시 영업이 끝나면 주방 벽시계를 클릭해 하루를 정산해요",
+		"20시 영업이 끝나고 손님이 다 나가면 출입문을 클릭해 하루를 마감해요",
 	]), 17, Color("#5a4a3a"))
 	_help.visible = false
 
@@ -85,7 +87,8 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size = Vector2(380, 54)
+	b.custom_minimum_size = Vector2(500, 54)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = Color("#fffaf0")
 	normal.border_color = Color("#c89a5a")
@@ -137,6 +140,8 @@ func _on_help() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	queue_redraw()
+	# 게임 소리를 미리 만들어 둔다 (게임 중 처음 날 때 멈칫하지 않게)
+	Sfx.warm_step()
 
 
 # ---------------------------------------------------------------- 배경 그림
@@ -171,10 +176,16 @@ func _draw() -> void:
 func _draw_bread(c: Vector2, w: float, tilt: float) -> void:
 	if _bread_tex == null:
 		return
-	# splash.png(640×360) 안에서 빵 폭은 0.62×360 픽셀, 바닥은 높이의 0.6
-	var size := Vector2(640.0, 360.0) * (w / (0.62 * 360.0))
+	# 그림 둘레에 40px 여백이 있다: 여백을 뺀 폭이 w, 아래 여백을 뺀 곳이 바닥
+	var ts := _bread_tex.get_size()
+	var k := w / maxf(ts.x - 80.0, 1.0)
+	var size := ts * k
 	draw_set_transform(c, tilt, Vector2.ONE)
-	draw_texture_rect(_bread_tex, Rect2(Vector2(-size.x * 0.5, -size.y * 0.6), size), false)
+	# 바닥 그림자
+	draw_set_transform(c + Vector2(0, 4), tilt, Vector2(1.0, 0.12))
+	draw_circle(Vector2.ZERO, w * 0.5, Color(0.3, 0.17, 0.06, 0.18))
+	draw_set_transform(c, tilt, Vector2.ONE)
+	draw_texture_rect(_bread_tex, Rect2(Vector2(-size.x * 0.5, -(ts.y - 40.0) * k), size), false)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 

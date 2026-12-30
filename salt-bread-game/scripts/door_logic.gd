@@ -10,7 +10,10 @@ func get_action(held: Object, _hit_pos: Vector3) -> String:
 	if shop == null:
 		return ""
 	var why := str(shop.call("close_door_reason"))
-	return why if why != "" else "클릭: 문 잠그고 하루 마감 (정산)"
+	if why != "":
+		return why
+	var n := int(get_tree().get_first_node_in_group("shop").call("dirty_count"))
+	return "클릭: 문 잠그고 하루 마감 (정산)" if n == 0 else "클릭: 문 잠그고 하루 마감 · 아직 안 치운 곳 %d군데 (평판이 조금 깎여요)" % n
 
 
 func interact(held: Object, _hit_pos: Vector3) -> Dictionary:

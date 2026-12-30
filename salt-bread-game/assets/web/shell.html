@@ -42,7 +42,7 @@ body { background-color: #fbf3e3; overflow: hidden; touch-action: none;
 
 		<div id="status">
 			<img id="status-splash" src="$GODOT_SPLASH" alt="">
-			<h1 id="status-title">소금빵 가게</h1>
+			<h1 id="status-title">소금빵 가게 시뮬레이션</h1>
 			<p id="status-sub">새벽 5시, 오늘도 빵을 굽습니다</p>
 			<div id="status-progress"><div id="status-bar"></div></div>
 			<div id="status-text">오븐 예열 중…</div>
@@ -165,9 +165,9 @@ const engine = new Engine(GODOT_CONFIG);
 /* 창 닫기 막기
  * 1) 탭을 닫으려 하면(Ctrl+W, 탭 X 버튼, 새로고침) 브라우저가 "사이트에서 나가시겠습니까?" 를 한 번 물어본다.
  *    이 창의 글은 브라우저가 정해서 바꿀 수 없다.
- * 2) 게임 화면을 클릭하면 전체 화면 + 키보드 잠금(Keyboard Lock)을 켠다. 이 상태에서는 Ctrl+W 같은
- *    브라우저 단축키가 브라우저 대신 게임으로 와서, 게임의 "정말 종료할까요?" 창을 띄운다.
- *    (크롬·엣지만 지원. 전체 화면은 Esc 를 길게 누르면 나감)
+ * 2) 전체 화면·창 모드는 고르는 대로 (게임 설정의 "화면" 버튼 또는 F11). 전체 화면이 되면 키보드 잠금(Keyboard Lock)을 켜서
+ *    Ctrl+W 같은 브라우저 단축키가 게임의 "정말 종료할까요?" 창으로 오게 한다 (크롬·엣지. 전체 화면은 Esc 를 길게 누르면 나감).
+ *    창 모드에서도 Ctrl+W·Q 는 이 페이지가 먼저 받아 같은 창을 띄운다.
  * 3) 그 밖의 Ctrl 조합(Ctrl+S·D·P·F·R 등)은 막아서 게임 중에 다른 창이 뜨지 않게 한다.
  */
 function guardQuit() {
@@ -214,14 +214,14 @@ function guardQuit() {
 			e.stopPropagation();
 		}
 	}, true);
-	// 게임 화면을 처음 누를 때 전체 화면 + 키보드 잠금 (Ctrl+W 가 게임으로 오게)
-	canvas.addEventListener('pointerdown', function () {
-		if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
-		document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(function () {
-			if (navigator.keyboard && navigator.keyboard.lock) {
-				navigator.keyboard.lock().catch(function () {});
-			}
-		}).catch(function () {});
+	// 전체 화면이 되면 키보드 잠금 (Ctrl+W 가 게임으로 오게), 창 모드로 돌아오면 풀기
+	document.addEventListener('fullscreenchange', function () {
+		if (!navigator.keyboard) return;
+		if (document.fullscreenElement) {
+			if (navigator.keyboard.lock) navigator.keyboard.lock().catch(function () {});
+		} else if (navigator.keyboard.unlock) {
+			navigator.keyboard.unlock();
+		}
 	});
 }
 		</script>

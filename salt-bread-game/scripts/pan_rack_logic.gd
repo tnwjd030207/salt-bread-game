@@ -40,6 +40,7 @@ func _seat(i: int, pan: PanScript) -> Transform3D:
 
 
 func _put(pan: PanScript, i: int) -> void:
+	pan.call("_gather")  # 위에 놓인 빵·반죽도 같이 실어 들어감
 	slots[i] = pan
 	hold_item(pan, _seat(i, pan))
 

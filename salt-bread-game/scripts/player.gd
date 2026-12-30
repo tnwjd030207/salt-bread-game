@@ -7,6 +7,8 @@ const HudScript := preload("res://scripts/hud.gd")
 const PouringScript := preload("res://scripts/pouring.gd")
 const DoughScript := preload("res://scripts/dough_item.gd")
 const PanScript := preload("res://scripts/pan_item.gd")
+const DirtScript := preload("res://scripts/dirt.gd")
+const WIPE_TOOLS := ["scrubber", "cloth", "mop"]
 const Sfx := preload("res://scripts/sfx.gd")
 const Kit := preload("res://scripts/mesh_kit.gd")
 const Props := preload("res://scripts/props.gd")
@@ -34,6 +36,8 @@ var _pour_tilt := 0.0    ## 실제 기울기 (라디안, 부드럽게 따라감)
 var _pouring: PouringScript
 var _flowing := false
 var _chop_time := 0.0  ## 스크래퍼로 내리찍는 짧은 동작
+var _wipe: Node = null  ## 지금 문지르는 얼룩 (누르고 있는 동안)
+var _wipe_off := Vector2.ZERO  ## 문지를 때 도구가 손에서 움직이는 정도
 ## 성형 중인 반죽 (밀대로 밀기 "flatten" / 빈손으로 말기 "roll"). 누른 채 끄는 동안만.
 var _shape_dough: DoughScript = null
 var _shape_kind := ""
@@ -135,6 +139,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _shape_dough != null:
 			_shape_drag(motion.relative.y)
 			return
+		if _wipe != null:
+			_wipe_drag(motion.relative)
+			return
 		var sens := _f("mouse_sensitivity", 0.0022) * Settings.sensitivity
 		rotate_y(-motion.relative.x * sens)
 		camera.rotate_x(-motion.relative.y * sens)
@@ -152,12 +159,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_released("interact"):
 		_stop_pour()
 		_stop_shape()
+		_wipe = null
 
 
 ## 설정 창 등이 열릴 때: 붓기·밀기를 멈춘다 (버튼을 뗀 것을 못 받을 수 있어서)
 func cancel_actions() -> void:
 	_stop_pour()
 	_stop_shape()
+	_wipe = null
 
 
 func _on_click() -> void:
@@ -169,6 +178,14 @@ func _on_click() -> void:
 	var collider: Variant = _route(hit.get("collider"))
 	var hit_pos: Vector3 = hit.get("position", Vector3.ZERO)
 	if held != null:
+		match _held_action(collider, hit_pos):
+			"wipe":
+				var d := DirtScript.find(get_tree(), collider, hit_pos, held.tool_kind)
+				var why := _wipe_block(d)
+				if why != "":
+					hud.toast(why, 3.0)
+				else:
+					_wipe = d
 		match _held_action(collider, hit_pos):
 			"cut":
 				_cut_dough(collider, hit_pos)
@@ -194,9 +211,21 @@ func _on_click() -> void:
 				if (collider as DoughScript).add_butter(g):
 					Sfx.play_at(collider, Sfx.noise_burst(0.08, 0.03, 0.6), -8.0)
 					get_tree().call_group("tutorial", "on_event", "butter")
+			"cheese":
+				var cg := float(GameData.recipe("cheese_salt_bread").get("cheese_per_piece", 10.0))
+				var shop_c := get_tree().get_first_node_in_group("shop")
+				if shop_c != null and float(shop_c.call("consume", "cheese", cg)) <= 0.0:
+					hud.toast("치즈가 다 떨어졌어요. 계산대 컴퓨터에서 주문해요", 3.0)
+					return
+				if (collider as DoughScript).add_cheese(cg):
+					Sfx.play_at(collider, Sfx.noise_burst(0.07, 0.03, 0.5), -9.0)
+					get_tree().call_group("tutorial", "on_event", "cheese")
 			"put":
 				# 반죽을 볼에 다시 담기 (치댄 정도·발효 정도 그대로)
 				var dough := held
+				if float((collider as BowlScript).dough_room_g()) < float(dough.get("grams")) - 1.0:
+					hud.call("toast", "볼에 다 안 들어가요 (볼 하나에 최대 %d개 분량)" % int(GameData.section("process").get("bowl_max_pieces", 24)), 3.0)
+					return
 				(collider as BowlScript).put_dough(dough.call("portion", 1.0))
 				held = null
 				remove_collision_exception_with(dough)
@@ -258,6 +287,11 @@ func _held_action(collider: Variant, hit_pos: Vector3) -> String:
 	if held.ingredient == "butter" and collider is DoughScript and (collider as DoughScript).is_sheet() \
 			and (collider as DoughScript).butter_g <= 0.0 and (collider as DoughScript).roll <= 0.001:
 		return "butter"
+	if WIPE_TOOLS.has(held.tool_kind) and DirtScript.find(get_tree(), collider, hit_pos, held.tool_kind) != null:
+		return "wipe"
+	if held.ingredient == "cheese" and collider is DoughScript and (collider as DoughScript).is_sheet() \
+			and (collider as DoughScript).cheese_g <= 0.0 and (collider as DoughScript).roll <= 0.001:
+		return "cheese"
 	if held.tool_kind == "scraper" and collider is DoughScript and (collider as DoughScript).is_piece():
 		return "cut"
 	if held is DoughScript and (held as DoughScript).is_piece() and collider is BowlScript:
@@ -285,9 +319,7 @@ func _salt_targets(collider: Variant) -> Array:
 
 
 func _recipe() -> Dictionary:
-	var id := str(GameData.section("process").get("recipe", ""))
-	var r: Variant = GameData.section("recipes").get(id, {})
-	return r if r is Dictionary else {}
+	return GameData.current_recipe()
 
 
 # ---------------------------------------------------------------- 성형 (밀기·말기)
@@ -316,11 +348,15 @@ func _shape_drag(dy: float) -> void:
 	var p := GameData.section("process")
 	if _shape_kind == "flatten":
 		_shape_dough.add_flatten(absf(dy) * float(p.get("flatten_per_px", 0.0012)))
+		_keep_on_surface(_shape_dough)
+		_push_neighbors(_shape_dough)
 		_roll_drive = minf(1.0, _roll_drive + absf(dy) * 0.03)
 		var reach_z := float(_shape_dough.get("radius")) + 0.03
 		_pin_offset = clampf(_pin_offset + dy * 0.0007, -reach_z, reach_z)
 	else:
 		_shape_dough.add_roll(-dy * float(p.get("roll_per_px", 0.0025)))
+		_keep_on_surface(_shape_dough)
+		_push_neighbors(_shape_dough)
 		_roll_drive = minf(0.6, _roll_drive + absf(dy) * 0.015)
 		if _shape_dough.rolled:
 			Sfx.play_at(_shape_dough, Sfx.noise_burst(0.12, 0.05, 0.7), -6.0)
@@ -338,6 +374,8 @@ func _stop_shape() -> void:
 		return
 	dough.rolling_now = false
 	remove_collision_exception_with(dough)
+	if dough.global_position.y > 0.8:
+		DirtScript.soil_fixture(get_tree(), "workbench", "bench", "작업대 밀가루", float(GameData.section("cleaning").get("bench_per_shape", 0.1)))
 	if held != null and is_instance_valid(held):
 		held.remove_collision_exception_with(dough)
 		dough.remove_collision_exception_with(held)
@@ -371,6 +409,7 @@ func _cut_dough(dough: Node3D, hit_pos: Vector3) -> void:
 	_chop_time = 0.18
 	Sfx.play_at(self, Sfx.dough_cut(randi() % 3), -6.0, randf_range(0.92, 1.08))
 	get_tree().call_group("tutorial", "on_event", "cut")
+	DirtScript.soil_fixture(get_tree(), "workbench", "bench", "작업대 밀가루", float(GameData.section("cleaning").get("bench_per_cut", 0.05)))
 
 
 ## 기구에 붙은 동작 노드 (저울·쓰레기통 등). 없으면 null.
@@ -539,6 +578,12 @@ func _update_held(delta: float) -> void:
 		_pour_tilt = move_toward(_pour_tilt, 0.0, delta * 2.5)
 		target_basis = _yaw_basis() * _held_rel_basis
 		target_pos = _place_target()
+		if _wipe != null:
+			# 문지르는 중: 도구를 얼룩 위에 대고 마우스 움직임만큼 이리저리
+			var right := _yaw_basis().x
+			var fwd := -_yaw_basis().z
+			target_pos += right * _wipe_off.x + fwd * _wipe_off.y + Vector3.DOWN * 0.02
+			_wipe_off = _wipe_off.move_toward(Vector2.ZERO, delta * 0.3)
 		if _chop_time > 0.0:
 			# 스크래퍼를 툭 내리찍었다 올리는 동작
 			_chop_time -= delta
@@ -622,6 +667,12 @@ func _update_aim() -> void:
 		hud.show_target(_item_name(held) + " → " + _pour_bowl.display_name, hint)
 		hud.show_readout(_scale_reading(_pour_bowl))
 		return
+	if _wipe != null:
+		if not is_instance_valid(_wipe) or not bool(_wipe.call("is_dirty")):
+			_wipe = null
+		else:
+			hud.show_target(str(_wipe.get("label")), "문지르는 중 · %d%% 깨끗 · 떼면 멈춤" % roundi((1.0 - float(_wipe.get("level"))) * 100.0))
+			return
 	if _shape_dough != null and is_instance_valid(_shape_dough):
 		if _shape_kind == "flatten":
 			var done := _shape_dough.flatten >= 1.0
@@ -639,12 +690,21 @@ func _update_aim() -> void:
 				hud.show_target(_item_name(collider), "누른 채 앞뒤로 끌기: 밀대로 밀기")
 			"butter":
 				hud.show_target(_item_name(collider), "클릭: 버터 올리기")
+			"cheese":
+				hud.show_target(_item_name(collider), "클릭: 치즈 올리기 (치즈 소금빵)")
 			"salt_top":
 				var n_salt := _salt_targets(collider).size()
 				hud.show_target(_item_name(collider), "클릭: 소금 뿌리기" if n_salt <= 1 else "클릭: 철판의 빵 %d개에 소금 뿌리기" % n_salt)
 			"pour":
 				var verb := str(_ingredient_info(held.ingredient).get("verb", "붓기"))
-				hud.show_target(_item_name(collider), "누른 채 끌기: %s (%s)" % [verb, held.display_name])
+				if collider is Node and "knead" in collider and float((collider as Node).get("knead")) > 0.02:
+					hud.show_target(_item_name(collider), "반죽을 시작해서 재료를 더 넣을 수 없어요")
+				else:
+					hud.show_target(_item_name(collider), "누른 채 끌기: %s (%s)" % [verb, held.display_name])
+			"wipe":
+				var dw := DirtScript.find(get_tree(), collider, hit_pos, held.tool_kind)
+				var why := _wipe_block(dw)
+				hud.show_target(str(dw.get("label")), why if why != "" else "누른 채 마우스를 움직여 문지르기 · %d%% 깨끗" % roundi((1.0 - float(dw.get("level"))) * 100.0))
 			"cut":
 				hud.show_target(_item_name(collider), "클릭: 자르기 (겨눈 자리에서 나뉨)")
 			"put":
@@ -652,24 +712,29 @@ func _update_aim() -> void:
 			"logic":
 				hud.show_target(_name_of(collider), str(_logic_of(collider).call("get_action", held, hit_pos)))
 			_:
-				hud.show_target(_item_name(held), "클릭: 내려놓기")
+				var note := _dirt_note(collider, hit_pos)
+				hud.show_target(_item_name(held), "클릭: 내려놓기" + note)
 		return
 	if collider is DoughScript and not (collider as DoughScript).can_pick():
 		var dough := collider as DoughScript
 		if dough.is_sheet():
 			var tip := "" if dough.butter_g > 0.0 else " (버터 아직 없음)"
+			if GameData.recipe(dough.recipe_id).has("cheese_per_piece") and dough.cheese_g <= 0.0:
+				tip += " (치즈 소금빵 반죽 · 치즈 아직 없음)"
 			hud.show_target(dough.display_name, "누른 채 위로 밀기: 말기" + tip)
 		else:
 			hud.show_target(dough.display_name, "밀대를 들고 끝까지 밀기")
 		return
 	if collider is ItemScript:
-		hud.show_target(_item_name(collider), "클릭: 집기")
+		hud.show_target(_item_name(collider), "클릭: 집기" + _dirt_note(collider, hit_pos))
 	elif collider is Node and (collider as Node).has_meta("fixture_name"):
 		var logic := _logic_of(collider)
 		var action := str(logic.call("get_action", null, hit_pos)) if logic != null else ""
-		hud.show_target(_name_of(collider), action)
+		var note := _dirt_note(collider, hit_pos)
+		hud.show_target(_name_of(collider), action + note if action != "" else note.trim_prefix(" · "))
 	else:
-		hud.show_target("", "")
+		var fnote := _dirt_note(collider, hit_pos)
+		hud.show_target("바닥 얼룩" if fnote != "" else "", fnote.trim_prefix(" · "))
 
 
 func _item_name(item: Object) -> String:
@@ -824,3 +889,115 @@ func _capture_at_start() -> void:
 	if hud != null and (hud.modal_open() or hud.blocks_input()):
 		return
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+# ---------------------------------------------------------------- 청소
+
+## 이 얼룩을 지금 닦을 수 없는 이유 (되면 "")
+func _wipe_block(d: Node) -> String:
+	if d == null:
+		return ""
+	if str(d.get("kind")) == "pan":
+		var sink := get_tree().current_scene.get_node_or_null("sink") as Node3D
+		var dist := float(GameData.section("cleaning").get("sink_dist", 1.1))
+		if sink == null or (d.get_parent() as Node3D).global_position.distance_to(sink.global_position) > dist:
+			return "철판은 싱크대로 가져가서 씻어요"
+	return ""
+
+
+func _wipe_drag(rel: Vector2) -> void:
+	if not is_instance_valid(_wipe):
+		_wipe = null
+		return
+	_wipe_off = (_wipe_off + Vector2(rel.x, -rel.y) * 0.0006).limit_length(0.07)
+	var rate := float(GameData.section("cleaning").get("scrub_per_px", 0.0016))
+	if bool(_wipe.call("scrub", rel.length() * rate)):
+		var what := str(_wipe.get("label"))
+		_wipe = null
+		hud.toast("%s 깨끗해졌어요" % what, 1.8)
+		get_tree().call_group("tutorial", "on_event", "cleaned")
+
+
+## 빈손이나 다른 걸 들고 얼룩을 볼 때 붙이는 안내 (" · 얼룩: 행주로 닦아요")
+func _dirt_note(collider: Variant, hit_pos: Vector3) -> String:
+	var d := DirtScript.find(get_tree(), collider, hit_pos)
+	if d == null:
+		return ""
+	return " · %s: %s 들고 문질러요" % ["기름때" if str(d.get("kind")) == "pan" else "얼룩", str(d.call("tool_name"))]
+
+
+# ---------------------------------------------------------------- 성형 중 반죽 자리 지키기
+
+## 반죽의 바닥 면(xz)에서 차지하는 영역 반지름 (세계 좌표 x, z 방향)
+static func _xz_extent(d: Node3D) -> Vector2:
+	var he: Vector3 = d.get("half_extents")
+	var b := d.global_basis
+	var ax := Vector2(b.x.x, b.x.z).normalized()
+	var az := Vector2(b.z.x, b.z.z).normalized()
+	return Vector2(absf(ax.x) * he.x + absf(az.x) * he.z, absf(ax.y) * he.x + absf(az.y) * he.z)
+
+
+## 반죽 밑에 있는 기구 윗면 사각형 (세계 xz) — 없으면 크기 0
+func _surface_rect(d: Node3D) -> Rect2:
+	var p := d.global_position
+	var bottom := p.y - float(d.get("half_extents").y)
+	for f in GameData.list("fixtures"):
+		var fs: Dictionary = f
+		var pos := GameData.vec3(fs.get("position"))
+		var size := GameData.vec3(fs.get("size"))
+		var rot := GameData.vec3(fs.get("rotation_deg"))
+		if absf(fmod(absf(rot.y), 180.0) - 90.0) < 1.0:
+			size = Vector3(size.z, size.y, size.x)
+		var top := pos.y + size.y * 0.5
+		if absf(bottom - top) > 0.06:
+			continue
+		var r := Rect2(pos.x - size.x * 0.5, pos.z - size.z * 0.5, size.x, size.z)
+		if r.has_point(Vector2(p.x, p.z)):
+			return r
+	return Rect2()
+
+
+## 밀거나 마는 동안 반죽이 작업대 밖으로 삐져나가 떨어지지 않게 안쪽으로 당긴다
+func _keep_on_surface(d: Node3D) -> void:
+	var r := _surface_rect(d)
+	if r.size == Vector2.ZERO:
+		return
+	var ext := _xz_extent(d) + Vector2(0.01, 0.01)
+	var p := d.global_position
+	var lo := r.position + ext
+	var hi := r.end - ext
+	var nx := clampf(p.x, lo.x, maxf(lo.x, hi.x)) if lo.x <= hi.x else r.get_center().x
+	var nz := clampf(p.z, lo.y, maxf(lo.y, hi.y)) if lo.y <= hi.y else r.get_center().y
+	if absf(nx - p.x) > 0.0005 or absf(nz - p.z) > 0.0005:
+		d.global_position = Vector3(nx, p.y, nz)
+
+
+## 커지는 반죽에 겹친 다른 반죽은 옆으로 밀어 둔다 (겹친 채 물리가 튕겨 내 사라지지 않게)
+func _push_neighbors(d: Node3D) -> void:
+	var me := _xz_extent(d)
+	var p := d.global_position
+	for n in get_tree().get_nodes_in_group("items"):
+		if n == d or not (n is DoughScript):
+			continue
+		var o := n as DoughScript
+		if o.is_held or o.get("holder") != null or (o.freeze and o.collision_layer == 2):
+			continue
+		var op := o.global_position
+		if absf(op.y - p.y) > 0.08:
+			continue
+		var oe := _xz_extent(o)
+		var dx := op.x - p.x
+		var dz := op.z - p.z
+		var ox := me.x + oe.x + 0.005 - absf(dx)
+		var oz := me.y + oe.y + 0.005 - absf(dz)
+		if ox <= 0.0 or oz <= 0.0:
+			continue
+		var move := Vector3.ZERO
+		if ox < oz:
+			move.x = ox * (1.0 if dx >= 0.0 else -1.0)
+		else:
+			move.z = oz * (1.0 if dz >= 0.0 else -1.0)
+		o.linear_velocity = Vector3.ZERO
+		o.angular_velocity = Vector3.ZERO
+		o.global_position = op + move
+		_keep_on_surface(o)

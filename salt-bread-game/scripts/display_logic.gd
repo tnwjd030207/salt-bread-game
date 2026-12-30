@@ -80,16 +80,28 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 	return {}
 
 
+## 아침에 어제 남은 빵을 그 칸에 되돌려 놓는다
+func place_at(bread: RigidBody3D, i: int) -> void:
+	if i < 0 or i >= slots.size() or (slots[i] != null and is_instance_valid(slots[i])):
+		_place(bread)
+		return
+	_put(bread, i)
+
+
 func _place(bread: RigidBody3D) -> bool:
 	var i := _free_slot()
 	if i < 0:
 		return false
+	_put(bread, i)
+	return true
+
+
+func _put(bread: RigidBody3D, i: int) -> void:
 	slots[i] = bread
 	var pos := _slot_pos[i] + Vector3.UP * float(bread.get("half_extents").y)
 	# 사선으로 나란히 (줄마다 같은 방향이라 가지런해 보임)
 	var yaw := deg_to_rad(float(GameData.section("process").get("display_yaw_deg", 0.0)))
 	hold_item(bread, Transform3D(Basis(Vector3.UP, yaw), pos))
-	return true
 
 
 func _free_slot() -> int:
@@ -132,9 +144,19 @@ func available_count() -> int:
 
 
 ## 손님이 빵을 최대 count 개 가져간다 (앞줄부터). 가져간 빵 정보를 돌려준다.
-func take_for_customer(count: int) -> Array:
+func take_for_customer(count: int, prefer_cheese: bool = false) -> Array:
 	var taken: Array = []
-	for i in slots.size():
+	# 치즈 소금빵을 좋아하는 손님은 치즈 소금빵부터, 아니면 플레인부터 (없으면 아무거나)
+	var order: Array = []
+	# 갓 구운 빵부터 (딱딱한 빵은 나중에)
+	for stale_pass in 2:
+		for pass_i in 2:
+			for i in slots.size():
+				var sb: Variant = slots[i]
+				var want_kind := prefer_cheese if pass_i == 0 else not prefer_cheese
+				if sb != null and is_instance_valid(sb) and bool((sb as DoughScript).cheese_g > 0.0) == want_kind and (sb as DoughScript).is_stale() == (stale_pass == 1):
+					order.append(i)
+	for i in order:
 		if taken.size() >= count:
 			break
 		var b: Variant = slots[i]
@@ -148,7 +170,7 @@ func take_for_customer(count: int) -> Array:
 
 
 func _sellable(b: DoughScript) -> bool:
-	return str(DoughScript.bake_result(b.baked_sec).get("result", "")) != "burnt"
+	return not b.is_moldy() and str(DoughScript.bake_result(b.baked_sec).get("result", "")) != "burnt"
 
 
 func _full_text() -> String:

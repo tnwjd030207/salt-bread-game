@@ -6,6 +6,7 @@ extends AnimatableBody3D
 const Props := preload("res://scripts/props.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const DoughScript := preload("res://scripts/dough_item.gd")
+const DirtScript := preload("res://scripts/dirt.gd")
 
 var shop: Node
 var seed_value := 0
@@ -17,6 +18,9 @@ var _state := "to_display"
 var _path: Array[Vector3] = []
 var _timer := 0.0
 var _want := 1
+## 치즈 소금빵을 먼저 고르는 손님 (customers.cheese_fan_chance)
+var likes_cheese := false
+var _res_said := false
 var _speed := 1.1
 var _walk_phase := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -87,6 +91,7 @@ func _ready() -> void:
 		_speed *= 0.8
 	var want: Array = c.get("want_count", [1, 3])
 	_want = _rng.randi_range(int(want[0]), int(want[1])) + int(_type_spec.get("want_bonus", 0))
+	likes_cheese = _rng.randf() < float(shop.call("cfg").get("cheese_fan_chance", 0.4))
 	eat_in = _rng.randf() < float(c.get("eat_in_chance", 0.4))
 	_drink = bool(shop.call("owns", "coffee_machine")) and _rng.randf() < float(GameData.section("coffee").get("drink_chance", 0.4))
 	if not reservation.is_empty():
@@ -133,7 +138,12 @@ func bread_count() -> int:
 
 
 func total_price() -> int:
-	return breads.size() * int(shop.call("unit_price")) + (int(shop.call("drink_price")) if _drink else 0)
+	if not reservation.is_empty():
+		return int(shop.call("reservation_total", reservation))
+	var sum := 0
+	for b in breads:
+		sum += int(shop.call("bread_price", b if b is Dictionary else {}))
+	return sum + (int(shop.call("drink_price")) if _drink else 0)
 
 
 func wants_eat_in() -> bool:
@@ -164,6 +174,8 @@ func assign(kind: String, item: Node) -> void:
 
 
 func receipt_text() -> String:
+	if not reservation.is_empty():
+		return "예약 %s · 빵 %d개" % [str(reservation.get("name", "")), int(reservation.get("count", 0))]
 	var t := "빵 %d개" % breads.size()
 	if _drink:
 		t += " + 아메리카노"
@@ -192,6 +204,9 @@ func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 ## 봉투·접시·커피를 받는다. 맞는 게 아니면 한마디 하고 false
 func receive(item: Node) -> bool:
 	var kind := str(item.get_meta("service_kind"))
+	if kind == "box" and _need.has("box") and int(item.get_meta("res_id", -1)) != int(reservation.get("id", -2)):
+		say(str(shop.call("pick_line", "wrong_box")))
+		return false
 	if not _need.has(kind):
 		if _need.has("bag") and kind == "plate":
 			say(str(shop.call("pick_line", "want_bag")))
@@ -206,6 +221,8 @@ func receive(item: Node) -> bool:
 	Sfx.play_at(self, Sfx.paper(), -12.0, 1.2)
 	match kind:
 		"bag":
+			_bag.visible = true
+		"box":
 			_bag.visible = true
 		"plate":
 			_show_plate()
@@ -278,6 +295,8 @@ func paid(lines: Array, seat: Dictionary) -> void:
 	_tray.visible = false
 	_wallet_t = 1.4
 	_need = ["plate" if not seat.is_empty() else "bag"]
+	if not reservation.is_empty():
+		_need = ["box"]
 	if _drink:
 		_need.append("drink")
 	# 말은 꼭 필요할 때만 (자리가 없어 포장할 때)
@@ -387,23 +406,38 @@ func _physics_process(delta: float) -> void:
 		return
 	match _state:
 		"to_display":
+			if bool(shop.call("display_has_mold")):
+				_mood_goal = -1.0
+				say(str(shop.call("add_complaint", "mold_seen")))
+				_leave()
+				return
 			_state = "browse"
 			_timer = _rng.randf_range(1.8, 3.2)
 			if _say_later != "":
 				say(_say_later)
 				_say_later = ""
 		"to_queue_reserved":
+			say(str(shop.call("pick_line", "reserve_ok")))
+			_state = "wait_reserved"
+			_timer = float(GameData.section("reservations").get("wait_sec", 60.0))
+			_res_said = false
+		"wait_reserved":
+			# 상자가 다 차면 계산 줄로, 오래 안 되면 실패
 			if str(reservation.get("status", "")) == "ready":
 				breads = reservation.get("breads", [])
-				say(str(shop.call("pick_line", "reserve_ok")))
 				_state = "queue"
 				_timer = float(c.get("wait_pay_sec", 60.0)) * 1.5
 				shop.call("join_queue", self)
 			else:
-				reservation["status"] = "failed"
-				_mood_goal = -1.0
-				say(str(shop.call("add_complaint", "reserve_fail")))
-				_leave()
+				_timer -= delta
+				if not _res_said and _timer < float(GameData.section("reservations").get("wait_sec", 60.0)) - 6.0:
+					_res_said = true
+					say(str(shop.call("pick_line", "reserve_wait")))
+				if _timer <= 0.0:
+					reservation["status"] = "failed"
+					_mood_goal = -1.0
+					say(str(shop.call("add_complaint", "reserve_fail")))
+					_leave()
 		"to_pickup":
 			_state = "wait_hand"
 		"wait_hand":
@@ -530,6 +564,9 @@ func _eat(delta: float) -> void:
 
 func _stand_up() -> void:
 	_sitting = false
+	# 먹고 간 테이블에 부스러기·컵 자국 (닦기 전엔 다른 손님이 안 앉음)
+	if not _seat.is_empty():
+		DirtScript.soil_fixture(get_tree(), str(_seat.get("id", "")), "table", "홀 테이블", 1.0, Vector2(0.42, 0.42))
 	Sfx.play_at(self, Sfx.noise_burst(0.22, 0.08, 0.5), -16.0, 0.8)  # 의자 끄는 소리
 	if _plate != null:
 		_plate.queue_free()
@@ -544,7 +581,7 @@ func _stand_up() -> void:
 
 func _try_take(first: bool = true) -> void:
 	var display: Node = shop.call("display")
-	var got: Array = display.call("take_for_customer", _want) if display != null else []
+	var got: Array = display.call("take_for_customer", _want, likes_cheese) if display != null else []
 	if not got.is_empty():
 		breads = got
 		_show_tray()

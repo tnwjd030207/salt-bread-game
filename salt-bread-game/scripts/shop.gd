@@ -11,6 +11,7 @@ const DoughScript := preload("res://scripts/dough_item.gd")
 const Props := preload("res://scripts/props.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const SettlementScript := preload("res://scripts/settlement.gd")
+const DirtScript := preload("res://scripts/dirt.gd")
 
 const PRODUCT := "plain_salt_bread"
 const SAVE_PATH := "user://save.json"
@@ -36,8 +37,18 @@ var morning_news: Array = []
 ## 산 기구·도구 id (data equipment), 고용한 알바 일 (data staff.jobs), 광고 [{kind, until_day}]
 var owned: Array = []
 var hired: Array = []
+## 알바 일 -> 숙련도 (beginner / intermediate / expert, data staff.skills). 없으면 초보
+var staff_skills: Dictionary = {}
+## 바꾸기로 한 숙련도 (다음 날 아침에 새 사람으로 바뀜). 알릴 숙련도 지원자 소식은 skill_news 에 한 번만
+var pending_skills: Dictionary = {}
+var skill_news: Array = []
 ## 오늘 정산 화면에서 새로 고용한 알바 (아직 일을 안 했으니 이번엔 일당을 안 냄)
 var new_hires: Array = []
+## 산 레시피 (값이 0인 레시피는 처음부터 가진 것으로 침)
+var recipes_owned: Array = []
+## 마감 때 안 치운 곳 안내 (다음 날 아침 소식, 정산 화면)
+var cleaning_note := ""
+var cleaning_penalty := 0.0
 var ads: Array = []
 ## 냉동실에 넣어 둔 성형 반죽 데이터 (dough_item.freeze_data)
 var freezer: Array = []
@@ -71,6 +82,9 @@ var _prep_hint_shown := false
 var reservations: Array = []
 var _res_timer := 40.0
 var _res_seq := 0
+## 어제까지 남은 빵 [{bread: 저장 상태, place: display/pan/world, slot, pan, xf}]
+var leftover_breads: Array = []
+var _guard_t := 0.0
 var drinks_today := 0
 ## 계산을 마치고 봉투·접시·커피를 기다리는 손님 (계산대 옆에 차례로 섬)
 var pickup_line: Array[Node] = []
@@ -83,6 +97,8 @@ func _ready() -> void:
 	_update_hud.call_deferred()
 	_apply_open_look.call_deferred(false, false)
 	_show_morning_news.call_deferred()
+	_soil_random.call_deferred()
+	_restore_leftovers()
 
 
 func cfg() -> Dictionary:
@@ -111,6 +127,11 @@ func set_open(open: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	_guard_t -= delta
+	Sfx.warm_step()  # 시작 화면에서 다 못 만든 소리를 하나씩
+	if _guard_t <= 0.0:
+		_guard_t = 0.25
+		_bring_back_outside_items()
 	for i in range(customers.size() - 1, -1, -1):
 		if not is_instance_valid(customers[i]):
 			customers.remove_at(i)
@@ -152,6 +173,13 @@ func _spawn(reservation: Dictionary = {}) -> void:
 	ring_bell()
 	get_parent().add_child(c)
 	customers.append(c)
+	# 들어오는 손님 발자국 (밀대 걸레로 닦기)
+	var cl := GameData.section("cleaning")
+	if _rng.randf() < float(cl.get("floor_spot_chance", 0.3)):
+		var fa: Array = cl.get("floor_area", [[-0.6, 4.4], [2.0, 6.7]])
+		var lo := Vector2(float(fa[0][0]), float(fa[0][1]))
+		var hi := Vector2(float(fa[1][0]), float(fa[1][1]))
+		DirtScript.floor_spot(get_tree(), Vector3(_rng.randf_range(lo.x, hi.x), 0.0, _rng.randf_range(lo.y, hi.y)))
 
 
 # ---------------------------------------------------------------- 하루 흐름
@@ -194,7 +222,7 @@ func _advance_clock(delta: float) -> void:
 			phase_time = 0.0
 			if is_open:
 				set_open(false)
-			_toast("20:00 · 영업 끝. 새 손님은 안 와요. 안에 있는 손님이 다 나가면 출입문을 클릭해 하루를 마감해요", 7.0)
+			_toast("20:00 · 영업 끝. 마감 청소(작업대는 행주, 바닥은 밀대 걸레)를 하고, 손님이 다 나가면 출입문을 클릭해 하루를 마감해요", 8.0)
 		"cleanup":
 			# 시계는 21:00 에서 멈춘다. 하루 마감은 출입문을 닫아서 (door_logic.gd)
 			phase_time = phase_seconds("cleanup")
@@ -223,13 +251,11 @@ func end_day() -> void:
 	customers.clear()
 	seats.clear()
 	queue.clear()
+	_close_reservations()
 	pickup_line.clear()
-	# 남은 빵은 버린다
-	var wasted := 0
-	for node in get_tree().get_nodes_in_group("items"):
-		if node.has_method("is_bread") and bool(node.call("is_bread")):
-			wasted += 1
-			node.queue_free()
+	_cleaning_penalty()
+	# 남은 빵은 버리지 않고 그 자리 그대로 다음 날로 (빵 상하기)
+	var wasted := _collect_leftovers()
 	_settlement = SettlementScript.new()
 	_settlement.shop = self
 	_settlement.wasted = wasted
@@ -241,11 +267,19 @@ func end_day() -> void:
 func start_next_day(to_title: bool = false) -> void:
 	day += 1
 	morning_news.clear()
+	if cleaning_note != "":
+		morning_news.append(cleaning_note)
+		cleaning_note = ""
 	_unlock_news()
 	if bags < 5:
 		morning_news.append("종이봉투가 %d장 남았어요. 계산대 컴퓨터에서 주문해 두세요" % bags)
 	_pay_wages()
-	reservations.clear()
+	_apply_pending_skills()
+	_skill_news()
+	_carry_reservations()
+	var todays := todays_reservations().size()
+	if todays > 0:
+		morning_news.append("오늘 찾으러 오는 예약 %d건 · 예약 선반의 상자에 빵을 담아 두세요 (레시피 종이에서 예약을 골라 만들어요)" % todays)
 	_expire_stock()
 	_rent_tick()
 	save_game()
@@ -263,6 +297,13 @@ func add_reputation(score: float) -> void:
 
 
 func unit_price() -> int:
+	return price
+
+
+## 빵 한 개 값: 치즈 소금빵이면 정한 값 + (치즈 소금빵 기본값 - 플레인 기본값)
+func bread_price(info: Dictionary) -> int:
+	if float(info.get("cheese_g", 0.0)) > 0.0:
+		return price + maxi(price_of("cheese_salt_bread") - price_of(PRODUCT), 0)
 	return price
 
 
@@ -396,8 +437,8 @@ func save_game() -> void:
 		"version": 1, "day": day, "money": money, "price": price, "reputation": reputation,
 		"days_to_rent": days_to_rent, "debt": debt, "notice_deadline": notice_deadline,
 		"revisit_day": revisit_day, "taken": taken, "stock": stock, "bankrupt": bankrupt,
-		"morning_news": morning_news, "recipe_pieces": GameData.recipe_pieces,
-		"owned": owned, "hired": hired, "ads": ads, "freezer": freezer, "review_log": review_log, "bags": bags,
+		"morning_news": morning_news, "recipe_pieces_by": GameData.recipe_pieces_by, "selected_recipe": GameData.selected_recipe, "recipes_owned": recipes_owned, "reservations": reservations, "res_seq": _res_seq, "leftover_breads": leftover_breads,
+		"owned": owned, "hired": hired, "staff_skills": staff_skills, "pending_skills": pending_skills, "skill_news": skill_news, "ads": ads, "freezer": freezer, "review_log": review_log, "bags": bags,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f != null:
@@ -419,7 +460,17 @@ static func delete_save() -> void:
 func _load_or_new() -> void:
 	var s := read_save()
 	var e := econ()
-	GameData.recipe_pieces = int(s.get("recipe_pieces", 0))
+	GameData.recipe_pieces_by = (s.get("recipe_pieces_by", {}) as Dictionary).duplicate()
+	if GameData.recipe_pieces_by.is_empty() and int(s.get("recipe_pieces", 0)) > 0:
+		GameData.recipe_pieces_by[PRODUCT] = int(s.get("recipe_pieces", 0))  # 예전 저장 (개수 하나)
+	GameData.selected_recipe = str(s.get("selected_recipe", ""))
+	recipes_owned = s.get("recipes_owned", [])
+	reservations = s.get("reservations", [])
+	_res_seq = int(s.get("res_seq", 0))
+	leftover_breads = s.get("leftover_breads", [])
+	GameData.selected_res = {}
+	if not owns_recipe(GameData.selected_recipe):
+		GameData.selected_recipe = ""
 	if s.is_empty():
 		money = int(e.get("starting_money", 0))
 		price = int((e.get("default_prices", {}) as Dictionary).get(PRODUCT, 3000))
@@ -444,6 +495,9 @@ func _load_or_new() -> void:
 	morning_news = s.get("morning_news", [])
 	owned = s.get("owned", [])
 	hired = s.get("hired", [])
+	staff_skills = s.get("staff_skills", {})
+	pending_skills = s.get("pending_skills", {})
+	skill_news = s.get("skill_news", [])
 	ads = s.get("ads", [])
 	freezer = s.get("freezer", [])
 	review_log = s.get("review_log", [])
@@ -487,6 +541,8 @@ func reserve_seat(c: Node) -> Dictionary:
 		var table := get_parent().get_node_or_null(id) as Node3D
 		if table == null:
 			continue  # 압류로 없어진 테이블
+		if DirtScript.is_fixture_dirty(get_tree(), id):
+			continue  # 먹고 간 자국을 아직 안 닦은 테이블
 		var t := table.global_transform
 		var floor_y := 0.0
 		# 의자는 테이블 모델의 +x 쪽 (props._hall_table), 의자에 앉으면 테이블(-x) 쪽을 본다
@@ -555,6 +611,8 @@ func checkout() -> void:
 	reviews.append(review)
 	_log_review(review)
 	add_reputation(float(review.get("score", 50.0)))
+	if not (f.get("reservation") as Dictionary).is_empty():
+		_res_paid(f.get("reservation"))
 	# 매장에서 먹는 손님은 빈 자리가 있으면 앉으러 간다 (없으면 포장)
 	var seat := {}
 	if bool(f.call("wants_eat_in")):
@@ -606,7 +664,8 @@ func react(breads: Array) -> Dictionary:
 	if keys.size() > max_n:
 		keys.resize(max_n)
 	if keys.is_empty():
-		keys = ["good"]
+		var has_cheese := breads.any(func(b: Variant) -> bool: return b is Dictionary and float((b as Dictionary).get("cheese_g", 0.0)) > 0.0)
+		keys = ["cheese_good" if has_cheese and _rng.randf() < 0.6 else "good"]
 	var lines: Array = []
 	for k in keys:
 		lines.append(pick_line(str(k)))
@@ -641,6 +700,8 @@ func issues(b: Dictionary) -> Array:
 	var sec := float(b.get("baked_sec", 0.0))
 	if sec <= 0.0:
 		return [[5, "raw"]]
+	if int(b.get("age_days", 0)) >= int(GameData.section("spoilage").get("stale_days", 1)):
+		out.append([4, "stale"])
 	var res := str(DoughScript.bake_result(sec).get("result", ""))
 	match res:
 		"undercooked": out.append([4, "undercooked"])
@@ -701,6 +762,8 @@ func bread_score(b: Dictionary) -> float:
 	var s := sum / float(keys.size() + 1)
 	if not bool(b.get("salted", false)):
 		s -= 10.0
+	if int(b.get("age_days", 0)) >= int(GameData.section("spoilage").get("stale_days", 1)):
+		s -= float(GameData.section("spoilage").get("stale_score_penalty", 40))
 	return clampf(s, 0.0, 100.0)
 
 
@@ -873,11 +936,79 @@ func staff_jobs() -> Dictionary:
 	return GameData.section("staff").get("jobs", {})
 
 
+func staff_skill(job: String) -> String:
+	return str(staff_skills.get(job, "beginner"))
+
+
+func skill_spec(job: String) -> Dictionary:
+	var skills: Dictionary = GameData.section("staff").get("skills", {})
+	return skills.get(staff_skill(job), skills.get("beginner", {}))
+
+
+func skill_specs() -> Dictionary:
+	return GameData.section("staff").get("skills", {})
+
+
+## 평판이 되어 지금 구할 수 있는 숙련도인지
+func skill_available(skill: String) -> bool:
+	return reputation >= float((skill_specs().get(skill, {}) as Dictionary).get("min_reputation", 0))
+
+
+## 이 일을 이 숙련도로 할 때 하루 일당
+func wage_of(job: String, skill: String = "") -> int:
+	var s := skill if skill != "" else staff_skill(job)
+	var base := float((staff_jobs().get(job, {}) as Dictionary).get("wage", 0))
+	return int(roundf(base * float((skill_specs().get(s, {}) as Dictionary).get("wage_mult", 1.0)) / 1000.0) * 1000.0)
+
+
+## 고용 (안 쓰던 일) 또는 다른 숙련도 사람으로 바꾸기 (다음 날 아침부터). 안 되면 이유, 되면 ""
+func hire(job: String, skill: String) -> String:
+	if not unlocked(staff_jobs().get(job, {})):
+		return "아직 구할 수 없어요"
+	if not skill_available(skill):
+		return "평판이 더 올라야 이 숙련도 지원자가 와요"
+	if not hired.has(job):
+		hired.append(job)
+		new_hires.append(job)
+		staff_skills[job] = skill
+		pending_skills.erase(job)
+		return ""
+	if new_hires.has(job):
+		staff_skills[job] = skill
+		return ""
+	if skill == staff_skill(job):
+		pending_skills.erase(job)
+	else:
+		pending_skills[job] = skill
+	return ""
+
+
+func _apply_pending_skills() -> void:
+	for job in pending_skills:
+		if hired.has(job):
+			staff_skills[job] = pending_skills[job]
+			morning_news.append("알바(%s) 새 사람이 왔어요 · %s" % [str((staff_jobs().get(job, {}) as Dictionary).get("name", job)), str((skill_specs().get(pending_skills[job], {}) as Dictionary).get("name", ""))])
+	pending_skills.clear()
+
+
+## 평판이 올라 새 숙련도 지원자가 오기 시작하면 아침에 한 번 알린다
+func _skill_news() -> void:
+	if day < int(GameData.section("staff").get("skill_news_from_day", 3)):
+		return
+	var specs := skill_specs()
+	for s in specs:
+		if float((specs[s] as Dictionary).get("min_reputation", 0)) > 0.0 and skill_available(s) and not skill_news.has(s):
+			skill_news.append(s)
+			morning_news.append("평판이 올라 %s 알바 지원자가 와요 (모니터 알바 탭, 빠르고 정확하지만 일당이 비싸요)" % str((specs[s] as Dictionary).get("name", s)))
+
 func has_staff(job: String) -> bool:
 	return hired.has(job)
 
 
 func set_hired(job: String, on: bool) -> void:
+	if on:
+		hire(job, "beginner")
+		return
 	if on and not unlocked(staff_jobs().get(job, {})):
 		return
 	if on and not hired.has(job) and staff_jobs().has(job):
@@ -885,12 +1016,15 @@ func set_hired(job: String, on: bool) -> void:
 		new_hires.append(job)
 	elif not on:
 		hired.erase(job)
+		new_hires.erase(job)
+		pending_skills.erase(job)
+		staff_skills.erase(job)
 
 
 func wages_total() -> int:
 	var total := 0
 	for job in hired:
-		total += int((staff_jobs().get(job, {}) as Dictionary).get("wage", 0))
+		total += wage_of(job)
 	return total
 
 
@@ -901,12 +1035,14 @@ func _pay_wages() -> void:
 		if new_hires.has(job):
 			continue
 		var spec: Dictionary = staff_jobs().get(job, {})
-		var wage := int(spec.get("wage", 0))
+		var wage := wage_of(job)
 		if money >= wage:
 			money -= wage
 			paid_total += wage
 		else:
 			hired.erase(job)
+			pending_skills.erase(job)
+			staff_skills.erase(job)
 			morning_news.append("알바(%s)가 일당을 못 받아 그만뒀어요" % str(spec.get("name", job)))
 	new_hires.clear()
 	if paid_total > 0:
@@ -941,8 +1077,34 @@ func _log_review(review: Dictionary) -> void:
 
 # ---------------------------------------------------------------- 예약 주문
 
+func _res_spec() -> Dictionary:
+	return GameData.section("reservations")
+
+
+## 예약 선반 칸 수 (모니터를 사면 slots_start, 칸을 사면 늘어남)
+func reserve_slots() -> int:
+	if not owns("monitor"):
+		return 0
+	var n := int(_res_spec().get("slots_start", 2))
+	for e in GameData.section("economy").get("equipment", []):
+		if str((e as Dictionary).get("stack", "")) == "reserve_slot" and owns(str((e as Dictionary).get("id", ""))):
+			n += 1
+	return n
+
+
+## pickup_day 날 찾으러 오는 수락한 예약들
+func reservations_for(pickup_day: int) -> Array:
+	return reservations.filter(func(r: Variant) -> bool:
+		return int((r as Dictionary).get("day", 0)) == pickup_day and ["accepted", "ready", "done"].has(str((r as Dictionary).get("status", ""))))
+
+
+## 오늘 찾으러 오는 예약 (선반에 상자가 놓임)
+func todays_reservations() -> Array:
+	return reservations_for(day)
+
+
 func _update_reservations(delta: float) -> void:
-	var rc := GameData.section("reservations")
+	var rc := _res_spec()
 	var now := clock_minutes()
 	for r in reservations:
 		match str(r.get("status", "")):
@@ -951,7 +1113,7 @@ func _update_reservations(delta: float) -> void:
 				if float(r["age"]) > float(rc.get("answer_sec", 60)):
 					r["status"] = "expired"
 			"accepted", "ready":
-				if phase == "sales" and not bool(r.get("spawned", false)) and now >= float(r.get("pickup_min", 0)):
+				if int(r.get("day", 0)) == day and phase == "sales" and not bool(r.get("spawned", false)) and now >= float(r.get("pickup_min", 0)):
 					r["spawned"] = true
 					_spawn(r)
 	if not owns("monitor") or (phase != "prep" and phase != "sales"):
@@ -959,24 +1121,60 @@ func _update_reservations(delta: float) -> void:
 	_res_timer -= delta
 	if _res_timer > 0.0:
 		return
-	var iv: Array = rc.get("interval_sec", [70, 140])
+	var iv: Array = rc.get("interval_sec", [60, 120])
 	_res_timer = _rng.randf_range(float(iv[0]), float(iv[1]))
 	var open_n := 0
 	for r in reservations:
-		if ["new", "accepted", "ready"].has(str(r.get("status", ""))):
+		if str(r.get("status", "")) == "new":
 			open_n += 1
 	if open_n >= int(rc.get("max_open", 2)):
 		return
-	var lead: Array = rc.get("lead_minutes", [90, 240])
-	var pickup := maxf(now, 480.0) + _rng.randf_range(float(lead[0]), float(lead[1]))
-	if pickup > 1170.0:
-		return  # 마감 전에 찾으러 올 수 없으면 안 받음
-	var cnt: Array = rc.get("count", [3, 8])
+	if reservations_for(day + 1).size() >= reserve_slots():
+		return  # 내일 선반 칸이 다 찼으면 문의가 안 옴
 	_res_seq += 1
-	reservations.append({"id": _res_seq, "count": _rng.randi_range(int(cnt[0]), int(cnt[1])),
-		"pickup_min": snappedf(pickup, 10.0), "status": "new", "age": 0.0, "breads": [], "spawned": false})
+	reservations.append(_make_offer())
 	Sfx.play_ui(self, Sfx.tone(1320.0, 0.12, 0.25), -8.0)
-	_toast("띵! 예약 주문이 들어왔어요 · 모니터에서 확인하세요", 4.0)
+	_toast("띵! 내일 예약 문의가 들어왔어요 · 모니터에서 확인하세요", 4.0)
+
+
+## 새 예약 문의 하나 (내일 찾으러 옴)
+func _make_offer() -> Dictionary:
+	var rc := _res_spec()
+	var kinds: Dictionary = rc.get("kinds", {})
+	var pool: Array = []
+	var total := 0.0
+	for k in kinds:
+		var ks: Dictionary = kinds[k]
+		if reputation < float(ks.get("min_reputation", 0)):
+			continue
+		pool.append(k)
+		total += float(ks.get("chance", 0.0))
+	var pick := _rng.randf() * total
+	var kind := "normal"
+	for k in pool:
+		pick -= float((kinds[k] as Dictionary).get("chance", 0.0))
+		if pick <= 0.0:
+			kind = k
+			break
+	var ks: Dictionary = kinds.get(kind, {})
+	var cnt: Array = ks.get("count", [3, 8])
+	var count := mini(_rng.randi_range(int(cnt[0]), int(cnt[1])), int(GameData.section("process").get("bowl_max_pieces", 20)))
+	var names: Array = rc.get("names", ["김"])
+	var name := "%s○○ 님" % str(names[_rng.randi_range(0, names.size() - 1)])
+	if kind == "group":
+		var gn: Array = rc.get("group_names", ["단체"])
+		name = str(gn[_rng.randi_range(0, gn.size() - 1)])
+	var recipe := PRODUCT
+	if owns_recipe("cheese_salt_bread") and _rng.randf() < 0.4:
+		recipe = "cheese_salt_bread"
+	var request := ""
+	if kind == "custom" or (kind == "group" and _rng.randf() < float(ks.get("request_chance", 0.0))):
+		var reqs: Array = (rc.get("requests", {}) as Dictionary).keys()
+		request = str(reqs[_rng.randi_range(0, reqs.size() - 1)])
+	var pm: Array = rc.get("pickup_minutes", [600, 1140])
+	return {"id": _res_seq, "kind": kind, "name": name, "count": count, "recipe": recipe, "request": request,
+		"pickup_min": snappedf(_rng.randf_range(float(pm[0]), float(pm[1])), 30.0), "day": day + 1,
+		"status": "new", "age": 0.0, "breads": [], "spawned": false}
 
 
 func reservation(id: int) -> Dictionary:
@@ -986,27 +1184,150 @@ func reservation(id: int) -> Dictionary:
 	return {}
 
 
-## 모니터에서 수락·거절
-func answer_reservation(id: int, accept: bool) -> void:
+func res_kind_name(r: Dictionary) -> String:
+	return str(((_res_spec().get("kinds", {}) as Dictionary).get(str(r.get("kind", "normal")), {}) as Dictionary).get("name", "일반"))
+
+
+func res_request_text(r: Dictionary) -> String:
+	var req := str(r.get("request", ""))
+	if req == "":
+		return "기본 맛"
+	return str(((_res_spec().get("requests", {}) as Dictionary).get(req, {}) as Dictionary).get("text", req))
+
+
+func res_adjust(r: Dictionary) -> Dictionary:
+	var req := str(r.get("request", ""))
+	return ((((_res_spec().get("requests", {}) as Dictionary).get(req, {}) as Dictionary).get("adjust", {})) as Dictionary).duplicate()
+
+
+## 이름표 한 줄: "김○○ 님 · 8개 · 덜 짜게 · 14:00"
+func res_label(r: Dictionary) -> String:
+	return "%s · %d개 · %s · %s" % [str(r.get("name", "")), int(r.get("count", 0)), res_request_text(r), time_text(float(r.get("pickup_min", 0)))]
+
+
+## 레시피 종이에서 고를 때 넘기는 정보
+func res_make_info(r: Dictionary) -> Dictionary:
+	return {"id": int(r.get("id", 0)), "label": "%s · %s" % [str(r.get("name", "")), res_request_text(r)],
+		"count": int(r.get("count", 0)), "recipe": str(r.get("recipe", PRODUCT)), "adjust": res_adjust(r)}
+
+
+## 받을 값: 빵 값 × 개수 (단체는 price_mult 배), 맞춤 맛을 맞췄으면 팁
+func reservation_total(r: Dictionary) -> int:
+	var ks: Dictionary = (_res_spec().get("kinds", {}) as Dictionary).get(str(r.get("kind", "normal")), {})
+	var one := bread_price({"cheese_g": 1.0} if str(r.get("recipe", "")) == "cheese_salt_bread" else {})
+	var base := float(one * int(r.get("count", 0))) * float(ks.get("price_mult", 1.0))
+	var tip := 0.0
+	if str(r.get("request", "")) != "" and res_matched(r):
+		tip = base * float(ks.get("tip_percent", 0)) / 100.0
+	return int(roundf((base + tip) / 100.0) * 100.0)
+
+
+## 맛 요청을 맞췄는지: 담은 빵의 밀가루 대비 소금·설탕 비율이 기본 배합 × 요청 배율에 가까운지
+func res_matched(r: Dictionary) -> bool:
+	var adj := res_adjust(r)
+	if adj.is_empty():
+		return true
+	var breads: Array = r.get("breads", [])
+	if breads.is_empty():
+		return false
+	var base: Dictionary = GameData.recipe(str(r.get("recipe", PRODUCT))).get("ingredients", {})
+	var tol := float(_res_spec().get("match_percent", 12)) / 100.0
+	var ok := 0
+	for b in breads:
+		var details: Dictionary = ((b as Dictionary).get("measure_result", {}) as Dictionary).get("details", {})
+		var flour := float((details.get("flour", {}) as Dictionary).get("actual", 0.0))
+		var good := flour > 0.0
+		for id in adj:
+			var actual := float((details.get(id, {}) as Dictionary).get("actual", 0.0))
+			var want := float(base.get(id, 0.0)) / maxf(float(base.get("flour", 1.0)), 1.0) * float(adj[id])
+			# 정수 g 로 반올림한 만큼(0.6 g)은 봐준다
+			if flour <= 0.0 or absf(actual - want * flour) > maxf(want * flour * tol, 0.6):
+				good = false
+		if good:
+			ok += 1
+	return ok * 2 >= breads.size()
+
+
+## 모니터에서 수락·거절. 안 되면 이유
+func answer_reservation(id: int, accept: bool) -> String:
 	var r := reservation(id)
 	if r.is_empty() or str(r.get("status", "")) != "new":
-		return
-	r["status"] = "accepted" if accept else "declined"
-
-
-## 진열대에서 빵을 꺼내 예약 상자에 담는다. 모자라면 "" 아닌 이유
-func prepare_reservation(id: int) -> String:
-	var r := reservation(id)
-	if r.is_empty() or str(r.get("status", "")) != "accepted":
 		return ""
-	var d := display()
-	var need := int(r.get("count", 1))
-	if d == null or int(d.call("available_count")) < need:
-		return "진열대에 빵이 %d개 있어야 해요" % need
-	r["breads"] = d.call("take_for_customer", need)
-	r["status"] = "ready"
-	Sfx.play_at(get_parent().get_node_or_null("counter"), Sfx.paper(), -10.0)
+	if accept and reservations_for(int(r.get("day", day + 1))).size() >= reserve_slots():
+		return "예약 선반 칸이 다 찼어요 (정산 화면 기구 사기에서 칸을 늘려요)"
+	r["status"] = "accepted" if accept else "declined"
 	return ""
+
+
+## 예약 상자에 빵을 담았을 때 (reserve_box_logic.gd). 다 차면 ready
+func res_add_bread(id: int, info: Dictionary) -> void:
+	var r := reservation(id)
+	if r.is_empty():
+		return
+	(r["breads"] as Array).append(info)
+	if (r["breads"] as Array).size() >= int(r.get("count", 0)) and str(r.get("status", "")) == "accepted":
+		r["status"] = "ready"
+
+
+## 예약 손님이 계산을 마쳤을 때: 맞춤 성공이면 단골(평판), 단체면 평판 보너스
+func _res_paid(r: Dictionary) -> void:
+	var ks: Dictionary = (_res_spec().get("kinds", {}) as Dictionary).get(str(r.get("kind", "normal")), {})
+	var bonus := float(ks.get("rep_bonus", 0.0))
+	var note := ""
+	if str(r.get("request", "")) != "":
+		if res_matched(r):
+			bonus += float(ks.get("regular_rep", 0.0))
+			note = "맛 요청을 맞췄어요! 팁 포함 · 단골이 늘어요"
+		else:
+			note = "맛 요청(%s)을 못 맞췄어요" % res_request_text(r)
+	if bonus > 0.0:
+		reputation = clampf(reputation + bonus, 0.0, 100.0)
+	if note != "":
+		_toast(note, 4.0)
+
+
+## 하루를 마칠 때: 오늘 예약 중 못 건넨 것은 실패, 답 안 한 문의는 사라짐
+func _close_reservations() -> void:
+	for r in reservations:
+		var st := str(r.get("status", ""))
+		if st == "new":
+			r["status"] = "expired"
+		elif int(r.get("day", 0)) <= day and (st == "accepted" or st == "ready"):
+			r["status"] = "failed"
+			add_reputation(float(_res_spec().get("fail_score", 0)))
+
+
+## 다음 날로 넘어갈 때: 내일(이제 오늘) 예약만 남긴다. 못 건넨 상자에 빵이 담겨 있으면 "남은 상자"로 선반에 남김 (빵 상하기)
+## 다음 날로 넘어갈 때: 내일(이제 오늘) 예약만 남긴다
+func _carry_reservations() -> void:
+	for r in reservations:
+		if ["failed", "ready", "accepted"].has(str(r.get("status", ""))) and int(r.get("day", 0)) < day and not (r.get("breads", []) as Array).is_empty():
+			r["status"] = "leftover"
+	reservations = reservations.filter(func(r: Variant) -> bool:
+		var st := str((r as Dictionary).get("status", ""))
+		return st == "leftover" or (st == "accepted" and int((r as Dictionary).get("day", 0)) >= day))
+	for r in reservations:
+		if str(r.get("status", "")) == "accepted":
+			r["spawned"] = false
+			r["breads"] = []
+
+
+## 남은 예약 상자 (어제 못 건넨 상자, 빵이 상해 감)
+func leftover_boxes() -> Array:
+	return reservations.filter(func(r: Variant) -> bool: return str((r as Dictionary).get("status", "")) == "leftover")
+
+
+## 상자를 쓰레기통에 버렸을 때
+func discard_reservation(id: int) -> void:
+	var r := reservation(id)
+	if r.is_empty():
+		return
+	if str(r.get("status", "")) == "leftover":
+		reservations.erase(r)
+	elif ["accepted", "ready"].has(str(r.get("status", ""))):
+		r["breads"] = []
+		r["status"] = "accepted"
+		_toast("예약 상자를 버렸어요. 손님이 오기 전에 다시 담아야 해요 (빈 상자는 아침에 다시 생겨요)", 4.0)
 
 
 func time_text(minutes: float) -> String:
@@ -1049,6 +1370,9 @@ func unlocked(spec: Dictionary) -> bool:
 ## 오늘 새로 풀린 알바·광고 소식
 func _unlock_news() -> void:
 	var names: Array = []
+	for rid in GameData.recipe_ids():
+		if int(GameData.recipe(rid).get("unlock_day", 1)) == day and day > 1 and not owns_recipe(rid):
+			morning_news.append("새 레시피가 나왔어요: %s (계산대 컴퓨터 레시피 탭에서 살 수 있어요)" % str(GameData.recipe(rid).get("name", rid)))
 	for job in staff_jobs():
 		if int((staff_jobs()[job] as Dictionary).get("unlock_day", 1)) == day:
 			names.append("알바(%s)" % str((staff_jobs()[job] as Dictionary).get("name", job)))
@@ -1109,3 +1433,264 @@ func close_door_reason() -> String:
 	if inside > 0:
 		return "손님이 아직 %d명 있어요. 다 나가면 문을 닫을 수 있어요" % inside
 	return ""
+
+
+# ---------------------------------------------------------------- 청소
+
+## 아침: 기구 몇 개에 얼룩 (data cleaning.random_targets, random_count)
+func _soil_random() -> void:
+	if phase != "prep":
+		return
+	var cl := GameData.section("cleaning")
+	var targets: Dictionary = cl.get("random_targets", {})
+	var ids: Array = []
+	for id in targets:
+		if get_parent().get_node_or_null(id) != null:
+			ids.append(id)
+	ids.shuffle()
+	var rc: Array = cl.get("random_count", [1, 2])
+	var n := mini(_rng.randi_range(int(rc[0]), int(rc[1])), ids.size())
+	for i in n:
+		var id: String = ids[i]
+		var ar: Array = (targets[id] as Dictionary).get("area", [0.3, 0.3])
+		var label := _fixture_name(id) + " 얼룩"
+		DirtScript.soil_fixture(get_tree(), id, "fixture", label, 1.0, Vector2(float(ar[0]), float(ar[1])))
+
+
+func _fixture_name(id: String) -> String:
+	for f in GameData.list("fixtures"):
+		if str(f.get("id", "")) == id:
+			return str(f.get("name", id))
+	return id
+
+
+## 지금 남은 얼룩 수
+func dirty_count() -> int:
+	var n := 0
+	for k in DirtScript.dirty_summary(get_tree()).values():
+		n += int(k)
+	return n
+
+
+## 문을 닫을 때: 안 치운 곳마다 평판이 조금 깎인다
+func _cleaning_penalty() -> void:
+	var cl := GameData.section("cleaning")
+	var summary := DirtScript.dirty_summary(get_tree())
+	cleaning_penalty = 0.0
+	cleaning_note = ""
+	if summary.is_empty():
+		return
+	var parts: Array = []
+	var n := 0
+	for label in summary:
+		n += int(summary[label])
+		parts.append("%s %d" % [label, int(summary[label])] if int(summary[label]) > 1 else str(label))
+	cleaning_penalty = minf(float(n) * float(cl.get("penalty_per_place", 0.6)), float(cl.get("penalty_max", 4.0)))
+	reputation = clampf(reputation - cleaning_penalty, 0.0, 100.0)
+	cleaning_note = "어제 청소 안 하고 닫은 곳: %s · 평판 -%s" % [", ".join(parts), str(snappedf(cleaning_penalty, 0.1))]
+
+
+# ---------------------------------------------------------------- 레시피 (계산대 컴퓨터 레시피 탭)
+
+func recipe_price(id: String) -> int:
+	return int(GameData.recipe(id).get("price", 0))
+
+
+func owns_recipe(id: String) -> bool:
+	if id == "":
+		return true
+	return recipe_price(id) <= 0 or recipes_owned.has(id)
+
+
+## 나온 날(unlock_day)이 지났는지
+func recipe_released(id: String) -> bool:
+	return day >= int(GameData.recipe(id).get("unlock_day", 1))
+
+
+## 새로 나왔는데 아직 안 산 레시피 (NEW 표시)
+func recipe_is_new(id: String) -> bool:
+	return recipe_released(id) and not owns_recipe(id)
+
+
+func new_recipe_count() -> int:
+	var n := 0
+	for id in GameData.recipe_ids():
+		if recipe_is_new(id):
+			n += 1
+	return n
+
+
+## 레시피 사기. 안 되면 이유, 되면 ""
+func buy_recipe(id: String) -> String:
+	if owns_recipe(id):
+		return "이미 가진 레시피예요"
+	if not recipe_released(id):
+		return "%d일차에 나와요" % int(GameData.recipe(id).get("unlock_day", 1))
+	var cost := recipe_price(id)
+	if money < cost:
+		return "돈이 모자라요"
+	money -= cost
+	recipes_owned.append(id)
+	_update_hud()
+	# 레시피에 쓰는 재료 도구(치즈 등)를 바로 놓는다
+	get_parent().call("spawn_recipe_items")
+	return ""
+
+
+## 이 재료(발주)를 지금 살 수 있는지: 레시피에 딸린 재료는 레시피를 가져야
+func supply_available(id: String) -> bool:
+	var need := str((supplies().get(id, {}) as Dictionary).get("recipe", ""))
+	return need == "" or owns_recipe(need)
+
+
+# ---------------------------------------------------------------- 남은 빵 (빵 상하기)
+
+const PanScript := preload("res://scripts/pan_item.gd")
+
+
+static func _xf_arr(t: Transform3D) -> Array:
+	var q := t.basis.get_rotation_quaternion()
+	return [t.origin.x, t.origin.y, t.origin.z, q.x, q.y, q.z, q.w]
+
+
+static func _arr_xf(a: Array) -> Transform3D:
+	if a.size() < 7:
+		return Transform3D.IDENTITY
+	return Transform3D(Basis(Quaternion(float(a[3]), float(a[4]), float(a[5]), float(a[6]))), Vector3(float(a[0]), float(a[1]), float(a[2])))
+
+
+## 하루를 마칠 때: 남은 빵의 자리(진열대 칸·철판 위·그 밖)를 기억한다. 남은 빵 수
+func _collect_leftovers() -> int:
+	leftover_breads.clear()
+	var disp := display()
+	var on_display := {}
+	if disp != null:
+		var slots: Array = disp.get("slots")
+		for i in slots.size():
+			if slots[i] != null and is_instance_valid(slots[i]):
+				on_display[slots[i]] = i
+	var on_pan := {}
+	var pan_gap := {}
+	for node in get_tree().get_nodes_in_group("items"):
+		if node is PanScript:
+			var carried := (node as PanScript).carried_items()
+			for b in (node as PanScript).items_on_top():
+				# 실은 철판이 먼저, 아니면 바로 아래 철판 (선반 칸이 가까워 두 철판에 걸칠 수 있음)
+				var gap := -1.0 if carried.has(b) else absf((b as Node3D).global_position.y - (node as Node3D).global_position.y)
+				if not pan_gap.has(b) or gap < float(pan_gap[b]):
+					pan_gap[b] = gap
+					on_pan[b] = node
+	for node in get_tree().get_nodes_in_group("items"):
+		if not (node is DoughScript) or not (node as DoughScript).is_bread() or node.is_queued_for_deletion():
+			continue
+		var b := node as DoughScript
+		var e := {"bread": b.save_data()}
+		if on_display.has(b):
+			e["place"] = "display"
+			e["slot"] = int(on_display[b])
+		elif on_pan.has(b):
+			var pan := on_pan[b] as Node3D
+			e["place"] = "pan"
+			e["pan"] = str(pan.name)
+			e["xf"] = _xf_arr(pan.global_transform.affine_inverse() * b.global_transform)
+		else:
+			e["place"] = "world"
+			e["xf"] = _xf_arr(b.global_transform)
+		leftover_breads.append(e)
+	return leftover_breads.size()
+
+
+## 아침: 어제 남은 빵을 그 자리에 되살린다 (구운 지 며칠인지에 따라 딱딱·곰팡이)
+func _restore_leftovers() -> void:
+	if leftover_breads.is_empty():
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var main := get_tree().current_scene
+	var disp := display()
+	var stale := 0
+	var moldy := 0
+	for e in leftover_breads:
+		var d: Dictionary = e.get("bread", {})
+		var age := maxi(day - int(d.get("bake_day", day)), 0)
+		var place := str(e.get("place", "world"))
+		var xf := _arr_xf(e.get("xf", []))
+		var pan := main.get_node_or_null(str(e.get("pan", ""))) as Node3D if place == "pan" else null
+		if pan != null:
+			xf = pan.global_transform * xf
+			xf.origin.y += 0.005
+		var b := DoughScript.restore(main, d, xf, age)
+		if place == "display" and disp != null:
+			disp.call("place_at", b, int(e.get("slot", 0)))
+		elif pan != null and pan.has_method("carry"):
+			pan.call("carry", b)
+		if b.is_moldy():
+			moldy += 1
+		elif b.is_stale():
+			stale += 1
+	leftover_breads.clear()
+	var note := ""
+	if moldy > 0:
+		note = "곰팡이 핀 빵 %d개 · 쓰레기통에 버려요 (진열대에 있으면 손님이 그냥 나가요)" % moldy
+	if stale > 0:
+		note = ("어제 남은 빵 %d개가 딱딱해졌어요 · 팔면 평판이 깎여요" % stale) + ("\n" + note if note != "" else "")
+	if note != "":
+		_toast(note, 7.0)
+
+
+## 진열대에 곰팡이 핀 빵이 있는지 (손님이 보고 그냥 나감)
+func display_has_mold() -> bool:
+	var disp := display()
+	if disp == null:
+		return false
+	for b in disp.get("slots"):
+		if b != null and is_instance_valid(b) and (b as DoughScript).is_moldy():
+			return true
+	return false
+
+
+# ---------------------------------------------------------------- 가게 밖으로 나간 물건
+
+## 이 점이 가게 안(주방·홀)인지
+func _inside_shop(p: Vector3) -> bool:
+	var room := GameData.section("room")
+	var hall := GameData.section("hall")
+	var rw := float(room.get("width", 6.0)) * 0.5 - 0.02
+	var rd := float(room.get("depth", 5.0)) * 0.5 - 0.02
+	if p.y < -0.3 or p.y > float(room.get("height", 2.8)):
+		return false
+	if absf(p.x) <= rw and absf(p.z) <= rd:
+		return true
+	if hall.is_empty():
+		return false
+	var hc := GameData.vec3(hall.get("center"), Vector3(0, 0, 4.9))
+	return absf(p.x - hc.x) <= float(hall.get("width", 6.0)) * 0.5 - 0.02 \
+		and p.z >= hc.z - float(hall.get("depth", 4.4)) * 0.5 - 0.2 and p.z <= hc.z + float(hall.get("depth", 4.4)) * 0.5 - 0.02
+
+
+## 창밖·문밖으로 나가거나 바닥 밑으로 빠진 물건을 안으로 들여 놓는다 (제자리가 있으면 제자리, 없으면 작업대 위)
+func _bring_back_outside_items() -> void:
+	var brought := 0
+	for n in get_tree().get_nodes_in_group("items"):
+		var it := n as RigidBody3D
+		if it == null or bool(it.get("is_held")) or it.get("holder") != null or it.is_queued_for_deletion():
+			continue
+		if it.freeze and it.collision_layer == 2:
+			continue  # 철판에 실린 것 (철판을 따라감)
+		if _inside_shop(it.global_position):
+			continue
+		it.linear_velocity = Vector3.ZERO
+		it.angular_velocity = Vector3.ZERO
+		if bool(it.get("has_home")):
+			it.global_transform = it.get("home_transform")
+		else:
+			var bench := Vector3(-0.6, 0.95, -2.0)
+			for f in GameData.list("fixtures"):
+				if str((f as Dictionary).get("id", "")) == "workbench":
+					var fp := GameData.vec3((f as Dictionary).get("position"))
+					var fsz := GameData.vec3((f as Dictionary).get("size"))
+					bench = fp + Vector3(_rng.randf_range(-0.3, 0.3), fsz.y * 0.5 + 0.06, 0.1)
+			it.global_transform = Transform3D(Basis.IDENTITY, bench)
+		brought += 1
+	if brought > 0:
+		_toast("가게 밖으로 나간 물건은 안으로 들여 놨어요", 2.5)

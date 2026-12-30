@@ -31,10 +31,12 @@ func _gather() -> void:
 			continue
 		if bool(item.get("is_held")):
 			continue
+		if item.freeze and item.collision_layer == 2:
+			continue  # 다른 철판에 이미 실린 것 (팬 랙 위 칸)
 		var local: Vector3 = inv * item.global_position
 		if absf(local.x) > half_extents.x + 0.01 or absf(local.z) > half_extents.z + 0.01:
 			continue
-		if local.y < -half_extents.y or local.y > half_extents.y + 0.12:
+		if local.y < -half_extents.y or local.y > half_extents.y + 0.09:
 			continue
 		_carried[item] = inv * item.global_transform
 		_saved_layers[item] = [item.collision_layer, item.collision_mask]
@@ -43,6 +45,18 @@ func _gather() -> void:
 		# 실린 동안은 다른 것과 부딪히지 않는다 (조준선에는 걸려서 집을 수 있음)
 		item.collision_layer = 2
 		item.collision_mask = 0
+
+
+## 물건을 지금 자리 그대로 철판에 싣는다 (아침에 어제 남은 빵을 되돌릴 때)
+func carry(item: RigidBody3D) -> void:
+	if _carried.has(item):
+		return
+	_carried[item] = global_transform.affine_inverse() * item.global_transform
+	_saved_layers[item] = [item.collision_layer, item.collision_mask]
+	item.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+	item.freeze = true
+	item.collision_layer = 2
+	item.collision_mask = 0
 
 
 ## 실린 물건을 철판에서 떼어 낸다 (진열대로 옮길 때)
@@ -85,7 +99,7 @@ func items_on_top() -> Array:
 			continue
 		var local: Vector3 = inv * item.global_position
 		if absf(local.x) <= half_extents.x + 0.01 and absf(local.z) <= half_extents.z + 0.01 \
-				and local.y >= -half_extents.y and local.y <= half_extents.y + 0.12:
+				and local.y >= -half_extents.y and local.y <= half_extents.y + 0.09:
 			out.append(item)
 	return out
 

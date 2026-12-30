@@ -30,7 +30,10 @@ var _tutorial_button: Button
 # 레시피 크게 보기
 var _paper: PanelContainer
 var _paper_title: Label
+var _paper_tabs: HBoxContainer
+var _paper_res: HFlowContainer
 var _paper_count: Label
+var _paper_count_row: HBoxContainer
 var _paper_ing: Label
 var _paper_warn: Label
 var _paper_steps: Label
@@ -308,13 +311,24 @@ func open_menu() -> void:
 func _build_paper(root: Control) -> void:
 	_paper = _panel(root, 640, 600, Color("#f6f1e4"))
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 7)
 	_paper.add_child(box)
+	# 가진 레시피가 둘 이상이면 위쪽 탭으로 고른다
+	_paper_tabs = HBoxContainer.new()
+	_paper_tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	_paper_tabs.add_theme_constant_override("separation", 8)
+	box.add_child(_paper_tabs)
+	# 오늘 예약이 있으면: 예약 주문으로 만들기 (그 주문의 개수·맛 조절로 볼을 채움)
+	_paper_res = HFlowContainer.new()
+	_paper_res.alignment = FlowContainer.ALIGNMENT_CENTER
+	_paper_res.add_theme_constant_override("h_separation", 6)
+	box.add_child(_paper_res)
 	_paper_title = _text(box, "", 32, Color("#2a2420"), true)
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 14)
+	_paper_count_row = row
 	box.add_child(row)
 	_text(row, "만들 개수", 20, Color("#5a4a3a")).autowrap_mode = TextServer.AUTOWRAP_OFF
 	_button(row, "−", func() -> void: _change_pieces(-1), 52)
@@ -325,7 +339,7 @@ func _build_paper(root: Control) -> void:
 	_text(row, "(재료 양이 같이 바뀌어요)", 15, Color("#8a8070")).autowrap_mode = TextServer.AUTOWRAP_OFF
 
 	box.add_child(HSeparator.new())
-	_paper_ing = _text(box, "", 26, Color("#2a2420"))
+	_paper_ing = _text(box, "", 23, Color("#2a2420"))
 	_paper_ing.add_theme_constant_override("line_spacing", 4)
 	_paper_warn = _text(box, "", 17, Color("#b03a2a"))
 	box.add_child(HSeparator.new())
@@ -337,10 +351,8 @@ func _build_paper(root: Control) -> void:
 	close.custom_minimum_size.x = 260
 
 
-func show_recipe(recipe_id: String) -> void:
-	for node in get_tree().get_nodes_in_group("recipe_sheet"):
-		if str(node.get("recipe_id")) == recipe_id:
-			_recipe_logic = node
+func show_recipe(_recipe_id: String = "") -> void:
+	_recipe_logic = get_tree().get_first_node_in_group("recipe_sheet")
 	_fill_paper()
 	_open("paper")
 
@@ -355,6 +367,35 @@ func _change_pieces(step: int) -> void:
 func _fill_paper() -> void:
 	if _recipe_logic == null:
 		return
+	for c in _paper_tabs.get_children():
+		c.queue_free()
+	var tabs: Array = _recipe_logic.call("tabs")
+	_paper_tabs.visible = tabs.size() > 1
+	var cur := str(_recipe_logic.call("current_id"))
+	_paper_count_row.visible = GameData.selected_res.is_empty()
+	for c in _paper_res.get_children():
+		c.queue_free()
+	var res: Array = _recipe_logic.call("res_choices")
+	_paper_res.visible = not res.is_empty()
+	if not res.is_empty():
+		var cur_res := int(GameData.selected_res.get("id", -1))
+		_text(_paper_res, "예약으로 만들기:", 16, Color("#6a4a2a")).autowrap_mode = TextServer.AUTOWRAP_OFF
+		var nb := _button(_paper_res, ("● " if cur_res < 0 else "") + "보통 배합", func() -> void:
+			_recipe_logic.call("select_res", -1)
+			_fill_paper())
+		nb.disabled = cur_res < 0
+		for rc in res:
+			var rid := int(rc[0])
+			var rb := _button(_paper_res, ("● " if rid == cur_res else "") + str(rc[1]), func() -> void:
+				_recipe_logic.call("select_res", rid)
+				_fill_paper())
+			rb.disabled = rid == cur_res
+	for tb in tabs:
+		var tid := str(tb[0])
+		var btn := _button(_paper_tabs, ("● " if tid == cur and GameData.selected_res.is_empty() else "") + str(tb[1]), func() -> void:
+			_recipe_logic.call("select", tid)
+			_fill_paper())
+		btn.disabled = tid == cur and GameData.selected_res.is_empty()
 	var t: Dictionary = _recipe_logic.call("paper_text")
 	_paper_title.text = str(t["title"])
 	_paper_count.text = "%d개" % GameData.pieces()
