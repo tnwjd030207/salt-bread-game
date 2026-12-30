@@ -23,7 +23,11 @@ const PHASE_CLOCK := {"prep": [300, 470], "sales": [480, 1200], "cleanup": [1200
 # ---- 저장되는 것
 var day := 1
 var money := 0
-var price := 0
+var price := 0:
+	set(v):
+		price = v
+		if is_inside_tree():
+			refresh_price_tags.call_deferred()
 var reputation := 50.0
 var days_to_rent := 7
 var debt := 0
@@ -80,11 +84,14 @@ var _prep_hint_shown := false
 ## 오늘 예약 주문 [{id, count, pickup_min, status, age, breads, spawned}]
 ## status: new(답 기다림) accepted(수락) ready(준비 완료) done(완료) declined(거절) expired(답 안 함) failed(준비 못 함)
 var reservations: Array = []
-var _res_timer := 40.0
+var _res_plan: Array = []  ## 오늘 예약 문의가 올 게임 시각(분) 들, 이른 순
+var _res_plan_day := -1
 var _res_seq := 0
 ## 어제까지 남은 빵 [{bread: 저장 상태, place: display/pan/world, slot, pan, xf}]
 var leftover_breads: Array = []
 var _guard_t := 0.0
+var _dirt_t := 40.0  ## 다음 얼룩이 생길 때까지 (현실 초)
+var _early_ask_until := 0  ## 일찍 열기 확인 (이 시각까지 한 번 더 누르면 연다, ms)
 var drinks_today := 0
 ## 계산을 마치고 봉투·접시·커피를 기다리는 손님 (계산대 옆에 차례로 섬)
 var pickup_line: Array[Node] = []
@@ -97,7 +104,6 @@ func _ready() -> void:
 	_update_hud.call_deferred()
 	_apply_open_look.call_deferred(false, false)
 	_show_morning_news.call_deferred()
-	_soil_random.call_deferred()
 	_restore_leftovers()
 
 
@@ -113,6 +119,12 @@ func set_open(open: bool) -> void:
 	if open and phase == "cleanup":
 		_toast("영업 시간이 끝났어요. 손님이 다 나가면 출입문을 클릭해 하루를 마감해요")
 		return
+	# 07:50 전에 열려고 하면 한 번 알려 주고, 다시 누르면 연다
+	if open and phase == "prep" and clock_minutes() < 470.0 and Time.get_ticks_msec() > _early_ask_until:
+		_early_ask_until = Time.get_ticks_msec() + 6000
+		_toast("아직 %s 이에요. 영업을 시작하면 바로 08:00 이 되고 그때부터 영업 시간이 흘러요 (20:00 마감). 열려면 팻말을 한 번 더 클릭하세요" % clock_text(), 6.0)
+		return
+	_early_ask_until = 0
 	is_open = open
 	if open:
 		get_tree().call_group("tutorial", "on_event", "open")
@@ -129,6 +141,12 @@ func set_open(open: bool) -> void:
 func _process(delta: float) -> void:
 	_guard_t -= delta
 	Sfx.warm_step()  # 시작 화면에서 다 못 만든 소리를 하나씩
+	if phase == "prep" or phase == "sales":
+		_dirt_t -= delta
+		if _dirt_t <= 0.0:
+			var iv: Array = GameData.section("cleaning").get("random_interval_sec", [45, 100])
+			_dirt_t = _rng.randf_range(float(iv[0]), float(iv[1]))
+			_soil_random()
 	if _guard_t <= 0.0:
 		_guard_t = 0.25
 		_bring_back_outside_items()
@@ -161,6 +179,9 @@ func _process(delta: float) -> void:
 		# 평판이 높을수록 손님이 자주 온다
 		var scale := lerpf(1.6, 0.65, clampf(reputation / 100.0, 0.0, 1.0))
 		scale /= 1.0 + boost
+		# 비싸면 덜 오고, 싸면 더 자주 온다
+		var pr: Dictionary = cfg().get("pricing", {})
+		scale *= clampf(pow(price_ratio(), float(pr.get("spawn_power", 1.6))), float(pr.get("spawn_min", 0.6)), float(pr.get("spawn_max", 2.5)))
 		_spawn_timer = _rng.randf_range(float(range_sec[0]), float(range_sec[1])) * scale
 		_spawn()
 
@@ -241,6 +262,7 @@ func _start_sales() -> void:
 func end_day() -> void:
 	if phase == "settle":
 		return
+	get_tree().call_group("tutorial", "on_event", "day_end")
 	phase = "settle"
 	if is_open:
 		is_open = false
@@ -294,6 +316,35 @@ func start_next_day(to_title: bool = false) -> void:
 
 func add_reputation(score: float) -> void:
 	reputation = clampf(reputation * 0.9 + score * 0.1, 0.0, 100.0)
+
+
+## 진열대 가격표·영업 팻말 메뉴를 지금 판매가로 (props.gd 가 "price_tag" 그룹·format 메타를 달아 둠)
+func refresh_price_tags() -> void:
+	for n in get_tree().get_nodes_in_group("price_tag"):
+		var l := n as Label3D
+		if l == null:
+			continue
+		var product := str(l.get_meta("product", PRODUCT))
+		var p := price
+		if product == "cheese_salt_bread":
+			p = bread_price({"cheese_g": 1.0})
+		elif product != PRODUCT:
+			p = price_of(product)
+		l.text = str(l.get_meta("format", "%s원")) % Props.money_text(p)
+
+
+## 판매가 / 기본값 (1 = 기본값, 1.3 = 30% 비쌈)
+func price_ratio() -> float:
+	return float(price) / maxf(float(price_of(PRODUCT)), 1.0)
+
+
+## 비싸서 그냥 나가는 손님 (리뷰에는 남지만 평판은 조금만 깎임)
+func price_walkout() -> String:
+	var line := pick_line("price_walkout")
+	reviews.append({"key": "price_walkout", "line": line, "score": 40.0})
+	add_reputation(40.0)
+	_toast("손님: \"%s\"" % line, 4.0)
+	return line
 
 
 func unit_price() -> int:
@@ -651,12 +702,16 @@ func react(breads: Array) -> Dictionary:
 			var k := str(issue[1])
 			sev[k] = maxi(int(sev.get(k, 0)), int(issue[0]))
 	var score := score_sum / maxf(float(breads.size()), 1.0)
-	# 기본값보다 비싸게 받으면 만족도가 떨어진다
-	var ratio := float(price) / maxf(float(price_of(PRODUCT)), 1.0)
+	# 기본값보다 비싸면 만족도가 떨어지고 한마디, 싸면 조금 오른다
+	var pr: Dictionary = cfg().get("pricing", {})
+	var ratio := price_ratio()
 	if ratio > 1.0:
-		score = maxf(score - (ratio - 1.0) * 60.0, 0.0)
-	if ratio > 1.25:
+		score = maxf(score - (ratio - 1.0) * float(pr.get("pricey_score", 60.0)), 0.0)
+	if ratio > float(pr.get("pricey_from", 1.15)):
 		sev["pricey"] = maxi(int(sev.get("pricey", 0)), 1)
+	var cheap := ratio <= float(pr.get("cheap_from", 0.85))
+	if cheap:
+		score = minf(score + (1.0 - ratio) * float(pr.get("cheap_score", 40.0)), 100.0)
 	var keys: Array = sev.keys()
 	keys.sort_custom(func(a: Variant, b: Variant) -> bool: return int(sev[a]) > int(sev[b]))
 	var rl: Array = cfg().get("review_lines", [1, 1])
@@ -666,6 +721,8 @@ func react(breads: Array) -> Dictionary:
 	if keys.is_empty():
 		var has_cheese := breads.any(func(b: Variant) -> bool: return b is Dictionary and float((b as Dictionary).get("cheese_g", 0.0)) > 0.0)
 		keys = ["cheese_good" if has_cheese and _rng.randf() < 0.6 else "good"]
+		if cheap and _rng.randf() < float(pr.get("cheap_praise_chance", 0.6)):
+			keys = ["cheap_good"]
 	var lines: Array = []
 	for k in keys:
 		lines.append(pick_line(str(k)))
@@ -1118,11 +1175,13 @@ func _update_reservations(delta: float) -> void:
 					_spawn(r)
 	if not owns("monitor") or (phase != "prep" and phase != "sales"):
 		return
-	_res_timer -= delta
-	if _res_timer > 0.0:
+	# 하루 문의 계획: 평판에 따라 몇 번, 언제(게임 시각) 올지 아침에 정함
+	if _res_plan_day != day:
+		_res_plan_day = day
+		_res_plan = _plan_reservations()
+	if _res_plan.is_empty() or clock_minutes() < float(_res_plan[0]):
 		return
-	var iv: Array = rc.get("interval_sec", [60, 120])
-	_res_timer = _rng.randf_range(float(iv[0]), float(iv[1]))
+	_res_plan.pop_front()
 	var open_n := 0
 	for r in reservations:
 		if str(r.get("status", "")) == "new":
@@ -1133,8 +1192,36 @@ func _update_reservations(delta: float) -> void:
 		return  # 내일 선반 칸이 다 찼으면 문의가 안 옴
 	_res_seq += 1
 	reservations.append(_make_offer())
-	Sfx.play_ui(self, Sfx.tone(1320.0, 0.12, 0.25), -8.0)
-	_toast("띵! 내일 예약 문의가 들어왔어요 · 모니터에서 확인하세요", 4.0)
+	_reserve_chime()
+	var hud := get_tree().get_first_node_in_group("hud")
+	if hud != null:
+		hud.call("alert", "딩동! 내일 예약 문의가 들어왔어요\n계산대 모니터의 예약 탭에서 수락·거절해요", 6.5)
+
+
+## 오늘 예약 문의 수와 시각. 평판이 낮으면 1~3번, 높을수록 많이
+func _plan_reservations() -> Array:
+	var rc := GameData.section("reservations")
+	var pd: Dictionary = rc.get("per_day", {})
+	var lo: Array = pd.get("low", [1, 3])
+	var hi: Array = pd.get("high", [4, 6])
+	var from := float(pd.get("high_from", 60))
+	var k := clampf((reputation - from) / maxf(100.0 - from, 1.0), 0.0, 1.0)
+	var n := _rng.randi_range(roundi(lerpf(float(lo[0]), float(hi[0]), k)), roundi(lerpf(float(lo[1]), float(hi[1]), k)))
+	var om: Array = rc.get("offer_minutes", [310, 1140])
+	var start := maxf(float(om[0]), clock_minutes())
+	var out: Array = []
+	for i in n:
+		out.append(_rng.randf_range(start, float(om[1])))
+	out.sort()
+	return out
+
+
+## 예약 알림 소리: 딩동-딩동 (두 번)
+func _reserve_chime() -> void:
+	for k in 2:
+		get_tree().create_timer(0.5 * k).timeout.connect(func() -> void:
+			Sfx.play_ui(self, Sfx.tone(1175.0, 0.22, 0.35), -4.0)
+			get_tree().create_timer(0.16).timeout.connect(func() -> void: Sfx.play_ui(self, Sfx.tone(880.0, 0.32, 0.35), -4.0)))
 
 
 ## 새 예약 문의 하나 (내일 찾으러 옴)
@@ -1438,23 +1525,23 @@ func close_door_reason() -> String:
 # ---------------------------------------------------------------- 청소
 
 ## 아침: 기구 몇 개에 얼룩 (data cleaning.random_targets, random_count)
+## 하루 동안 조금씩: 기구 하나에 얼룩을 조금 (같은 기구면 진해짐), 가끔 주방 바닥에도
 func _soil_random() -> void:
-	if phase != "prep":
-		return
 	var cl := GameData.section("cleaning")
 	var targets: Dictionary = cl.get("random_targets", {})
 	var ids: Array = []
 	for id in targets:
 		if get_parent().get_node_or_null(id) != null:
 			ids.append(id)
-	ids.shuffle()
-	var rc: Array = cl.get("random_count", [1, 2])
-	var n := mini(_rng.randi_range(int(rc[0]), int(rc[1])), ids.size())
-	for i in n:
-		var id: String = ids[i]
-		var ar: Array = (targets[id] as Dictionary).get("area", [0.3, 0.3])
-		var label := _fixture_name(id) + " 얼룩"
-		DirtScript.soil_fixture(get_tree(), id, "fixture", label, 1.0, Vector2(float(ar[0]), float(ar[1])))
+	var am: Array = cl.get("random_amount", [0.3, 0.6])
+	if not ids.is_empty():
+		var id: String = ids[_rng.randi_range(0, ids.size() - 1)]
+		var tg: Dictionary = targets[id]
+		var ar: Array = tg.get("area", [0.3, 0.3])
+		DirtScript.soil_fixture(get_tree(), id, str(tg.get("kind", "fixture")), str(tg.get("label", _fixture_name(id) + " 얼룩")), _rng.randf_range(float(am[0]), float(am[1])), Vector2(float(ar[0]), float(ar[1])))
+	if _rng.randf() < float(cl.get("kitchen_floor_chance", 0.35)):
+		var fa: Array = cl.get("kitchen_floor_area", [[-2.3, -1.3], [2.3, 1.6]])
+		DirtScript.floor_spot(get_tree(), Vector3(_rng.randf_range(float(fa[0][0]), float(fa[1][0])), 0.0, _rng.randf_range(float(fa[0][1]), float(fa[1][1]))), _rng.randf_range(float(am[0]), float(am[1])) + 0.3)
 
 
 func _fixture_name(id: String) -> String:

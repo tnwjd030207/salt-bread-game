@@ -91,6 +91,13 @@ func _ready() -> void:
 		_speed *= 0.8
 	var want: Array = c.get("want_count", [1, 3])
 	_want = _rng.randi_range(int(want[0]), int(want[1])) + int(_type_spec.get("want_bonus", 0))
+	# 판매가: 많이 비싸면 하나 덜, 싸면 가끔 하나 더
+	var pr: Dictionary = c.get("pricing", {})
+	var ratio := float(shop.call("price_ratio"))
+	if ratio >= float(pr.get("fewer_from", 1.3)):
+		_want = maxi(_want - 1, 1)
+	elif ratio <= float(pr.get("cheap_from", 0.85)) and _rng.randf() < float(pr.get("extra_chance", 0.4)):
+		_want += 1
 	likes_cheese = _rng.randf() < float(shop.call("cfg").get("cheese_fan_chance", 0.4))
 	eat_in = _rng.randf() < float(c.get("eat_in_chance", 0.4))
 	_drink = bool(shop.call("owns", "coffee_machine")) and _rng.randf() < float(GameData.section("coffee").get("drink_chance", 0.4))
@@ -411,6 +418,14 @@ func _physics_process(delta: float) -> void:
 				say(str(shop.call("add_complaint", "mold_seen")))
 				_leave()
 				return
+			# 가격표를 보고 너무 비싸면 그냥 나감 (예약 손님은 아님)
+			var pr: Dictionary = (shop.call("cfg") as Dictionary).get("pricing", {})
+			var over := float(shop.call("price_ratio")) - float(pr.get("walkout_from", 1.2))
+			if reservation.is_empty() and over > 0.0 and _rng.randf() < minf(over * float(pr.get("walkout_per", 1.6)), float(pr.get("walkout_max", 0.8))):
+				_mood_goal = -0.6
+				say(str(shop.call("price_walkout")))
+				_leave()
+				return
 			_state = "browse"
 			_timer = _rng.randf_range(1.8, 3.2)
 			if _say_later != "":
@@ -564,9 +579,9 @@ func _eat(delta: float) -> void:
 
 func _stand_up() -> void:
 	_sitting = false
-	# 먹고 간 테이블에 부스러기·컵 자국 (닦기 전엔 다른 손님이 안 앉음)
+	# 먹고 간 테이블 얼룩 (data table_after_meal, 기본 0: 테이블 얼룩은 하루 동안 조금씩 랜덤으로)
 	if not _seat.is_empty():
-		DirtScript.soil_fixture(get_tree(), str(_seat.get("id", "")), "table", "홀 테이블", 1.0, Vector2(0.42, 0.42))
+		DirtScript.soil_fixture(get_tree(), str(_seat.get("id", "")), "table", "홀 테이블", float(GameData.section("cleaning").get("table_after_meal", 0.0)), Vector2(0.42, 0.42))
 	Sfx.play_at(self, Sfx.noise_burst(0.22, 0.08, 0.5), -16.0, 0.8)  # 의자 끄는 소리
 	if _plate != null:
 		_plate.queue_free()

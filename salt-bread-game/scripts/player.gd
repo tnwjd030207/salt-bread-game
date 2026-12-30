@@ -404,8 +404,11 @@ func _cut_dough(dough: Node3D, hit_pos: Vector3) -> void:
 	var r_right := DoughScript.radius_for(right_g, proof_value)
 	dough.queue_free()
 	var parent := get_tree().current_scene
-	DoughScript.spawn(parent, left_data, cut_point - right * (r_left + 0.012))
-	DoughScript.spawn(parent, right_data, cut_point + right * (r_right + 0.012))
+	var a := DoughScript.spawn(parent, left_data, cut_point - right * (r_left + 0.012))
+	var b := DoughScript.spawn(parent, right_data, cut_point + right * (r_right + 0.012))
+	# 자른 조각이 옆 반죽과 겹치지 않게 가까운 빈자리로 (작업대 안쪽)
+	place_free(a, -right)
+	place_free(b, right)
 	_chop_time = 0.18
 	Sfx.play_at(self, Sfx.dough_cut(randi() % 3), -6.0, randf_range(0.92, 1.08))
 	get_tree().call_group("tutorial", "on_event", "cut")
@@ -970,6 +973,84 @@ func _keep_on_surface(d: Node3D) -> void:
 	var nz := clampf(p.z, lo.y, maxf(lo.y, hi.y)) if lo.y <= hi.y else r.get_center().y
 	if absf(nx - p.x) > 0.0005 or absf(nz - p.z) > 0.0005:
 		d.global_position = Vector3(nx, p.y, nz)
+
+
+## 반죽을 다른 반죽과 겹치지 않는 가까운 빈자리로 옮긴다 (작업대 등 윗면 안에서).
+## prefer: 먼저 찾아볼 방향 (자른 조각이면 바깥쪽). 빈자리가 없으면 그 자리에 둔다.
+func place_free(d: Node3D, prefer: Vector3 = Vector3.ZERO) -> void:
+	if d == null or not is_instance_valid(d):
+		return
+	_keep_on_surface(d)
+	var surf := _surface_rect(d)
+	var me := _xz_extent(d)
+	var my_r := maxf(me.x, me.y)
+	var start := d.global_position
+	var others: Array = []
+	# 피할 것: 같은 윗면의 다른 반죽과 물건 (볼·버터·저울·밀대 …)
+	for n in get_tree().get_nodes_in_group("items"):
+		var o := n as RigidBody3D
+		if o == null or o == d or bool(o.get("is_held")) or (o.freeze and o.collision_layer == 2):
+			continue
+		if absf(o.global_position.y - start.y) > 0.25:
+			continue
+		if o is DoughScript:
+			var oe := _xz_extent(o)
+			others.append([Vector2(o.global_position.x, o.global_position.z), maxf(oe.x, oe.y), Rect2()])
+		else:
+			var rect := _body_xz_rect(o)
+			if rect.size != Vector2.ZERO:
+				others.append([rect.get_center(), 0.0, rect])
+	var base_a := atan2(prefer.z, prefer.x) if prefer.length() > 0.01 else 0.0
+	var step := maxf(my_r * 0.5, 0.02)
+	for ring in 16:
+		var dist := ring * step
+		var n_ang := 1 if ring == 0 else 8 + ring * 2
+		for k in n_ang:
+			# 선호 방향부터 좌우로 번갈아
+			var off := (float((k + 1) / 2) * (1.0 if k % 2 == 1 else -1.0)) * TAU / float(n_ang)
+			var ang := base_a + off
+			var c := Vector2(start.x, start.z) + Vector2(cos(ang), sin(ang)) * dist
+			if surf.size != Vector2.ZERO:
+				if c.x - me.x < surf.position.x + 0.01 or c.x + me.x > surf.end.x - 0.01 \
+						or c.y - me.y < surf.position.y + 0.01 or c.y + me.y > surf.end.y - 0.01:
+					continue
+			var ok := true
+			for o in others:
+				var rect: Rect2 = o[2]
+				if rect.size != Vector2.ZERO:
+					# 물건: 사각형과 원 사이 거리
+					var q := Vector2(clampf(c.x, rect.position.x, rect.end.x), clampf(c.y, rect.position.y, rect.end.y))
+					if c.distance_to(q) < my_r + 0.008:
+						ok = false
+						break
+				elif c.distance_to(o[0]) < my_r + float(o[1]) + 0.008:
+					ok = false
+					break
+			if ok:
+				d.global_position = Vector3(c.x, start.y, c.y)
+				var rb := d as RigidBody3D
+				if rb != null:
+					rb.linear_velocity = Vector3.ZERO
+					rb.angular_velocity = Vector3.ZERO
+				return
+
+
+## 물건이 차지하는 바닥 사각형 (세계 xz, 충돌 모양 기준)
+static func _body_xz_rect(o: Node3D) -> Rect2:
+	var out := Rect2()
+	var first := true
+	for c in o.get_children():
+		var cs := c as CollisionShape3D
+		if cs == null or cs.shape == null or cs.disabled:
+			continue
+		var mesh := cs.shape.get_debug_mesh()
+		if mesh == null:
+			continue
+		var box := cs.global_transform * mesh.get_aabb()
+		var r := Rect2(Vector2(box.position.x, box.position.z), Vector2(box.size.x, box.size.z))
+		out = r if first else out.merge(r)
+		first = false
+	return out
 
 
 ## 커지는 반죽에 겹친 다른 반죽은 옆으로 밀어 둔다 (겹친 채 물리가 튕겨 내 사라지지 않게)

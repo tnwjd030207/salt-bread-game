@@ -7,6 +7,7 @@ const GAME_SCENE := "res://scenes/main.tscn"
 const FONT_PATH := "res://assets/fonts/noto_kr_medium.tres"
 const SettingsPanel := preload("res://scripts/settings_panel.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const DirtScript := preload("res://scripts/dirt.gd")
 
 var _font: Font
 var _new_button: Button
@@ -14,6 +15,7 @@ var _new_armed := false
 var _help: Label
 var _settings: PanelContainer
 var _t := 0.0
+var _dirt_warm := 0
 var _bread_tex: Texture2D = preload("res://assets/brand/title_bread.png")  # 게임 속 3D 빵을 찍은 그림 (tools/render_bread.gd), 둘레 여백 40px
 
 
@@ -141,7 +143,10 @@ func _process(delta: float) -> void:
 	_t += delta
 	queue_redraw()
 	# 게임 소리를 미리 만들어 둔다 (게임 중 처음 날 때 멈칫하지 않게)
-	Sfx.warm_step()
+	if not Sfx.warm_step() and _dirt_warm < 15:
+		# 얼룩 무늬도 미리 (게임 중 처음 생길 때 멈칫하지 않게)
+		DirtScript.blob_texture(["pan", "bench", "fixture", "table", "floor"][_dirt_warm / 3], _dirt_warm % 3)
+		_dirt_warm += 1
 
 
 # ---------------------------------------------------------------- 배경 그림

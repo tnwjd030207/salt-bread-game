@@ -17,6 +17,29 @@ static func build(box: Control, name_color: Color, value_color: Color) -> void:
 		(row[0] as HSlider).value_changed.connect(func(v: float) -> void:
 			Settings.set_volume(bus, v)
 			(row[1] as Label).text = "%d%%" % roundi(v * 100.0))
+	# 그래픽 품질: 낮음 · 중간 · 높음 (게임이 무거우면 낮추기)
+	var qrow := HBoxContainer.new()
+	qrow.add_theme_constant_override("separation", 8)
+	box.add_child(qrow)
+	var ql := Label.new()
+	ql.text = "그래픽 품질"
+	ql.custom_minimum_size.x = 110
+	ql.add_theme_font_size_override("font_size", 18)
+	ql.add_theme_color_override("font_color", name_color)
+	qrow.add_child(ql)
+	var group := ButtonGroup.new()
+	var levels: Dictionary = GameData.section("graphics").get("levels", {})
+	for key in ["low", "medium", "high"]:
+		var qb := Button.new()
+		qb.text = str((levels.get(key, {}) as Dictionary).get("name", key))
+		qb.toggle_mode = true
+		qb.button_group = group
+		qb.button_pressed = Settings.get_quality() == key
+		qb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		qb.add_theme_font_size_override("font_size", 18)
+		var k: String = key
+		qb.pressed.connect(func() -> void: Settings.set_quality(k))
+		qrow.add_child(qb)
 	# 화면: 전체 화면 / 창 모드 (고르는 대로. 웹에서도 됨)
 	var srow := HBoxContainer.new()
 	srow.add_theme_constant_override("separation", 12)

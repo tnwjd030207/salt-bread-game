@@ -15,6 +15,9 @@ var top_y := 0.0         ## 부모 기준 윗면 높이
 var level := 0.0
 var _spots: Array[MeshInstance3D] = []
 var _mat: StandardMaterial3D
+var _mats: Array[StandardMaterial3D] = []
+## 얼룩 무늬 그림 (종류·무늬 번호마다 한 번만 만듦)
+static var _blobs: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 var _scrub_sound_t := 0.0
 
@@ -36,16 +39,21 @@ func _ready() -> void:
 	var n := int(k.get("spots", 5))
 	var r_lo := float(k.get("spot_min", 0.03))
 	var r_hi := float(k.get("spot_max", 0.08))
+	# 얼룩 무늬 (가장자리가 불규칙하게 번진 그림, 종류마다 다름) — 점마다 무늬 3가지 중 하나
+	var mats: Array[StandardMaterial3D] = []
+	for v in 3:
+		var mv := _mat.duplicate() as StandardMaterial3D
+		mv.albedo_texture = blob_texture(kind, v)
+		mv.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		mats.append(mv)
+	_mats = mats
 	for i in n:
 		var mi := MeshInstance3D.new()
-		var m := CylinderMesh.new()
+		var m := PlaneMesh.new()
 		var r := _rng.randf_range(r_lo, r_hi)
-		m.top_radius = r
-		m.bottom_radius = r
-		m.height = 0.0015
-		m.radial_segments = 18
+		m.size = Vector2(r * 2.4, r * 2.4)
 		mi.mesh = m
-		mi.material_override = _mat
+		mi.material_override = mats[i % 3]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var half := area * 0.5 - Vector2(r, r)
 		mi.position = Vector3(_rng.randf_range(-maxf(half.x, 0.0), maxf(half.x, 0.0)), top_y + 0.0012 + 0.0003 * i,
@@ -92,7 +100,10 @@ func _refresh() -> void:
 	if _mat == null:
 		return
 	var a := float((spec().get("kinds", {}) as Dictionary).get(kind, {}).get("alpha", 0.6))
-	_mat.albedo_color.a = a * clampf(level * 1.2, 0.0, 1.0)
+	var al := a * clampf(level * 1.2, 0.0, 1.0)
+	_mat.albedo_color.a = al
+	for mv in _mats:
+		mv.albedo_color.a = al
 	for i in _spots.size():
 		# 덜 더러우면 얼룩 수도 줄어 보이게
 		_spots[i].visible = level > float(i) / float(maxi(_spots.size(), 1)) * 0.8 + 0.01
@@ -196,6 +207,8 @@ static func dirty_summary(tree: SceneTree) -> Dictionary:
 ## 기구(장면의 id 노드)에 얼룩을 붙이고 amount 만큼 더럽힌다. 기구가 없으면 null.
 ## area 를 안 주면 기구 크기(data fixtures size)에서 4 cm 씩 안쪽.
 static func soil_fixture(tree: SceneTree, id: String, kind_id: String, label_text: String, amount: float, area_xz: Vector2 = Vector2.ZERO) -> Node:
+	if amount <= 0.0:
+		return null
 	var body := tree.current_scene.get_node_or_null(id) as Node3D
 	if body == null:
 		return null
@@ -214,3 +227,47 @@ static func is_fixture_dirty(tree: SceneTree, id: String) -> bool:
 	var body := tree.current_scene.get_node_or_null(id)
 	var d := of(body)
 	return d != null and bool(d.call("is_dirty"))
+
+
+# ---------------------------------------------------------------- 얼룩 무늬
+
+## 종류에 맞는 얼룩 무늬 (흰색 + 투명도). 색은 재질 색으로 입힌다.
+##  bench: 밀가루 가루가 흩뿌려진 모양 / pan·fixture·table: 가장자리가 진한 기름·음료 자국 / floor: 길게 끌린 발자국 얼룩
+static func blob_texture(kind_id: String, variant: int) -> ImageTexture:
+	var key := "%s_%d" % [kind_id, variant]
+	if _blobs.has(key):
+		return _blobs[key]
+	var n := 96
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var shape := FastNoiseLite.new()
+	shape.seed = 1000 + variant * 37 + kind_id.hash() % 997
+	shape.frequency = 0.035
+	shape.fractal_octaves = 3
+	var fine := FastNoiseLite.new()
+	fine.seed = shape.seed + 1
+	fine.frequency = 0.22
+	var stretch := 1.6 if kind_id == "floor" else 1.0
+	for py in n:
+		for px in n:
+			var u := (float(px) + 0.5) / n * 2.0 - 1.0
+			var v := (float(py) + 0.5) / n * 2.0 - 1.0
+			var d := Vector2(u, v * stretch).length()
+			var edge := 0.62 + 0.3 * shape.get_noise_2d(px, py)
+			var inside := clampf((edge - d) / 0.18, 0.0, 1.0)
+			var a := 0.0
+			match kind_id:
+				"bench":
+					# 가루: 가운데가 진하고 바깥으로 갈수록 알갱이만 드문드문
+					var grain := clampf(fine.get_noise_2d(px, py) * 2.0 + 0.4, 0.0, 1.0)
+					a = clampf(inside * 0.7 + clampf((edge + 0.25 - d) / 0.25, 0.0, 1.0) * grain * 0.6, 0.0, 1.0)
+				"floor":
+					a = inside * (0.55 + 0.45 * clampf(fine.get_noise_2d(px * 0.5, py) + 0.5, 0.0, 1.0))
+				_:
+					# 마른 자국: 가장자리 테두리가 진하고 안쪽은 옅게
+					var rim := clampf(1.0 - absf(edge - 0.06 - d) / 0.08, 0.0, 1.0)
+					a = inside * (0.45 + 0.25 * fine.get_noise_2d(px, py)) + rim * 0.5 * inside
+			img.set_pixel(px, py, Color(1, 1, 1, clampf(a, 0.0, 1.0)))
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_blobs[key] = tex
+	return tex

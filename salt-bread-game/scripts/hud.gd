@@ -13,6 +13,11 @@ var _name_label: Label
 var _action_label: Label
 var _toast_label: Label
 var _toast_time := 0.0
+## 눈에 띄는 알림 띠 (예약 문의 등)
+var _alert: PanelContainer
+var _alert_label: Label
+var _alert_time := 0.0
+var _alert_t := 0.0
 var _status_label: Label
 var _readout: Label
 var _readout_box: PanelContainer
@@ -70,6 +75,7 @@ func _ready() -> void:
 	_toast_label = _centered_label(root, -300, -240, 24, Color(1, 0.97, 0.9, 1))
 	_toast_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_toast_label.modulate.a = 0.0
+	_build_alert(root)
 	add_to_group("hud")
 
 	var help := Label.new()
@@ -105,6 +111,19 @@ func _process(delta: float) -> void:
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		_toast_label.modulate.a = clampf(_toast_time / 0.6, 0.0, 1.0)
+	if _alert_time > 0.0:
+		_alert_time -= delta
+		_alert_t += delta
+		# 위에서 내려오고, 처음 몇 번 깜빡이며 커졌다 작아짐, 끝에 사라짐
+		var drop := clampf(_alert_t / 0.25, 0.0, 1.0)
+		_alert.position.y = lerpf(-90.0, 64.0, 1.0 - pow(1.0 - drop, 3.0))
+		var pulse := 1.0 + 0.05 * sin(_alert_t * 12.0) * clampf(1.5 - _alert_t, 0.0, 1.0)
+		_alert.scale = Vector2(pulse, pulse)
+		_alert.pivot_offset = _alert.size * 0.5
+		_alert.modulate.a = clampf(_alert_time / 0.6, 0.0, 1.0)
+		_alert.position.x = (get_viewport().get_visible_rect().size.x - _alert.size.x) * 0.5
+		if _alert_time <= 0.0:
+			_alert.visible = false
 	_overlay_time += delta
 	# 마우스가 풀렸는데 (Esc, 다른 창 클릭, 웹에서 포인터 잠금 해제) 열린 창이 없으면 설정 창을 연다
 	if _overlay == "" and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not modal_open():
@@ -170,6 +189,41 @@ func toast(text: String, seconds: float = 4.0) -> void:
 	_toast_label.text = text
 	_toast_time = seconds
 	_toast_label.modulate.a = 1.0
+
+
+## 화면 위쪽 가운데에 크게 내려오는 알림 띠 (주황 바탕). toast 보다 눈에 띄게.
+func alert(text: String, seconds: float = 6.0) -> void:
+	_alert_label.text = text
+	_alert.visible = true
+	_alert.reset_size()
+	_alert_time = seconds
+	_alert_t = 0.0
+
+
+func _build_alert(root: Control) -> void:
+	_alert = PanelContainer.new()
+	_alert.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_alert.visible = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#e8782a")
+	sb.border_color = Color("#fff1d6")
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(14)
+	sb.content_margin_left = 28
+	sb.content_margin_right = 28
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 12
+	sb.shadow_color = Color(0, 0, 0, 0.35)
+	sb.shadow_size = 8
+	_alert.add_theme_stylebox_override("panel", sb)
+	_alert_label = Label.new()
+	_alert_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_alert_label.add_theme_font_size_override("font_size", 28)
+	_alert_label.add_theme_color_override("font_color", Color("#fffaf0"))
+	_alert_label.add_theme_color_override("font_outline_color", Color("#7a3410"))
+	_alert_label.add_theme_constant_override("outline_size", 6)
+	_alert.add_child(_alert_label)
+	root.add_child(_alert)
 
 
 ## target_name: 조준점 위 이름 (빈 문자열이면 숨김)

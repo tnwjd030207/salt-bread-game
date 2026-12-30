@@ -367,6 +367,8 @@ static var _warm_i := 0
 
 static func _warm_jobs() -> Array[Callable]:
 	var jobs: Array[Callable] = []
+	jobs.append(func() -> void: tone(1175.0, 0.22, 0.35))
+	jobs.append(func() -> void: tone(880.0, 0.32, 0.35))
 	jobs.append(func() -> void: knock(1100.0, 0.05, 0.35, 0.6))
 	jobs.append(func() -> void: knock(1250.0, 0.15, 0.4, 0.5))
 	jobs.append(func() -> void: knock(1400.0, 0.05, 0.3, 0.4))

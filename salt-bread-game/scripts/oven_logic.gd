@@ -17,6 +17,7 @@ var _state: Array[Dictionary] = []
 
 
 func _ready() -> void:
+	add_to_group("oven")
 	_decks = Props.oven_decks(size)
 	# 늘 켜져 있는 오븐: 낮은 팬 소리 + 열기 웅웅
 	var hum := Sfx.attach_loop(self, Sfx.hum_loop(50.0, 0.25, 0.22), -10.0, 2.5)
@@ -111,10 +112,9 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 		for dough in out.carried_items():
 			if dough.has_method("finish_bake"):
 				dough.call("finish_bake")
-		# 구운 철판엔 기름때가 낀다 (싱크대에서 수세미로 씻기)
+		# 구운 철판엔 기름때가 낀다: 빵을 다 내린 뒤에 보임 (그 전엔 다시 오븐에 넣어 더 구울 수 있음)
 		if not out.carried_items().is_empty():
-			var d := DirtScript.attach(out, "pan", "철판 기름때", Vector2(out.half_extents.x * 2.0 - 0.04, out.half_extents.z * 2.0 - 0.04), out.half_extents.y)
-			d.call("soil", 1.0)
+			out.greasy_pending = true
 		Sfx.play_at(self, Sfx.noise_burst(0.18, 0.05, 0.5), -6.0)
 		Sfx.play_at(self, Sfx.knock(760.0, 0.12, 0.4, 0.6), -8.0)
 		get_tree().call_group("tutorial", "on_event", "oven_out")
@@ -157,6 +157,14 @@ func _physics_process(delta: float) -> void:
 		for dough in (pan as PanScript).carried_items():
 			if dough.has_method("bake"):
 				dough.call("bake", delta * rate)
+
+
+## 이 철판을 오븐 칸에 넣어 두었는지
+func holds_pan(pan: Object) -> bool:
+	for st in _state:
+		if st["pan"] == pan:
+			return true
+	return false
 
 
 func _dirty(pan: Object) -> bool:

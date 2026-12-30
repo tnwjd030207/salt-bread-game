@@ -259,8 +259,9 @@ static func oven_decks(s: Vector3) -> Array[Dictionary]:
 	var stand_h := 0.45
 	var panel_w := s.x - 0.3
 	var out: Array[Dictionary] = []
+	var floors: Array = _oven_spec().get("deck_floor_y", [stand_h + 0.1, stand_h + 0.57])
 	for i in 2:
-		var y := -h.y + stand_h + 0.25 + i * 0.47
+		var y := -h.y + float(floors[i]) + 0.15
 		out.append({
 			"y": y,                       # 단 가운데 높이
 			"open_bottom": y - 0.15,      # 칸 입구 아래
@@ -270,6 +271,13 @@ static func oven_decks(s: Vector3) -> Array[Dictionary]:
 			"panel_w": panel_w,
 		})
 	return out
+
+
+static func _oven_spec() -> Dictionary:
+	for f in GameData.list("fixtures"):
+		if str(f.get("model", "")) == "oven":
+			return f
+	return {}
 
 
 static func _oven(r: Node3D, s: Vector3) -> void:
@@ -320,8 +328,9 @@ static func _oven(r: Node3D, s: Vector3) -> void:
 			box(r, Vector3(0.004, ot - ob, depth - 0.02), Vector3(cx + sx * (cw * 0.5 - 0.002), (ob + ot) * 0.5, zc - 0.01), inner, 0.001)
 		var light := OmniLight3D.new()
 		light.name = "Light%d" % i
-		light.light_color = Color("#ffb066")
-		light.light_energy = 1.4  # 문 창으로 빵 색이 보이게 조금 밝게
+		# 칸 안 불빛: 흰빛에 가깝게 (주황빛이면 덜 구운 빵도 노릇해 보여 색을 보기 어려움)
+		light.light_color = GameData.color(_oven_spec().get("light_color"), Color("#fff4e6"))
+		light.light_energy = float(_oven_spec().get("light_energy", 0.9))
 		light.omni_range = 0.6
 		light.shadow_enabled = false
 		light.position = Vector3(cx, ot - 0.04, zc)
@@ -733,6 +742,10 @@ static func _display_case(r: Node3D, s: Vector3, product: String) -> void:
 	box(r, Vector3(0.26, 0.07, 0.004), Vector3(0.0, -h.y + DISPLAY_BASE_H - 0.12, h.z + 0.003), m("paper", "#f6f1e4"), 0.001)
 	var tag := label(r, "%s  %s원" % [pname, money_text(price)], Vector3(0.0, -h.y + DISPLAY_BASE_H - 0.12, h.z + 0.006), 34, Color("#3a2a20"))
 	tag.pixel_size = 0.0004
+	# 정산 화면에서 값을 바꾸면 shop.gd 가 고쳐 씀
+	tag.add_to_group("price_tag")
+	tag.set_meta("product", product)
+	tag.set_meta("format", pname + "  %s원")
 
 
 ## 계산대: 나무장 + 위에 계산기(화면 "Screen" 에 금액 표시)와 종이봉투
@@ -821,6 +834,9 @@ static func _open_sign(r: Node3D, s: Vector3) -> void:
 			box(board, Vector3(0.01, 0.004, 0.001), Vector3(-0.03 + i * 0.03, by - bh * 0.02 + 0.006 + (i % 2) * 0.008, zf + 0.004 * side), chalk_mat, 0.0005, Vector3(0, 0, 25 * i))
 		var menu := label(board, "소금빵 %s원\n아메리카노" % money_text(price), Vector3(0, by - bh * 0.22, zf + 0.0005 * side), 38, Color("#f6e7b0"), face, true)
 		menu.pixel_size = 0.0007
+		menu.add_to_group("price_tag")
+		menu.set_meta("product", "plain_salt_bread")
+		menu.set_meta("format", "소금빵 %s원\n아메리카노")
 		var sub := label(board, "", Vector3(0, by - bh * 0.41, zf + 0.0005 * side), 30, Color("#a8d8c8"), face, true)
 		sub.name = "SignSubFront" if side > 0 else "SignSubBack"
 		sub.pixel_size = 0.0007

@@ -10,6 +10,23 @@ const BUSES := ["SFX", "Ambient"]
 var sensitivity := 1.0
 ## 0~1
 var volume := {"Master": 0.8, "SFX": 1.0, "Ambient": 0.8}
+## 그래픽 품질 "low" / "medium" / "high" ("" = 처음: PC 는 높음, 웹은 중간)
+var quality := ""
+signal quality_changed
+
+
+func get_quality() -> String:
+	if quality != "":
+		return quality
+	var g := GameData.section("graphics")
+	var web := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+	return str(g.get("default_web" if web else "default_pc", "medium"))
+
+
+func set_quality(q: String) -> void:
+	quality = q
+	save()
+	quality_changed.emit()
 
 
 func _ready() -> void:
@@ -42,6 +59,7 @@ func set_volume(bus: String, v: float) -> void:
 func save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("input", "sensitivity", sensitivity)
+	cfg.set_value("video", "quality", quality)
 	for bus: String in volume:
 		cfg.set_value("volume", bus, volume[bus])
 	cfg.save(PATH)
@@ -52,5 +70,6 @@ func _load() -> void:
 	if cfg.load(PATH) != OK:
 		return
 	sensitivity = clampf(float(cfg.get_value("input", "sensitivity", 1.0)), 0.2, 3.0)
+	quality = str(cfg.get_value("video", "quality", ""))
 	for bus: String in volume:
 		volume[bus] = clampf(float(cfg.get_value("volume", bus, volume[bus])), 0.0, 1.0)

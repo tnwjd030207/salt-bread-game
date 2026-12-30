@@ -209,10 +209,15 @@ func _refresh_price() -> void:
 	var p := int(shop.get("price"))
 	var base := int(shop.call("price_of", "plain_salt_bread"))
 	var note := ""
-	if p > base:
-		note = " (기본보다 비쌈: 손님 만족 ↓)"
-	elif p < base:
-		note = " (기본보다 쌈: 남는 돈 ↓)"
+	var r := float(p) / maxf(float(base), 1.0)
+	if r > 1.2:
+		note = " (많이 비쌈: 손님이 덜 오고, 그냥 나가거나 비싸다고 해요)"
+	elif r > 1.0:
+		note = " (조금 비쌈: 손님이 조금 덜 오고 만족 ↓)"
+	elif r <= 0.85:
+		note = " (쌈: 손님이 더 오고 칭찬해요 · 남는 돈 ↓)"
+	elif r < 1.0:
+		note = " (조금 쌈: 손님이 조금 더 와요)"
 	_price_label.text = "%s원%s" % [Props.money_text(p), note]
 
 

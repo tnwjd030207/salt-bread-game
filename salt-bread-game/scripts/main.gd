@@ -70,6 +70,8 @@ func _ready() -> void:
 
 	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
 		_lighten_for_web()
+	apply_quality()
+	Settings.quality_changed.connect(apply_quality)
 
 	var shop := ShopScript.new()
 	shop.name = "Shop"
@@ -635,26 +637,43 @@ func _lighten_for_web() -> void:
 	var w: Dictionary = GameData.section("web")
 	Engine.physics_ticks_per_second = int(w.get("physics_ticks", 60))
 	Engine.max_physics_steps_per_frame = int(w.get("max_physics_steps", 3))
+
+
+## 설정의 그래픽 품질을 지금 화면에 적용 (게임 중 바꿔도 바로)
+func apply_quality() -> void:
+	var levels: Dictionary = GameData.section("graphics").get("levels", {})
+	var q: Dictionary = levels.get(Settings.get_quality(), levels.get("medium", {}))
+	var web := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	var stack: Array[Node] = [self]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
-		if n is OmniLight3D or n is SpotLight3D:
-			(n as Light3D).shadow_enabled = false
-		elif n is DirectionalLight3D:
-			(n as Light3D).shadow_enabled = bool(w.get("sun_shadow", false))
+		if n is Light3D:
+			var l := n as Light3D
+			if not l.has_meta("orig_shadow"):
+				l.set_meta("orig_shadow", l.shadow_enabled)
+			var want := bool(l.get_meta("orig_shadow"))
+			if l is DirectionalLight3D:
+				l.shadow_enabled = want and bool(q.get("sun_shadow", true))
+			else:
+				l.shadow_enabled = want and bool(q.get("lamp_shadows", true)) and not web
 		elif n is ReflectionProbe:
-			n.queue_free()
-			continue
+			(n as ReflectionProbe).visible = bool(q.get("probes", true)) and not web
 		stack.append_array(n.get_children())
-	var env := get_viewport().world_3d.environment if get_viewport().world_3d != null else null
+	var env: Environment = null
 	for c in get_children():
 		if c is WorldEnvironment:
 			env = (c as WorldEnvironment).environment
 	if env != null:
-		env.ssao_enabled = false
-		env.glow_enabled = bool(w.get("glow", true))
-	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
-	get_viewport().scaling_3d_scale = float(w.get("render_scale", 0.8))
+		if not env.has_meta("orig_fog"):
+			env.set_meta("orig_fog", env.volumetric_fog_enabled)
+		env.ssao_enabled = bool(q.get("ssao", true)) and not web
+		env.ssil_enabled = bool(q.get("ssil", true)) and not web
+		env.ssr_enabled = bool(q.get("ssr", true)) and not web
+		env.volumetric_fog_enabled = bool(env.get_meta("orig_fog")) and bool(q.get("fog", true)) and not web
+		env.glow_enabled = bool(q.get("glow", true))
+	var msaa := int(q.get("msaa", 0))
+	get_viewport().msaa_3d = Viewport.MSAA_4X if msaa >= 4 else (Viewport.MSAA_2X if msaa >= 2 and not web else Viewport.MSAA_DISABLED)
+	get_viewport().scaling_3d_scale = clampf(float(q.get("render_scale", 1.0)), 0.4, 1.0)
 
 
 ## 포스터 광고를 하는 동안 홀 벽에 포스터를 붙인다

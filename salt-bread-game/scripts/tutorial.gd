@@ -263,6 +263,9 @@ func _check_state(name: String) -> bool:
 			var shop := tree.get_first_node_in_group("shop")
 			var display: Node = shop.call("display") if shop != null else null
 			return display != null and int(display.call("available_count")) > 0
+		"closing":
+			var sh := tree.get_first_node_in_group("shop")
+			return sh != null and ["cleanup", "settle"].has(str(sh.get("phase")))
 		"clean_pan", "clean_bench", "clean_table", "clean_floor", "clean_all":
 			var want := name.substr(6)
 			var left := 0

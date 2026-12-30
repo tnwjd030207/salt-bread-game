@@ -36,7 +36,8 @@ var _top_h := 0.0  ## 내용물 맨 위 (볼 안쪽 바닥 기준 높이)
 ## 이 볼에 담는 레시피와 개수 (처음 재료를 넣을 때 레시피 종이에서 고른 것). 이름표로 보이고, 계량 점수도 이것 기준.
 var recipe_id := ""
 var recipe_pieces := 0
-var _tag: Label3D
+var _tag: Node3D
+var _tag_text := ""
 var res_info: Dictionary = {}  ## 예약 주문으로 채운 볼이면 그 주문 (GameData.selected_res)
 
 
@@ -185,6 +186,7 @@ func add(id: String, grams: float) -> void:
 	if recipe_id == "" and total() <= 0.0:
 		_set_recipe(GameData.selected_id() if GameData.selected_res.is_empty() else str(GameData.selected_res.get("recipe", "")), GameData.pieces(GameData.current_recipe()), GameData.selected_res)
 	contents[id] = float(contents.get(id, 0.0)) + grams
+	_update_tag()
 	_refresh()
 
 
@@ -241,6 +243,7 @@ func put_dough(d: Dictionary) -> void:
 	var add_contents: Dictionary = d.get("contents", {})
 	for id in add_contents:
 		contents[id] = float(contents.get(id, 0.0)) + float(add_contents[id])
+	_update_tag()
 	var sum := old_g + add_g
 	var old_knead := knead if old_g > 0.0 else 0.0
 	var old_proof := proof if old_g > 0.0 else 0.0
@@ -262,30 +265,103 @@ func _recipe() -> Dictionary:
 	return r
 
 
-## 이름표: "플레인 소금빵 · 12개" (볼 위에 떠 있음, 비면 사라짐)
+## 이 볼의 레시피를 정해 둔다 (처음 재료를 넣을 때). 이름은 재료가 다 들어가야 볼에 적힌다.
 func _set_recipe(id: String, n: int, res: Dictionary = {}) -> void:
 	recipe_id = id
 	recipe_pieces = n
 	res_info = res.duplicate(true)
-	if _tag == null:
-		_tag = Label3D.new()
-		_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		_tag.font_size = 34
-		_tag.pixel_size = 0.0011
-		_tag.outline_size = 10
-		_tag.modulate = Color("#fffaf0")
-		_tag.outline_modulate = Color("#4a3020")
-		_tag.no_depth_test = false
-		add_child(_tag)
-	_tag.position = Vector3(0, height * 0.5 + 0.05, 0)
-	_tag.visible = id != ""
-	if id != "":
-		_tag.text = "%s · %d개" % [str(GameData.recipe(id).get("name", id)), n]
+	_update_tag()
+
+
+## 재료가 다 들어갔는지: 레시피의 모든 재료가 정해진 양의 tag_min_ratio 이상
+func _ingredients_complete(rec: Dictionary) -> bool:
+	var targets: Dictionary = GameData.recipe_targets(rec)
+	if targets.is_empty():
+		return false
+	var k := float(GameData.section("process").get("tag_min_ratio", 0.9))
+	for ing in targets:
+		if float(contents.get(ing, 0.0)) < float(targets[ing]) * k:
+			return false
+	return true
+
+
+## 담긴 재료로 본 빵 이름: 재료가 다 들어간 레시피 중 재료 가짓수가 가장 많은 것
+## (예: 플레인 재료 + 먹물이면 먹물 소금빵). 반죽이 같은 레시피끼리는 이 볼에 정한 레시피.
+func tag_recipe_id() -> String:
+	if recipe_id == "" or total() <= 0.0:
+		return ""
+	var best := ""
+	var best_n := -1
+	for rid in GameData.recipe_ids():
+		var rec := GameData.recipe(str(rid))
+		if not res_info.is_empty() and str(rid) == recipe_id:
+			rec = GameData.with_res(rec, res_info)
+		if recipe_pieces > 0:
+			rec["fixed_pieces"] = recipe_pieces
+		var n := (rec.get("ingredients", {}) as Dictionary).size()
+		if n == 0 or not _ingredients_complete(rec):
+			continue
+		if n > best_n or (n == best_n and str(rid) == recipe_id):
+			best = str(rid)
+			best_n = n
+	return best
+
+
+## 볼 옆면에 적힌 이름 (앞뒤 두 군데). 글자마다 볼 곡면을 따라 붙여 시야를 가리지 않는다.
+func _update_tag() -> void:
+	var rid := tag_recipe_id()
+	var text := ""
+	if rid != "":
+		text = "%s %d개" % [str(GameData.recipe(rid).get("name", rid)), recipe_pieces]
 		if not res_info.is_empty():
-			_tag.text = "예약 %s\n%s" % [str(res_info.get("label", "")), _tag.text]
-			_tag.modulate = Color("#ffe9b0")
-		else:
-			_tag.modulate = Color("#fffaf0")
+			text = "예약 " + text
+	if text == _tag_text:
+		return
+	_tag_text = text
+	if _tag != null:
+		_tag.queue_free()
+		_tag = null
+	if text == "":
+		return
+	_tag = Node3D.new()
+	_tag.name = "NameTag"
+	add_child(_tag)
+	var hh := height * 0.5
+	var u := 0.6
+	var y := -hh + (height - 0.004) * u
+	var rr := radius_bottom + (radius_top - radius_bottom) * sqrt(u) + 0.0012
+	# 벽 기울기 (위로 갈수록 바깥으로 벌어짐)
+	var slope := atan((radius_top - radius_bottom) * 0.5 / sqrt(u) / (height - 0.004))
+	var fs := 30
+	var px := 0.00062
+	var color := Color("#ffd98a") if not res_info.is_empty() else Color("#f3ece0")
+	var widths: Array[float] = []
+	var total_w := 0.0
+	for ch in text:
+		var w := fs * px * (0.98 if ch.unicode_at(0) > 0x3000 else (0.32 if ch == " " else 0.56))
+		widths.append(w)
+		total_w += w
+	for side in 2:
+		var a := -total_w * 0.5 / rr + PI * side
+		for i in text.length():
+			var ch := text[i]
+			var mid := a + widths[i] * 0.5 / rr
+			a += widths[i] / rr
+			if ch == " ":
+				continue
+			var l := Label3D.new()
+			l.text = ch
+			l.font_size = fs
+			l.pixel_size = px
+			l.modulate = color
+			l.outline_size = 0
+			l.double_sided = false
+			l.shaded = true
+			l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# 글자 앞(+Z)이 볼 바깥을 보게
+			l.basis = Basis(Vector3.UP, mid) * Basis(Vector3.RIGHT, -slope)
+			l.position = Vector3(sin(mid) * rr, y, cos(mid) * rr)
+			_tag.add_child(l)
 
 
 ## 레시피 대비 계량 점수 (0~100). 허용 오차(%) 안이면 감점 없음.
@@ -530,6 +606,9 @@ func _dough_mesh(base_ml: float, flat: float, vis: float) -> ArrayMesh:
 	var bottom := inner_bottom_y()
 	var r0 := minf(pow(base_ml / (2.0 / 3.0 * PI * flat), 1.0 / 3.0) / 100.0, inner_radius_at(bottom + 0.02))
 	var h0 := base_ml / (2.0 / 3.0 * PI * pow(r0 * 100.0, 2.0)) / 100.0
+	# 볼 바닥이 좁아 둥근 덩어리로 못 놓이면 (반죽이 많으면) 위로 솟지 않고 볼 아래쪽을 채운 낮은 돔으로.
+	# 치대기만 한 반죽이 발효한 것처럼 볼 가득 부풀어 보이던 것 고침
+	h0 = minf(h0, _level_for_volume(base_ml) * 1.25)
 	var rim := height - WALL - 0.006
 	var rise_max := float(GameData.section("process").get("proof_rise", 2.0))
 	var full := clampf(_level_for_volume(base_ml * rise_max) * 1.1, h0, rim)
