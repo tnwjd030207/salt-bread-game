@@ -26,11 +26,18 @@ body { background-color: #fbf3e3; overflow: hidden; touch-action: none;
 #status-hint { margin-top: 2rem; font-size: .8rem; color: #9a8068; }
 #status-notice { display: none; margin: 1.2rem 2rem 0; padding: 1rem 1.2rem; border-radius: .6rem; background: #fff6e6;
 	border: 1px solid #d9a46a; color: #6a3510; line-height: 1.5; max-width: 520px; }
+		#quit-dim { position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: none; align-items: center; justify-content: center; z-index: 50; font-family: "Noto Sans KR", "Malgun Gothic", sans-serif; }
+		#quit-box { background: #f6f1e4; color: #2a2420; border-radius: 10px; padding: 28px 34px; text-align: center; min-width: 320px; box-shadow: 0 10px 40px rgba(0,0,0,0.4); }
+		#quit-box h2 { margin: 0 0 8px; font-size: 24px; }
+		#quit-box p { margin: 0 0 20px; font-size: 15px; color: #5a4a3a; line-height: 1.5; }
+		#quit-box button { font: inherit; font-size: 17px; padding: 8px 22px; margin: 0 6px; border-radius: 6px; border: 1px solid #b9a888; background: #fffaf0; cursor: pointer; }
+		#quit-box button.primary { background: #8a5a2e; color: #fff; border-color: #8a5a2e; }
 		</style>
 		$GODOT_HEAD_INCLUDE
 	</head>
 	<body>
 		<canvas id="canvas">브라우저가 canvas 를 지원하지 않아요.</canvas>
+		<div id="quit-dim"><div id="quit-box"><h2>정말 종료할까요?</h2><p>저장은 하루를 마감할 때 돼요.<br>지금 나가면 오늘 한 일은 사라져요.</p><button id="quit-no" class="primary">계속하기</button><button id="quit-yes">종료</button></div></div>
 		<noscript>자바스크립트를 켜야 플레이할 수 있어요.</noscript>
 
 		<div id="status">
@@ -149,9 +156,74 @@ const engine = new Engine(GODOT_CONFIG);
 			},
 		}).then(() => {
 			setStatusMode('hidden');
+			guardQuit();
 		}, displayFailureNotice);
 	}
 }());
+		</script>
+		<script>
+/* 창 닫기 막기
+ * 1) 탭을 닫으려 하면(Ctrl+W, 탭 X 버튼, 새로고침) 브라우저가 "사이트에서 나가시겠습니까?" 를 한 번 물어본다.
+ *    이 창의 글은 브라우저가 정해서 바꿀 수 없다.
+ * 2) 게임 화면을 클릭하면 전체 화면 + 키보드 잠금(Keyboard Lock)을 켠다. 이 상태에서는 Ctrl+W 같은
+ *    브라우저 단축키가 브라우저 대신 게임으로 와서, 게임의 "정말 종료할까요?" 창을 띄운다.
+ *    (크롬·엣지만 지원. 전체 화면은 Esc 를 길게 누르면 나감)
+ * 3) 그 밖의 Ctrl 조합(Ctrl+S·D·P·F·R 등)은 막아서 게임 중에 다른 창이 뜨지 않게 한다.
+ */
+function guardQuit() {
+	let leaving = false;
+	const dim = document.getElementById('quit-dim');
+	const canvas = document.getElementById('canvas');
+	window.addEventListener('beforeunload', function (e) {
+		if (leaving) return;
+		e.preventDefault();
+		e.returnValue = '';
+	});
+	function askQuit() {
+		if (document.pointerLockElement) document.exitPointerLock();
+		dim.style.display = 'flex';
+		document.getElementById('quit-no').focus();
+	}
+	function closeAsk() {
+		dim.style.display = 'none';
+		canvas.focus();
+	}
+	document.getElementById('quit-no').addEventListener('click', closeAsk);
+	document.getElementById('quit-yes').addEventListener('click', function () {
+		leaving = true;
+		if (document.fullscreenElement) document.exitFullscreen();
+		window.close();
+		// 스크립트가 연 탭이 아니면 닫히지 않으므로 스튜디오 첫 화면으로 간다
+		setTimeout(function () { location.href = '../'; }, 150);
+	});
+	// 캡처 단계에서 먼저 받아 게임(캔버스)으로 가지 않게 한다
+	window.addEventListener('keydown', function (e) {
+		if (dim.style.display === 'flex') {
+			if (e.key === 'Escape') closeAsk();
+			if (e.key !== 'Tab' && e.key !== 'Enter' && e.key !== ' ') { e.preventDefault(); e.stopPropagation(); }
+			return;
+		}
+		if (!(e.ctrlKey || e.metaKey)) return;
+		const k = e.key.toLowerCase();
+		if (k === 'w' || k === 'q' || e.key === 'F4') {
+			askQuit();
+		}
+		// 복사·붙여넣기 말고는 Ctrl 조합을 브라우저가 쓰지 않게 막는다
+		if (['c', 'v', 'x', 'a'].indexOf(k) < 0) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+	}, true);
+	// 게임 화면을 처음 누를 때 전체 화면 + 키보드 잠금 (Ctrl+W 가 게임으로 오게)
+	canvas.addEventListener('pointerdown', function () {
+		if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+		document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(function () {
+			if (navigator.keyboard && navigator.keyboard.lock) {
+				navigator.keyboard.lock().catch(function () {});
+			}
+		}).catch(function () {});
+	});
+}
 		</script>
 	</body>
 </html>

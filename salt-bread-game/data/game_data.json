@@ -22,7 +22,8 @@
     "pour_drag_sensitivity": 0.006,
     "crouch_eye_height": 1.0,
     "crouch_capsule_height": 1.1,
-    "crouch_speed_scale": 0.5
+    "crouch_speed_scale": 0.5,
+    "run_speed_scale": 1.7
   },
 
   "ingredients": {
@@ -337,6 +338,7 @@
     },
     "impact_min_speed": 0.35,
     "step_length": 0.62,
+    "step_db": -21.0,
     "bird_spots": [[-4.2, 2.2, 0.2], [1.2, 2.6, 8.8], [-3.6, 2.4, 6.2]],
     "bird_interval_sec": [12.0, 30.0],
     "clock_tick": false,
