@@ -581,7 +581,7 @@ func add_complaint(key: String) -> String:
 # ---------------------------------------------------------------- 손님 반응
 
 ## 산 빵들을 보고 가장 큰 문제 하나를 말한다. 문제가 없으면 칭찬.
-## 손님이 산 빵들에 대한 반응. 문제가 여러 개면 심각한 순서로 한마디씩 (최대 customers.max_review_lines).
+## 손님이 산 빵들에 대한 반응. 문제가 여러 개면 심각한 순서로 한마디씩 (customers.review_lines 범위에서 랜덤 개수).
 ## {"key": 가장 심각한 것, "keys": [...], "lines": [...], "line": 첫 마디, "score": 만족도 0~100}
 func react(breads: Array) -> Dictionary:
 	var sev := {}  # 반응 키 -> 심각도 (빵 여러 개면 가장 심한 값)
@@ -601,7 +601,8 @@ func react(breads: Array) -> Dictionary:
 		sev["pricey"] = maxi(int(sev.get("pricey", 0)), 1)
 	var keys: Array = sev.keys()
 	keys.sort_custom(func(a: Variant, b: Variant) -> bool: return int(sev[a]) > int(sev[b]))
-	var max_n := int(cfg().get("max_review_lines", 3))
+	var rl: Array = cfg().get("review_lines", [1, 1])
+	var max_n := _rng.randi_range(int(rl[0]), int(rl[rl.size() - 1]))
 	if keys.size() > max_n:
 		keys.resize(max_n)
 	if keys.is_empty():
@@ -613,10 +614,25 @@ func react(breads: Array) -> Dictionary:
 
 
 func pick_line(key: String) -> String:
-	var lines: Array = GameData.section("reactions").get(key, [])
+	return pick_from(GameData.section("reactions").get(key, []))
+
+
+## 최근에 한 말은 피해서 하나 고른다 (손님들이 같은 말만 되풀이하지 않게)
+var _recent_lines: Array = []
+
+func pick_from(lines: Array) -> String:
 	if lines.is_empty():
 		return "..."
-	return str(lines[_rng.randi_range(0, lines.size() - 1)])
+	var fresh := lines.filter(func(l: Variant) -> bool: return not _recent_lines.has(l))
+	if fresh.is_empty():
+		fresh = lines.filter(func(l: Variant) -> bool: return _recent_lines.is_empty() or l != _recent_lines[_recent_lines.size() - 1])
+	if fresh.is_empty():
+		fresh = lines
+	var line := str(fresh[_rng.randi_range(0, fresh.size() - 1)])
+	_recent_lines.append(line)
+	if _recent_lines.size() > 12:
+		_recent_lines.remove_at(0)
+	return line
 
 
 ## 빵 하나의 문제들 [[심각도, 반응 키], ...]

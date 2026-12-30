@@ -115,7 +115,7 @@ func _ready() -> void:
 		_state = "to_queue_reserved"
 	var greet: Array = _type_spec.get("greet", [])
 	if not greet.is_empty() and reservation.is_empty():
-		_say_later = str(greet[_rng.randi_range(0, greet.size() - 1)])
+		_say_later = str(shop.call("pick_from", greet))
 
 
 func _v(c: Dictionary, key: String) -> Vector3:
@@ -218,6 +218,23 @@ func receive(item: Node) -> bool:
 
 
 var _no_bag_t := 0.0
+## 계산대에서 오래 기다리면 한마디 (상태마다 한 번)
+var _wait_talk_t := 0.0
+var _wait_talk_state := ""
+
+
+func _impatience(delta: float, after_key: String, line_key: String) -> void:
+	if _wait_talk_state != _state:
+		_wait_talk_state = _state
+		_wait_talk_t = 0.0
+	if _wait_talk_t < 0.0:
+		return  # 이미 말함
+	_wait_talk_t += delta
+	var after := float(shop.call("cfg").get(after_key, 15.0)) * float(_type_spec.get("patience", 1.0))
+	if _wait_talk_t >= after:
+		_wait_talk_t = -1.0
+		_mood_goal = minf(_mood_goal, -0.4)
+		say(str(shop.call("pick_line", line_key)))
 
 
 ## 봉투가 다 떨어져 줄 수 없으면 잠깐 보다가 빵을 그냥 들고 간다 (불만). 처리했으면 true
@@ -285,12 +302,12 @@ func _all_received() -> void:
 	if not reservation.is_empty():
 		reservation["status"] = "done"
 	if _seat.is_empty():
-		# 포장 손님: 반응 한마디만 (없으면 고맙다는 말)
-		var said: Array = _review_lines.slice(0, 1) if not _review_lines.is_empty() else [str(shop.call("pick_line", "thanks"))]
+		# 포장 손님: 빵 반응 (없으면 고맙다는 말)
+		var said: Array = _review_lines.duplicate() if not _review_lines.is_empty() else [str(shop.call("pick_line", "thanks"))]
 		say_lines(said)
 		_set_mood_from_review()
 		_state = "leave_wait"
-		_timer = 1.6
+		_timer = 1.4 + 2.2 * float(said.size() - 1)
 		return
 	_state = "to_seat_wait"
 	_timer = 0.9
@@ -394,6 +411,7 @@ func _physics_process(delta: float) -> void:
 			_hand_timer -= delta
 			if _no_bag_check(delta):
 				return
+			_impatience(delta, "impatient_hand_after_sec", "impatient_hurry" if ctype == "hurry" else "impatient_hand")
 			if _hand_timer <= 0.0:
 				shop.call("leave_pickup", self)
 				_mood_goal = -1.0
@@ -422,6 +440,8 @@ func _physics_process(delta: float) -> void:
 		"queue":
 			_face(Vector3(0, 0, -1), delta)
 			_timer -= delta
+			if is_ready_to_pay():
+				_impatience(delta, "impatient_after_sec", "impatient_hurry" if ctype == "hurry" else "impatient")
 			if _timer <= 0.0:
 				shop.call("leave_queue", self)
 				_mood_goal = -1.0
@@ -496,7 +516,7 @@ func _eat(delta: float) -> void:
 	if _review_wait > 0.0:
 		_review_wait -= delta
 		if _review_wait <= 0.0:
-			say_lines(_review_lines.slice(0, 1))
+			say_lines(_review_lines)
 			_set_mood_from_review()
 	# 앞에서부터 빵이 줄어든다
 	var eaten := clampf(1.0 - _timer / maxf(_eat_total, 0.01), 0.0, 1.0) * float(_plate_breads.size())

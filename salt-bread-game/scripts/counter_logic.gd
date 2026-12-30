@@ -62,10 +62,13 @@ func get_action(held: Object, hit_pos: Vector3) -> String:
 			return "클릭: 계산하기 (%s · %s원)" % [str(c.call("receipt_text")), Props.money_text(int(c.call("total_price")))]
 		"bag":
 			var cb: Node = _shop().call("waiting_for", "bag")[0]
-			return "클릭: 빵 %d개 종이로 포장하기" % (cb.get("breads") as Array).size()
+			return "클릭: 빵 %d개 종이로 포장하기 · 봉투 %d장 남음" % [(cb.get("breads") as Array).size(), int(_shop().get("bags"))]
 		"plate":
 			var cp: Node = _shop().call("waiting_for", "plate")[0]
 			return "클릭: 빵 %d개 접시에 담기" % (cp.get("breads") as Array).size()
+	# 할 일이 없을 때도 봉투 더미에 커서를 올리면 남은 장수
+	if held == null and _shop() != null and _zone(hit_pos) == "bag":
+		return "종이봉투 %d장 남음" % int(_shop().get("bags"))
 	return ""
 
 
