@@ -8,6 +8,7 @@ const FONT_PATH := "res://assets/fonts/noto_kr_medium.tres"
 const SettingsPanel := preload("res://scripts/settings_panel.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const DirtScript := preload("res://scripts/dirt.gd")
+const UpdaterScript := preload("res://scripts/updater.gd")
 
 var _font: Font
 var _new_button: Button
@@ -29,6 +30,12 @@ func _ready() -> void:
 		theme_res.default_font = _font
 	theme_res.default_font_size = 22
 	theme = theme_res
+
+	# PC 설치 버전: 새 버전 확인·받기, 바뀐 점 보여 주기 (맨 위에, 웹에선 아무것도 안 함)
+	var updater := UpdaterScript.new()
+	updater.setup(_font)
+	updater.z_index = 100
+	add_child.call_deferred(updater)
 
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_CENTER_LEFT)

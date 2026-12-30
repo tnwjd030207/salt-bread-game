@@ -2,6 +2,7 @@
 
 - 엔진: Godot 4.7.2, GDScript (물리: Jolt)
 - 실행: Godot에서 `project.godot` 열고 F5
+- 배포: 웹은 `--export-release "Web" ../sites/salt-bread-game/index.html`, PC 버전은 올릴 때마다 `tools/build_desktop.sh "바뀐 점" …` (자동 업데이트용 game.pck·version.json). 설치 zip 은 처음·엔진 변경·project.godot 변경 때만 `--zip`
 
 ## 문서 위치
 - `docs/PLAN.md` — 기획서. 기획이 바뀌면 여기부터 수정
