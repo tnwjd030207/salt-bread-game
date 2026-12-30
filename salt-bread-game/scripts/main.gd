@@ -29,6 +29,7 @@ const LOGIC_SCRIPTS := {
 	"coffee": preload("res://scripts/coffee_logic.gd"),
 	"freezer": preload("res://scripts/freezer_logic.gd"),
 	"monitor": preload("res://scripts/monitor_logic.gd"),
+	"pan_rack": preload("res://scripts/pan_rack_logic.gd"),
 }
 
 const WALL_THICKNESS := 0.2

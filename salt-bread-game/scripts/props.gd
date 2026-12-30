@@ -370,6 +370,14 @@ static func _oven(r: Node3D, s: Vector3) -> void:
 	label(r, "DECK OVEN", Vector3(cx, h.y - 0.07, front + 0.006), 48, Color(0.85, 0.85, 0.85))
 
 
+## 팬 랙 레일 높이 (기구 기준 y, 레일 윗면). 아래부터
+static func pan_rack_rails(s: Vector3) -> Array[float]:
+	var out: Array[float] = []
+	for i in 7:
+		out.append(-s.y * 0.5 + 0.16 + i * 0.1 + 0.004)
+	return out
+
+
 static func _pan_rack(r: Node3D, s: Vector3) -> void:
 	var h := s * 0.5
 	var steel := m("aluminum")
@@ -382,8 +390,7 @@ static func _pan_rack(r: Node3D, s: Vector3) -> void:
 		for sx: float in [-1.0, 1.0]:
 			box(r, Vector3(0.02, 0.008, s.z - 0.02), Vector3(sx * (h.x - 0.035), y, 0), steel, 0.002)
 	box(r, Vector3(s.x, 0.012, s.z), Vector3(0, h.y - 0.006, 0), steel, 0.003)
-	for y: float in [-h.y + 0.17, -h.y + 0.37, -h.y + 0.47]:
-		box(r, Vector3(s.x - 0.08, 0.012, s.z - 0.04), Vector3(0, y, 0), m("pan_dark"), 0.002)
+	# 철판은 pan_rack_logic.gd 가 레일(pan_rack_rails)에 끼운다
 
 
 static func _cabinet(r: Node3D, s: Vector3) -> void:

@@ -272,13 +272,28 @@ func _refresh_extras() -> void:
 	_extras_msg = _label(_extras_box, "가진 돈 %s원" % Props.money_text(money), 16, Color("#5a4a3a"))
 
 	_label(_extras_box, "기구·도구 사기 (다음 날 아침부터 놓여요)", 20, Color("#2a2420"))
+	var stacks_shown: Array = []
 	for e in shop.call("equipment_list"):
 		var ed: Dictionary = e
+		var desc := str(ed.get("desc", ""))
+		# 같은 stack(철판)은 한 줄: 아직 안 산 첫 번째 것을 하나씩 판다
+		var stack := str(ed.get("stack", ""))
+		if stack != "":
+			if stacks_shown.has(stack):
+				continue
+			stacks_shown.append(stack)
+			var group: Array = (shop.call("equipment_list") as Array).filter(func(x: Variant) -> bool: return str((x as Dictionary).get("stack", "")) == stack)
+			var bought := group.filter(func(x: Variant) -> bool: return bool(shop.call("owns", str((x as Dictionary).get("id", ""))))).size()
+			for x in group:
+				if not bool(shop.call("owns", str((x as Dictionary).get("id", "")))):
+					ed = x
+					break
+			desc = "1개씩 · 지금까지 %d개 더 샀어요 (최대 %d개)" % [bought, group.size()]
 		var id := str(ed.get("id", ""))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		_extras_box.add_child(row)
-		var l := _label(row, "%s · %s원 · %s" % [str(ed.get("name", id)), Props.money_text(int(ed.get("price", 0))), str(ed.get("desc", ""))], 16)
+		var l := _label(row, "%s · %s원 · %s" % [str(ed.get("name", id)), Props.money_text(int(ed.get("price", 0))), desc], 16)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if bool(shop.call("owns", id)):
