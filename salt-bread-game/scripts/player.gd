@@ -1,0 +1,736 @@
+extends CharacterBody3D
+## 1인칭 플레이어: 이동, 시선, 손, 집기·놓기, 붓기, 기구 조작.
+
+const ItemScript := preload("res://scripts/pickable_item.gd")
+const BowlScript := preload("res://scripts/bowl_item.gd")
+const HudScript := preload("res://scripts/hud.gd")
+const PouringScript := preload("res://scripts/pouring.gd")
+const DoughScript := preload("res://scripts/dough_item.gd")
+const PanScript := preload("res://scripts/pan_item.gd")
+const Sfx := preload("res://scripts/sfx.gd")
+const Kit := preload("res://scripts/mesh_kit.gd")
+const Props := preload("res://scripts/props.gd")
+
+## main.gd 가 add_child 전에 넣어 준다.
+var hud: HudScript
+
+var cfg: Dictionary = {}
+var camera: Camera3D
+var hold_point: Marker3D
+
+var held: ItemScript = null
+var _held_rel_basis := Basis.IDENTITY
+## 막 내려놓은 물건: 플레이어와 충분히 떨어질 때까지 충돌 예외를 유지해서
+## 몸에 겹친 채 놓였을 때 튕겨 나가지 않게 한다.
+var _released: Array[RigidBody3D] = []
+var _stuck_time := 0.0
+var _last_hold_dist := 0.0
+
+# 붓기
+var _pour_bowl: BowlScript = null
+var _pour_amount := 0.0  ## 0~1, 누른 채 아래로 끌어서 조절
+var _pour_tilt := 0.0    ## 실제 기울기 (라디안, 부드럽게 따라감)
+var _pouring: PouringScript
+var _flowing := false
+var _chop_time := 0.0  ## 스크래퍼로 내리찍는 짧은 동작
+## 성형 중인 반죽 (밀대로 밀기 "flatten" / 빈손으로 말기 "roll"). 누른 채 끄는 동안만.
+var _shape_dough: DoughScript = null
+var _shape_kind := ""
+var _pin_offset := 0.0
+
+var _gravity := 9.8
+var _hands: Node3D
+var _hand_rest := Vector3(0, -0.2, -0.3)
+var _hand_hold := Vector3(0, -0.15, -0.36)
+var _bob_time := 0.0
+
+# 앉기: C 로 켜고 끄기, Ctrl 은 누르는 동안만
+var _shape: CapsuleShape3D
+var _col: CollisionShape3D
+var _crouch_toggle := false
+var _crouch := 0.0  ## 0 = 서 있음, 1 = 앉음 (부드럽게 변함)
+
+
+func _ready() -> void:
+	cfg = GameData.section("player")
+	_setup_input()
+	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+
+	_shape = CapsuleShape3D.new()
+	_shape.radius = _f("capsule_radius", 0.32)
+	_shape.height = _f("capsule_height", 1.75)
+	_col = CollisionShape3D.new()
+	_col.shape = _shape
+	_col.position.y = _shape.height * 0.5
+	add_child(_col)
+
+	camera = Camera3D.new()
+	camera.position.y = _f("eye_height", 1.62)
+	camera.fov = _f("fov", 72.0)
+	camera.near = 0.03
+	camera.current = true
+	add_child(camera)
+
+	hold_point = Marker3D.new()
+	hold_point.position = Vector3(0, _f("hold_height", -0.18), -_f("hold_distance", 0.75))
+	camera.add_child(hold_point)
+
+	_pouring = PouringScript.new()
+	add_child(_pouring)
+
+	_build_hands()
+
+	position = GameData.vec3(cfg.get("spawn"), Vector3(0, 0, 1.4))
+	rotation_degrees.y = _f("spawn_yaw_deg", 0.0)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+# ---------------------------------------------------------------- 입력
+
+func _setup_input() -> void:
+	_add_key_action("move_forward", [KEY_W, KEY_UP])
+	_add_key_action("move_back", [KEY_S, KEY_DOWN])
+	_add_key_action("move_left", [KEY_A, KEY_LEFT])
+	_add_key_action("move_right", [KEY_D, KEY_RIGHT])
+	_add_key_action("crouch_toggle", [KEY_C])
+	_add_key_action("crouch_hold", [KEY_CTRL])
+	if not InputMap.has_action("interact"):
+		InputMap.add_action("interact")
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		InputMap.action_add_event("interact", mb)
+
+
+func _add_key_action(action: String, keys: Array) -> void:
+	if InputMap.has_action(action):
+		return
+	InputMap.add_action(action)
+	for key in keys:
+		var ev := InputEventKey.new()
+		# 물리 키 기준: 한글 입력 상태에서도 WASD가 동작한다.
+		ev.physical_keycode = key
+		InputMap.action_add_event(action, ev)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var motion := event as InputEventMouseMotion
+	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if _pour_bowl != null:
+			# 붓는 중에는 시선 대신 기울기를 조절한다 (아래로 끌수록 많이 기울임)
+			_pour_amount = clampf(_pour_amount + motion.relative.y * _f("pour_drag_sensitivity", 0.006), 0.0, 1.0)
+			return
+		if _shape_dough != null:
+			_shape_drag(motion.relative.y)
+			return
+		var sens := _f("mouse_sensitivity", 0.0022)
+		rotate_y(-motion.relative.x * sens)
+		camera.rotate_x(-motion.relative.y * sens)
+		camera.rotation.x = clampf(camera.rotation.x, deg_to_rad(-85.0), deg_to_rad(85.0))
+		return
+
+	if event.is_action_pressed("crouch_toggle"):
+		_crouch_toggle = not _crouch_toggle
+	elif event.is_action_pressed("ui_cancel"):
+		_stop_pour()
+		_stop_shape()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event.is_action_pressed("interact"):
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		_on_click()
+	elif event.is_action_released("interact"):
+		_stop_pour()
+		_stop_shape()
+
+
+func _on_click() -> void:
+	# 크게 본 종이가 떠 있으면 클릭은 닫기만 한다
+	if hud != null and hud.is_paper_open():
+		hud.hide_paper()
+		return
+	var hit := _ray_hit()
+	var collider: Variant = _route(hit.get("collider"))
+	var hit_pos: Vector3 = hit.get("position", Vector3.ZERO)
+	if held != null:
+		match _held_action(collider, hit_pos):
+			"cut":
+				_cut_dough(collider, hit_pos)
+			"flatten":
+				_start_shape(collider, "flatten")
+			"salt_top":
+				# 철판 위 빵이면 철판의 구운 빵 전부에 한 번에 뿌린다
+				var shop_s := get_tree().get_first_node_in_group("shop")
+				var done := 0
+				for bread in _salt_targets(collider):
+					if shop_s != null and float(shop_s.call("consume", "salt", 1.0)) <= 0.0:
+						break
+					if (bread as DoughScript).add_salt_topping():
+						done += 1
+				if done > 0:
+					Sfx.play_at(collider, Sfx.noise_burst(0.25 + 0.04 * done, 0.01, 0.9), -10.0)
+			"butter":
+				var g := float(_recipe().get("butter_per_piece", 8.0))
+				var shop_b := get_tree().get_first_node_in_group("shop")
+				if shop_b != null and float(shop_b.call("consume", "butter", g)) <= 0.0:
+					return
+				if (collider as DoughScript).add_butter(g):
+					Sfx.play_at(collider, Sfx.noise_burst(0.08, 0.03, 0.6), -8.0)
+			"put":
+				# 반죽을 볼에 다시 담기 (치댄 정도·발효 정도 그대로)
+				var dough := held
+				(collider as BowlScript).put_dough(dough.call("portion", 1.0))
+				held = null
+				remove_collision_exception_with(dough)
+				dough.queue_free()
+				Sfx.play_at(self, Sfx.noise_burst(0.15, 0.04, 0.8), -6.0)
+			"pour":
+				_pour_bowl = collider
+				# 쏟아지기 바로 전까지 기울인 상태에서 시작 → 조금만 끌어도 나온다
+				var lip := float(_ingredient_info(held.ingredient).get("flow_start", 0.35))
+				_pour_amount = lip * 0.85
+				_pouring.spilled_g = 0.0
+				# 붓는 동안 든 재료가 볼에 부딪혀 밀지 않게
+				held.add_collision_exception_with(_pour_bowl)
+				_pour_bowl.add_collision_exception_with(held)
+			"logic":
+				_apply_logic_result(_logic_of(collider).call("interact", held, hit_pos))
+			_:
+				_drop()
+		return
+	if collider is DoughScript and not (collider as DoughScript).can_pick():
+		# 펼친 반죽은 들 수 없고, 다 밀었으면 빈손으로 만다
+		if (collider as DoughScript).is_sheet():
+			_start_shape(collider, "roll")
+		return
+	if collider is ItemScript:
+		_try_pick(collider)
+	else:
+		var logic := _logic_of(collider)
+		if logic != null and str(logic.call("get_action", null, hit_pos)) != "":
+			_apply_logic_result(logic.call("interact", null, hit_pos))
+
+
+## 기구가 손의 물건을 가져가거나(take) 물건을 건네줄 때(give)
+func _apply_logic_result(result: Variant) -> void:
+	if not (result is Dictionary):
+		return
+	var r: Dictionary = result
+	if bool(r.get("take", false)) and held != null:
+		var item := held
+		held = null
+		_pour_tilt = 0.0
+		if is_instance_valid(item):
+			remove_collision_exception_with(item)
+			item.remove_collision_exception_with(self)
+	var given: Variant = r.get("give")
+	if given is ItemScript and held == null:
+		_try_pick(given)
+
+
+## 물건을 든 채 collider 를 보고 클릭하면 무엇을 하는지: "pour" / "cut" / "logic" / "drop"
+func _held_action(collider: Variant, hit_pos: Vector3) -> String:
+	if held.ingredient != "" and collider is BowlScript and collider != held:
+		return "pour"
+	if held.tool_kind == "rolling_pin" and collider is DoughScript and not (collider as DoughScript).rolled \
+			and (collider as DoughScript).roll <= 0.001 and (collider as DoughScript).flatten < 1.0:
+		return "flatten"
+	if held.ingredient == "salt" and _salt_targets(collider).size() > 0:
+		return "salt_top"
+	if held.ingredient == "butter" and collider is DoughScript and (collider as DoughScript).is_sheet() \
+			and (collider as DoughScript).butter_g <= 0.0 and (collider as DoughScript).roll <= 0.001:
+		return "butter"
+	if held.tool_kind == "scraper" and collider is DoughScript and (collider as DoughScript).is_piece():
+		return "cut"
+	if held is DoughScript and (held as DoughScript).is_piece() and collider is BowlScript:
+		return "put"
+	var logic := _logic_of(collider)
+	if logic != null and str(logic.call("get_action", held, hit_pos)) != "":
+		return "logic"
+	return "drop"
+
+
+## 소금을 들고 collider 를 겨눴을 때 소금이 뿌려질 빵들.
+## 철판(또는 철판 위 빵)을 겨누면 그 철판의 아직 안 뿌린 구운 빵 전부, 아니면 겨눈 빵 하나.
+func _salt_targets(collider: Variant) -> Array:
+	var out: Array = []
+	var pan: Variant = null
+	if collider is PanScript:
+		pan = collider
+	elif collider is DoughScript:
+		pan = PanScript.pan_of(collider)
+	var pool: Array = (pan as PanScript).items_on_top() if pan != null else ([collider] if collider is DoughScript else [])
+	for item in pool:
+		if item is DoughScript and (item as DoughScript).baked_sec > 0.0 and not (item as DoughScript).salted:
+			out.append(item)
+	return out
+
+
+func _recipe() -> Dictionary:
+	var id := str(GameData.section("process").get("recipe", ""))
+	var r: Variant = GameData.section("recipes").get(id, {})
+	return r if r is Dictionary else {}
+
+
+# ---------------------------------------------------------------- 성형 (밀기·말기)
+
+func _start_shape(dough: DoughScript, kind: String) -> void:
+	_shape_dough = dough
+	_shape_kind = kind
+	_pin_offset = 0.0
+	dough.face_toward(global_position)
+	dough.rolling_now = kind == "roll"
+	add_collision_exception_with(dough)
+	if held != null:
+		held.add_collision_exception_with(dough)
+		dough.add_collision_exception_with(held)
+	if kind == "roll" and dough.butter_g <= 0.0:
+		var h := get_tree().get_first_node_in_group("hud")
+		if h != null:
+			h.call("toast", "버터를 안 올렸어요 (버터를 들고 반죽을 클릭)", 2.5)
+
+
+## 누른 채 끄는 마우스 움직임 → 밀기(앞뒤 아무 쪽이나) / 말기(위로 = 앞으로 밀기)
+func _shape_drag(dy: float) -> void:
+	if not is_instance_valid(_shape_dough):
+		_stop_shape()
+		return
+	var p := GameData.section("process")
+	if _shape_kind == "flatten":
+		_shape_dough.add_flatten(absf(dy) * float(p.get("flatten_per_px", 0.0012)))
+		var reach_z := float(_shape_dough.get("radius")) + 0.03
+		_pin_offset = clampf(_pin_offset + dy * 0.0007, -reach_z, reach_z)
+	else:
+		_shape_dough.add_roll(-dy * float(p.get("roll_per_px", 0.0025)))
+		if _shape_dough.rolled:
+			Sfx.play_at(_shape_dough, Sfx.noise_burst(0.12, 0.05, 0.7), -6.0)
+			_stop_shape()
+
+
+func _stop_shape() -> void:
+	if _shape_dough == null:
+		return
+	var dough := _shape_dough
+	_shape_dough = null
+	_shape_kind = ""
+	if not is_instance_valid(dough):
+		return
+	dough.rolling_now = false
+	remove_collision_exception_with(dough)
+	if held != null and is_instance_valid(held):
+		held.remove_collision_exception_with(dough)
+		dough.remove_collision_exception_with(held)
+
+
+## 스크래퍼로 반죽 자르기. 겨눈 곳(내 몸 기준 좌우 위치)에서 둘로 나눈다.
+func _cut_dough(dough: Node3D, hit_pos: Vector3) -> void:
+	var grams := float(dough.get("grams"))
+	var r := float(dough.get("radius"))
+	var right := _yaw_basis().x
+	var offset := clampf((hit_pos - dough.global_position).dot(right), -r, r)
+	var frac := clampf(0.5 + offset / (2.0 * r), 0.0, 1.0)
+	var left_g := grams * frac
+	var right_g := grams - left_g
+	var min_g := float(GameData.section("process").get("min_piece_g", 20.0))
+	if left_g < min_g or right_g < min_g:
+		if hud != null:
+			hud.toast("가장자리라서 자를 수 없어요")
+		return
+	var proof_value := float(dough.get("proof"))
+	var left_data: Dictionary = dough.call("portion", frac)
+	var right_data: Dictionary = dough.call("portion", 1.0 - frac)
+	var bottom := dough.global_position - Vector3.UP * float(dough.get("dome_height")) * 0.5
+	var cut_point := bottom + right * offset
+	var r_left := DoughScript.radius_for(left_g, proof_value)
+	var r_right := DoughScript.radius_for(right_g, proof_value)
+	dough.queue_free()
+	var parent := get_tree().current_scene
+	DoughScript.spawn(parent, left_data, cut_point - right * (r_left + 0.012))
+	DoughScript.spawn(parent, right_data, cut_point + right * (r_right + 0.012))
+	_chop_time = 0.18
+	Sfx.play_at(self, Sfx.noise_burst(0.08, 0.5, 0.6), -6.0)
+
+
+## 기구에 붙은 동작 노드 (저울·쓰레기통 등). 없으면 null.
+func _logic_of(collider: Variant) -> Node:
+	if collider is Node and (collider as Node).has_meta("logic"):
+		return (collider as Node).get_meta("logic") as Node
+	if collider is Node:
+		return (collider as Node).get_node_or_null("Logic")
+	return null
+
+
+func _stop_pour() -> void:
+	if _pour_bowl == null:
+		return
+	if is_instance_valid(_pour_bowl) and is_instance_valid(held):
+		held.remove_collision_exception_with(_pour_bowl)
+		_pour_bowl.remove_collision_exception_with(held)
+	_pour_bowl = null
+	_pour_amount = 0.0
+	_flowing = false
+	_pouring.stop()
+
+
+# ---------------------------------------------------------------- 매 프레임
+
+func _physics_process(delta: float) -> void:
+	if not is_on_floor():
+		velocity.y -= _gravity * delta
+
+	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var dir := (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
+	_update_crouch(delta)
+	var speed := _f("walk_speed", 2.4) * lerpf(1.0, _f("crouch_speed_scale", 0.5), _crouch)
+	var step := _f("acceleration", 14.0) * delta
+	velocity.x = move_toward(velocity.x, dir.x * speed, step)
+	velocity.z = move_toward(velocity.z, dir.z * speed, step)
+	move_and_slide()
+
+	if _pour_bowl != null:
+		var too_far := global_position.distance_to(_pour_bowl.global_position) > _f("reach", 2.0) + 0.5
+		if held == null or not is_instance_valid(_pour_bowl) or _pour_bowl.is_held or too_far:
+			_stop_pour()
+	if held != null:
+		_update_held(delta)
+		if _pour_bowl != null and held != null:
+			var ratio := _pour_tilt_ratio()
+			_flowing = _pouring.update_pour(held, _pour_bowl, held.ingredient, held.pour_offset, ratio, delta) > 0.0
+	else:
+		_pour_tilt = 0.0
+	if _shape_dough != null:
+		var lost := not is_instance_valid(_shape_dough) or (_shape_kind == "flatten" and held == null)
+		if lost or global_position.distance_to(_shape_dough.global_position) > _f("reach", 2.0) + 0.5:
+			_stop_shape()
+	_update_released()
+	_update_aim()
+	_update_hands(delta)
+
+
+# ---------------------------------------------------------------- 앉기
+
+func _update_crouch(delta: float) -> void:
+	var want := 1.0 if (_crouch_toggle or Input.is_action_pressed("crouch_hold")) else 0.0
+	if want < _crouch and not _can_stand():
+		want = _crouch  # 머리 위가 막혀 있으면 일어나지 않음
+	_crouch = move_toward(_crouch, want, delta * 5.0)
+	_shape.height = lerpf(_f("capsule_height", 1.75), _f("crouch_capsule_height", 1.1), _crouch)
+	_col.position.y = _shape.height * 0.5
+	camera.position.y = lerpf(_f("eye_height", 1.62), _f("crouch_eye_height", 1.0), _crouch)
+
+
+func _can_stand() -> bool:
+	var stand := CapsuleShape3D.new()
+	stand.radius = _shape.radius * 0.95
+	stand.height = _f("capsule_height", 1.75) - 0.1
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = stand
+	query.transform = Transform3D(Basis.IDENTITY, global_position + Vector3.UP * (stand.height * 0.5 + 0.08))
+	var exclude: Array[RID] = [get_rid()]
+	if held != null:
+		exclude.append(held.get_rid())
+	query.exclude = exclude
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+
+
+# ---------------------------------------------------------------- 집기·놓기
+
+func _ray_hit() -> Dictionary:
+	var from := camera.global_position
+	var to := from - camera.global_basis.z * _f("reach", 2.0)
+	var query := PhysicsRayQueryParameters3D.create(from, to)
+	var exclude: Array[RID] = [get_rid()]
+	if held != null:
+		exclude.append(held.get_rid())
+	query.exclude = exclude
+	return get_world_3d().direct_space_state.intersect_ray(query)
+
+
+func _try_pick(item: ItemScript) -> void:
+	held = item
+	_released.erase(item)
+	add_collision_exception_with(item)
+	item.add_collision_exception_with(self)
+	item.set_held(true)
+	_stuck_time = 0.0
+	_last_hold_dist = 0.0
+	# 항상 바른 자세로 든다 (떨어져서 뒤집혀 있어도 세워서). 고개를 숙여도 물건은 기울지 않음.
+	_held_rel_basis = item.upright_basis
+
+
+func _drop() -> void:
+	_stop_pour()
+	var item := held
+	held = null
+	if not is_instance_valid(item):
+		return
+	item.linear_velocity = Vector3.ZERO
+	item.angular_velocity = Vector3.ZERO
+	item.set_held(false)
+	if not _released.has(item):
+		_released.append(item)
+
+
+func _update_held(delta: float) -> void:
+	if not is_instance_valid(held):
+		held = null
+		return
+
+	var target_basis: Basis
+	var target_pos: Vector3
+	if _pour_bowl != null:
+		var info := _ingredient_info(held.ingredient)
+		var tilt_goal := _pour_amount * deg_to_rad(float(info.get("tilt_deg", 0.0)))
+		_pour_tilt = move_toward(_pour_tilt, tilt_goal, delta * 6.0)
+		# 입구가 앞(볼 쪽)을 보도록 돌리고, 몸의 오른쪽 축을 중심으로 앞으로 기울인다
+		var off := held.pour_offset
+		var phi := 0.0
+		if Vector2(off.x, off.z).length() > 0.01:
+			phi = PI - atan2(off.x, off.z)
+		var right := _yaw_basis().x
+		target_basis = Basis(right, -_pour_tilt) * _yaw_basis() * Basis(Vector3.UP, phi)
+		# 입구가 볼 한가운데 위에 오도록 몸통 위치를 거꾸로 계산 (입구를 축으로 기울어짐).
+		# 이 자세에서 물건의 가장 낮은 곳이 볼 테두리보다 위에 있도록 높이를 정한다.
+		var center_rel := -(target_basis * off)
+		var hx := held.half_extents
+		var half_v := absf(target_basis.x.y) * hx.x + absf(target_basis.y.y) * hx.y + absf(target_basis.z.y) * hx.z
+		var lift := maxf(0.06, half_v - center_rel.y + 0.03)
+		var spout_goal := _pour_bowl.rim_global() + Vector3.UP * lift
+		target_pos = spout_goal - target_basis * off
+	elif _shape_kind == "flatten" and is_instance_valid(_shape_dough):
+		# 밀대를 반죽 위에 눕혀 놓고, 끄는 만큼 앞뒤로 굴린다
+		target_basis = _yaw_basis() * _held_rel_basis
+		var d := _shape_dough
+		target_pos = d.global_position + d.global_basis.z * _pin_offset \
+			+ Vector3.UP * (float(d.get("dome_height")) * 0.5 + held.vertical_half_extent() + 0.004)
+	else:
+		_pour_tilt = move_toward(_pour_tilt, 0.0, delta * 2.5)
+		target_basis = _yaw_basis() * _held_rel_basis
+		target_pos = _place_target()
+		if _chop_time > 0.0:
+			# 스크래퍼를 툭 내리찍었다 올리는 동작
+			_chop_time -= delta
+			target_pos += Vector3.DOWN * 0.04 * sin(clampf(_chop_time / 0.18, 0.0, 1.0) * PI)
+
+	var to_target := target_pos - held.global_position
+	var dist := to_target.length()
+	# 벽 너머에 걸리는 등 계속 못 따라오면 놓는다 (억지로 끌어당기지 않음)
+	if dist > _f("hold_break_distance", 0.9) and dist >= _last_hold_dist - 0.002:
+		_stuck_time += delta
+	else:
+		_stuck_time = 0.0
+	_last_hold_dist = dist
+	if _stuck_time > 0.6:
+		_drop()
+		return
+	var v := to_target * _f("hold_follow_strength", 16.0)
+	held.linear_velocity = v.limit_length(_f("hold_max_speed", 4.0))
+
+	var diff := (target_basis * held.global_basis.orthonormalized().inverse()).orthonormalized()
+	var q := diff.get_rotation_quaternion()
+	if q.w < 0.0:
+		q = -q
+	var angle := q.get_angle()
+	if angle > 0.001:
+		held.angular_velocity = q.get_axis().normalized() * angle * _f("hold_turn_strength", 12.0)
+	else:
+		held.angular_velocity = Vector3.ZERO
+
+
+## 들고 있는 물건이 갈 곳: 바라보는 곳이 윗면(작업대·저울·바닥)이면 그 위에 살짝 띄우고,
+## 아니면 손앞. 그래서 원하는 곳을 보고 클릭하면 거기 내려놓인다.
+func _place_target() -> Vector3:
+	var hit := _ray_hit()
+	if not hit.is_empty() and (hit["normal"] as Vector3).y > 0.6:
+		return (hit["position"] as Vector3) + Vector3.UP * (held.vertical_half_extent() + 0.025)
+	return hold_point.global_position
+
+
+func _pour_tilt_ratio() -> float:
+	var info := _ingredient_info(held.ingredient)
+	var tilt_max := deg_to_rad(float(info.get("tilt_deg", 0.0)))
+	if tilt_max <= 0.001:
+		return _pour_amount  # 버터처럼 기울이지 않는 재료는 끈 정도 그대로
+	return clampf(_pour_tilt / tilt_max, 0.0, 1.0)
+
+
+func _ingredient_info(id: String) -> Dictionary:
+	var info: Variant = GameData.section("ingredients").get(id, {})
+	return info if info is Dictionary else {}
+
+
+func _update_released() -> void:
+	var keep_radius := _f("capsule_radius", 0.32) + 0.5
+	for i in range(_released.size() - 1, -1, -1):
+		var item := _released[i]
+		if not is_instance_valid(item):
+			_released.remove_at(i)
+			continue
+		var offset := item.global_position - global_position
+		offset.y = 0.0
+		if offset.length() > keep_radius or item.global_position.y > global_position.y + _f("capsule_height", 1.75):
+			remove_collision_exception_with(item)
+			item.remove_collision_exception_with(self)
+			_released.remove_at(i)
+
+
+func _yaw_basis() -> Basis:
+	return Basis(Vector3.UP, global_rotation.y)
+
+
+# ---------------------------------------------------------------- 조준 안내
+
+func _update_aim() -> void:
+	if hud == null:
+		return
+	if _pour_bowl != null:
+		var verb := str(_ingredient_info(held.ingredient).get("verb", "붓기"))
+		var hint := "%s 중 · 위로 끌면 줄어듦 · 떼면 멈춤" % verb if _flowing else "아래로 더 끌어서 %s · 떼면 멈춤" % verb
+		hud.show_target(held.display_name + " → " + _pour_bowl.display_name, hint)
+		return
+	if _shape_dough != null and is_instance_valid(_shape_dough):
+		if _shape_kind == "flatten":
+			var done := _shape_dough.flatten >= 1.0
+			hud.show_target(_shape_dough.display_name, "다 밀었어요 · 떼고 버터 올리기" if done else "앞뒤로 계속 끌어서 밀기 · 떼면 멈춤")
+		else:
+			hud.show_target(_shape_dough.display_name, "위로 계속 밀어서 말기 · 중간에 떼면 풀림")
+		return
+	var hit := _ray_hit()
+	var collider: Variant = _route(hit.get("collider"))
+	var hit_pos: Vector3 = hit.get("position", Vector3.ZERO)
+	if held != null:
+		match _held_action(collider, hit_pos):
+			"flatten":
+				hud.show_target(_item_name(collider), "누른 채 앞뒤로 끌기: 밀대로 밀기")
+			"butter":
+				hud.show_target(_item_name(collider), "클릭: 버터 올리기")
+			"salt_top":
+				var n_salt := _salt_targets(collider).size()
+				hud.show_target(_item_name(collider), "클릭: 소금 뿌리기" if n_salt <= 1 else "클릭: 철판의 빵 %d개에 소금 뿌리기" % n_salt)
+			"pour":
+				var verb := str(_ingredient_info(held.ingredient).get("verb", "붓기"))
+				hud.show_target(_item_name(collider), "누른 채 끌기: %s (%s)" % [verb, held.display_name])
+			"cut":
+				hud.show_target(_item_name(collider), "클릭: 자르기 (겨눈 자리에서 나뉨)")
+			"put":
+				hud.show_target(_item_name(collider), "클릭: 볼에 담기")
+			"logic":
+				hud.show_target(_name_of(collider), str(_logic_of(collider).call("get_action", held, hit_pos)))
+			_:
+				hud.show_target(held.display_name, "클릭: 내려놓기")
+		return
+	if collider is DoughScript and not (collider as DoughScript).can_pick():
+		var dough := collider as DoughScript
+		if dough.is_sheet():
+			var tip := "" if dough.butter_g > 0.0 else " (버터 아직 없음)"
+			hud.show_target(dough.display_name, "누른 채 위로 밀기: 말기" + tip)
+		else:
+			hud.show_target(dough.display_name, "밀대를 들고 끝까지 밀기")
+		return
+	if collider is ItemScript:
+		hud.show_target(_item_name(collider), "클릭: 집기")
+	elif collider is Node and (collider as Node).has_meta("fixture_name"):
+		var logic := _logic_of(collider)
+		var action := str(logic.call("get_action", null, hit_pos)) if logic != null else ""
+		hud.show_target(_name_of(collider), action)
+	else:
+		hud.show_target("", "")
+
+
+func _item_name(item: Object) -> String:
+	return str(item.get("display_name"))
+
+
+func _name_of(collider: Variant) -> String:
+	if collider is ItemScript:
+		return _item_name(collider)
+	if collider is Node and (collider as Node).has_meta("fixture_name"):
+		return str((collider as Node).get_meta("fixture_name"))
+	return ""
+
+
+# ---------------------------------------------------------------- 손
+
+func _build_hands() -> void:
+	_hands = Node3D.new()
+	_hands.position = _hand_rest
+	camera.add_child(_hands)
+
+	var skin := Kit.material("skin", null, false)
+	var sleeve := Kit.material("sleeve", null, false)
+
+	# 손가락 길이 (검지→새끼), 마디 2개, 살짝 구부림
+	var finger_len := [0.042, 0.046, 0.043, 0.035]
+	for side: float in [-1.0, 1.0]:
+		var hand := Node3D.new()
+		hand.position = Vector3(0.16 * side, 0.0, 0.0)
+		hand.rotation_degrees = Vector3(8.0, -12.0 * side, -10.0 * side)
+		_hands.add_child(hand)
+		_hand_box(hand, Vector3(0.08, 0.026, 0.09), Vector3.ZERO, Vector3.ZERO, skin, 0.009)  # 손바닥
+		for k in 4:
+			var base := Node3D.new()
+			base.position = Vector3((-0.03 + k * 0.02) * side, -0.001, -0.043)
+			base.rotation_degrees = Vector3(-18.0 - k * 3.0, 0, 0)
+			hand.add_child(base)
+			var l1: float = finger_len[k]
+			var l2: float = l1 * 0.75
+			_hand_box(base, Vector3(0.0175, 0.017, l1), Vector3(0, 0, -l1 * 0.5), Vector3.ZERO, skin, 0.006)
+			var joint := Node3D.new()
+			joint.position = Vector3(0, 0, -l1 + 0.002)
+			joint.rotation_degrees = Vector3(-28.0, 0, 0)
+			base.add_child(joint)
+			_hand_box(joint, Vector3(0.016, 0.015, l2), Vector3(0, 0, -l2 * 0.5), Vector3.ZERO, skin, 0.006)
+		var thumb := Node3D.new()
+		thumb.position = Vector3(-0.042 * side, -0.006, -0.005)
+		thumb.rotation_degrees = Vector3(-12.0, 38.0 * side, 20.0 * side)
+		hand.add_child(thumb)
+		_hand_box(thumb, Vector3(0.021, 0.019, 0.036), Vector3(0, 0, -0.018), Vector3.ZERO, skin, 0.007)
+		_hand_box(thumb, Vector3(0.019, 0.017, 0.03), Vector3(0, -0.004, -0.048), Vector3(-15, 0, 0), skin, 0.006)
+		_hand_box(hand, Vector3(0.066, 0.042, 0.06), Vector3(0, 0.003, 0.068), Vector3.ZERO, skin, 0.016)  # 손목
+		var cuff := Props.cyl(hand, 0.05, 0.035, Vector3(0, 0.004, 0.11), sleeve, Vector3(90, 0, 0), 28)
+		cuff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var arm := Props.turned(hand, PackedVector2Array([Vector2(0, -0.14), Vector2(0.05, -0.14), Vector2(0.058, 0.14), Vector2(0, 0.14)]),
+			Vector3(0, 0.006, 0.26), sleeve, Vector3(90, 0, 0), 28)
+		arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _hand_box(parent: Node3D, size: Vector3, pos: Vector3, rot: Vector3, mat: Material, bevel: float) -> void:
+	var mi := Props.box(parent, size, pos, mat, bevel, rot)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _update_hands(delta: float) -> void:
+	var horizontal := Vector2(velocity.x, velocity.z).length()
+	if horizontal > 0.1 and is_on_floor():
+		_bob_time += delta * horizontal * 4.0
+	var bob := _f("head_bob_amount", 0.012)
+	var bob_offset := Vector3(sin(_bob_time) * bob, -absf(cos(_bob_time)) * bob, 0)
+	var target := (_hand_hold if held != null else _hand_rest) + bob_offset
+	if _pour_bowl != null:
+		# 붓는 동안 손을 앞으로 내밀고 기울기만큼 손목을 돌린다
+		target += Vector3(0, 0.04, -0.08)
+		_hands.rotation.x = lerpf(_hands.rotation.x, -_pour_tilt * 0.35, clampf(delta * 10.0, 0.0, 1.0))
+	elif _shape_dough != null:
+		# 반죽 쪽으로 손을 뻗어 누르는 자세. 말 때는 앞으로 밀어 나간다.
+		target += Vector3(0, -0.07, -0.12)
+		if _shape_kind == "roll" and is_instance_valid(_shape_dough):
+			target += Vector3(0, 0, -0.08 * _shape_dough.roll)
+		else:
+			target += Vector3(0, 0, _pin_offset * 0.5)
+		_hands.rotation.x = lerpf(_hands.rotation.x, -0.35, clampf(delta * 10.0, 0.0, 1.0))
+	else:
+		_hands.rotation.x = lerpf(_hands.rotation.x, 0.0, clampf(delta * 10.0, 0.0, 1.0))
+	_hands.position = _hands.position.lerp(target, clampf(delta * 12.0, 0.0, 1.0))
+
+
+func _f(key: String, fallback: float) -> float:
+	return float(cfg.get(key, fallback))
+
+
+## 빈손으로 기구에 끼워진 볼을 보면 기구를 본 것으로 친다 (볼 꺼내기·작동은 기구가 처리)
+func _route(collider: Variant) -> Variant:
+	if held == null and collider is ItemScript:
+		var h: Variant = (collider as ItemScript).holder
+		if h is Node and is_instance_valid(h):
+			return (h as Node).get_parent()
+	return collider
