@@ -5,17 +5,60 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>studio</title>
   <style>
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-           font-family: system-ui, "Malgun Gothic", sans-serif; background: #f6f7f9; color: #1d2330; }
-    main { text-align: center; padding: 2rem; }
-    h1 { margin: 0 0 .5rem; font-size: 2rem; }
-    p { margin: 0; color: #5b6475; }
+    :root { --ink: #2a2118; --muted: #7a6a58; --line: #e6dccb; --card: #fffdf8; --accent: #c8873e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; font-family: system-ui, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+           background: #f7f2e9; color: var(--ink); }
+    main { max-width: 880px; margin: 0 auto; padding: 72px 24px 48px; }
+    header h1 { margin: 0; font-size: 2.4rem; letter-spacing: -0.02em; }
+    header p { margin: .5rem 0 0; color: var(--muted); }
+    .list { margin-top: 40px; display: grid; gap: 18px; }
+    a.card { display: grid; grid-template-columns: 200px 1fr; gap: 24px; align-items: center; text-decoration: none; color: inherit;
+             background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; transition: transform .15s, box-shadow .15s; }
+    a.card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(90, 60, 20, .12); }
+    .thumb { height: 120px; border-radius: 10px; background: linear-gradient(#fbf3e3, #efd4a6); position: relative; overflow: hidden; }
+    .thumb svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .card h2 { margin: 0 0 .35rem; font-size: 1.3rem; }
+    .card p { margin: 0 0 .7rem; color: var(--muted); line-height: 1.55; font-size: .95rem; }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tags span { font-size: .78rem; padding: 3px 9px; border-radius: 999px; background: #f3e6cf; color: #6b4a26; }
+    .play { color: var(--accent); font-weight: 600; font-size: .92rem; margin-top: .6rem; display: inline-block; }
+    footer { margin-top: 56px; color: var(--muted); font-size: .85rem; }
+    @media (max-width: 600px) { a.card { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
   <main>
-    <h1>studio</h1>
-    <p>배포 테스트 페이지입니다. 프로젝트가 생기면 이 화면이 메인화면이 됩니다.</p>
+    <header>
+      <h1>studio</h1>
+      <p>직접 만든 작은 프로젝트들</p>
+    </header>
+
+    <section class="list">
+      <a class="card" href="salt-bread-game/">
+        <div class="thumb" aria-hidden="true">
+          <svg viewBox="0 0 200 120">
+            <rect x="0" y="92" width="200" height="10" fill="#a8743f"/>
+            <rect x="0" y="102" width="200" height="4" fill="#7d5228"/>
+            <path d="M40 90 Q42 46 100 40 Q158 46 160 90 Z" fill="#c8873e"/>
+            <path d="M52 80 Q56 52 100 47 Q144 52 148 80 Z" fill="#dca35a"/>
+            <g stroke="#9a5f26" stroke-width="3" stroke-linecap="round">
+              <line x1="66" y1="62" x2="74" y2="90"/><line x1="86" y1="48" x2="94" y2="90"/>
+              <line x1="108" y1="46" x2="116" y2="90"/><line x1="128" y1="54" x2="136" y2="90"/>
+            </g>
+            <g fill="#fffdf8"><rect x="94" y="41" width="4" height="4"/><rect x="101" y="39" width="4" height="4"/><rect x="107" y="43" width="4" height="4"/></g>
+          </svg>
+        </div>
+        <div>
+          <h2>소금빵 가게</h2>
+          <p>새벽에 반죽을 계량하고, 치대고, 밀어 말아 구운 소금빵을 손님에게 파는 1인칭 3D 빵집 게임. 손님 반응을 보고 레시피와 가격을 바꾸며 월세를 버텨요.</p>
+          <div class="tags"><span>Godot 4</span><span>GDScript</span><span>3D</span><span>웹에서 바로 플레이</span></div>
+          <span class="play">플레이하기 →</span>
+        </div>
+      </a>
+    </section>
+
+    <footer>PC 브라우저(크롬·엣지) 권장 · 마우스와 키보드로 조작</footer>
   </main>
 </body>
 </html>
