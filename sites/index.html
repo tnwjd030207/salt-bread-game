@@ -13,18 +13,26 @@
     header h1 { margin: 0; font-size: 2.4rem; letter-spacing: -0.02em; }
     header p { margin: .5rem 0 0; color: var(--muted); }
     .list { margin-top: 40px; display: grid; gap: 18px; }
-    a.card { display: grid; grid-template-columns: 200px 1fr; gap: 24px; align-items: center; text-decoration: none; color: inherit;
+    .card { display: grid; grid-template-columns: 200px 1fr; gap: 24px; align-items: center; text-decoration: none; color: inherit;
              background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; transition: transform .15s, box-shadow .15s; }
-    a.card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(90, 60, 20, .12); }
-    .thumb { height: 120px; border-radius: 10px; background: linear-gradient(#fbf3e3, #efd4a6); position: relative; overflow: hidden; }
+    .card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(90, 60, 20, .12); }
+    .thumb { display: block; height: 120px; border-radius: 10px; background: linear-gradient(#fbf3e3, #efd4a6); position: relative; overflow: hidden; }
     .thumb svg { position: absolute; inset: 0; width: 100%; height: 100%; }
     .card h2 { margin: 0 0 .35rem; font-size: 1.3rem; }
     .card p { margin: 0 0 .7rem; color: var(--muted); line-height: 1.55; font-size: .95rem; }
     .tags { display: flex; flex-wrap: wrap; gap: 6px; }
     .tags span { font-size: .78rem; padding: 3px 9px; border-radius: 999px; background: #f3e6cf; color: #6b4a26; }
-    .play { color: var(--accent); font-weight: 600; font-size: .92rem; margin-top: .6rem; display: inline-block; }
+    .card h2 a { color: inherit; text-decoration: none; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: .9rem; }
+    .actions a { font-weight: 600; font-size: .92rem; text-decoration: none; padding: 8px 14px; border-radius: 9px; }
+    .play { background: var(--accent); color: #fffaf0; }
+    .play:hover { background: #b5762f; }
+    .dl { border: 1px solid var(--accent); color: #8a5a22; background: #fffaf0; }
+    .dl:hover { background: #f7ead4; }
+    .dl small { font-weight: 400; color: var(--muted); margin-left: 4px; }
+    .note { margin: .55rem 0 0 !important; font-size: .8rem !important; }
     footer { margin-top: 56px; color: var(--muted); font-size: .85rem; }
-    @media (max-width: 600px) { a.card { grid-template-columns: 1fr; } }
+    @media (max-width: 600px) { .card { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -35,8 +43,8 @@
     </header>
 
     <section class="list">
-      <a class="card" href="salt-bread-game/">
-        <div class="thumb" aria-hidden="true">
+      <div class="card">
+        <a class="thumb" href="salt-bread-game/" aria-hidden="true" tabindex="-1">
           <svg viewBox="0 0 200 120">
             <rect x="0" y="92" width="200" height="10" fill="#a8743f"/>
             <rect x="0" y="102" width="200" height="4" fill="#7d5228"/>
@@ -48,17 +56,21 @@
             </g>
             <g fill="#fffdf8"><rect x="94" y="41" width="4" height="4"/><rect x="101" y="39" width="4" height="4"/><rect x="107" y="43" width="4" height="4"/></g>
           </svg>
-        </div>
+        </a>
         <div>
-          <h2>소금빵 가게 시뮬레이션</h2>
+          <h2><a href="salt-bread-game/">소금빵 가게 시뮬레이션</a></h2>
           <p>새벽에 반죽을 계량하고, 치대고, 밀어 말아 구운 소금빵을 손님에게 파는 1인칭 3D 빵집 게임. 손님 반응을 보고 레시피와 가격을 바꾸며 월세를 버텨요.</p>
-          <div class="tags"><span>Godot 4</span><span>GDScript</span><span>3D</span><span>웹에서 바로 플레이</span></div>
-          <span class="play">플레이하기 →</span>
+          <div class="tags"><span>Godot 4</span><span>GDScript</span><span>3D</span><span>웹에서 바로 플레이</span><span>PC 버전 (자동 업데이트)</span></div>
+          <div class="actions">
+            <a class="play" href="salt-bread-game/">웹에서 플레이 →</a>
+            <a class="dl" href="salt-bread-game/download/SaltBreadShop.zip" download>PC 버전 받기<small>Windows · 약 45MB</small></a>
+          </div>
+          <p class="note">PC 버전은 압축을 풀고 SaltBreadShop.exe 를 실행해요. 켤 때마다 새 버전이 있으면 자동으로 받아요. 처음에 "PC 보호" 창이 뜨면 [추가 정보] → [실행].</p>
         </div>
-      </a>
+      </div>
     </section>
 
-    <footer>PC 브라우저(크롬·엣지) 권장 · 마우스와 키보드로 조작</footer>
+    <footer>웹: PC 브라우저(크롬·엣지) 권장 · PC 버전: Windows 10/11 (64비트) · 마우스와 키보드로 조작</footer>
   </main>
 </body>
 </html>
