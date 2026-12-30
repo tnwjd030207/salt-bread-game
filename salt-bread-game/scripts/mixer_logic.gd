@@ -46,6 +46,7 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 			bowl = held
 			hold_item(bowl, _seat)
 			Sfx.play_at(self, Sfx.noise_burst(0.12, 0.3), -8.0)
+			Sfx.play_at(self, Sfx.knock(1250.0, 0.15, 0.4, 0.5), -8.0)
 			return {"take": true}
 		return {}
 	if bowl == null:
@@ -65,6 +66,9 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 func _set_running(on: bool) -> void:
 	running = on
 	Sfx.play_at(self, Sfx.tone(900.0 if on else 600.0, 0.06, 0.2), -10.0)
+	Sfx.play_at(self, Sfx.knock(260.0, 0.05, 0.5, 0.8), -8.0)  # 스위치 딸깍
+	if on:
+		get_tree().call_group("tutorial", "on_event", "mixer_on")
 	if on and bowl != null:
 		if bowl.measure_result.is_empty() and bowl.is_doughable():
 			bowl.add_knead(0.0)

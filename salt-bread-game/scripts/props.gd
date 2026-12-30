@@ -127,15 +127,21 @@ static func _scale(r: Node3D, s: Vector3) -> void:
 	var h := s * 0.5
 	box(r, Vector3(s.x, s.y * 0.72, s.z), Vector3(0, -h.y + s.y * 0.36, 0), m("plastic_white"), 0.01)
 	box(r, Vector3(s.x - 0.03, 0.012, s.z - 0.07), Vector3(0, h.y - 0.006 - 0.01, -0.02), m("steel"), 0.003)
-	# 앞쪽 표시창
-	var panel_y := -h.y + s.y * 0.36
-	box(r, Vector3(s.x - 0.04, 0.03, 0.05), Vector3(0, panel_y, h.z - 0.02), m("plastic_dark"), 0.006, Vector3(-20, 0, 0))
-	box(r, Vector3(0.11, 0.018, 0.004), Vector3(-0.04, panel_y + 0.002, h.z + 0.005), m("screen"), 0.001, Vector3(-20, 0, 0))
-	var display := label(r, "0 g", Vector3(-0.04, panel_y + 0.003, h.z + 0.0085), 40, Color("#7dffb0"), Vector3(-20, 0, 0), true)
+	# 앞쪽 표시창: 크게, 위를 보도록 기울여서 서서 내려다봐도 잘 보이게 (face 기준으로 배치)
+	var face := Node3D.new()
+	face.position = Vector3(0, -h.y + s.y * 0.4, h.z - 0.01)
+	face.rotation_degrees = Vector3(-38, 0, 0)
+	r.add_child(face)
+	box(face, Vector3(s.x - 0.02, 0.05, 0.04), Vector3.ZERO, m("plastic_dark"), 0.006)
+	var screen := m("screen").duplicate() as StandardMaterial3D
+	screen.emission_enabled = true
+	screen.emission = Color("#0c2418")
+	box(face, Vector3(0.165, 0.036, 0.004), Vector3(-0.03, 0, 0.021), screen, 0.001)
+	var display := label(face, "0 g", Vector3(-0.03, 0, 0.0235), 64, Color("#7dffb0"), Vector3.ZERO, true)
 	display.name = "Display"
-	display.pixel_size = 0.0003
+	display.pixel_size = 0.00042
 	for i in 2:
-		cyl(r, 0.008, 0.006, Vector3(0.05 + i * 0.03, panel_y + 0.002, h.z + 0.006), m("plastic_white"), Vector3(70, 0, 0), 16)
+		cyl(face, 0.009, 0.006, Vector3(0.075 + i * 0.03, 0, 0.021), m("plastic_white"), Vector3(90, 0, 0), 16)
 
 
 static func _mixer(r: Node3D, s: Vector3) -> void:
@@ -513,7 +519,7 @@ static func recipe_lines(recipe_id: String) -> PackedStringArray:
 	var recipe: Dictionary = GameData.section("recipes").get(recipe_id, {})
 	var names := GameData.section("ingredients")
 	var lines := PackedStringArray()
-	var targets: Dictionary = recipe.get("ingredients", {})
+	var targets := GameData.recipe_targets(recipe)
 	for id in targets:
 		var info: Dictionary = names.get(id, {})
 		lines.append("%s   %s g" % [str(info.get("name", id)), num(float(targets[id]))])
@@ -521,13 +527,13 @@ static func recipe_lines(recipe_id: String) -> PackedStringArray:
 	if not steps.is_empty():
 		lines.append("")
 		for step in steps:
-			lines.append(str(step))
+			lines.append(str(step).replace("{pieces}", str(GameData.pieces(recipe))))
 	return lines
 
 
 static func recipe_title(recipe_id: String) -> String:
 	var recipe: Dictionary = GameData.section("recipes").get(recipe_id, {})
-	return str(recipe.get("name", "레시피")) + " · 1판"
+	return "%s · %d개" % [str(recipe.get("name", "레시피")), GameData.pieces(recipe)]
 
 
 static func recipe_note(recipe_id: String) -> String:
@@ -537,19 +543,49 @@ static func recipe_note(recipe_id: String) -> String:
 
 static func _recipe_sheet(r: Node3D, s: Vector3, recipe_id: String) -> void:
 	var h := s * 0.5
-	box(r, s, Vector3.ZERO, m("paper", "#f6f1e4"), 0.0008, Vector3(0, 0, 1.5))
+	var tilt := Vector3(0, 0, 1.5)
+	# 종이는 살짝 스스로 밝게 (새벽 어두운 조명에서도 글씨가 읽히도록)
+	var paper := m("paper", "#f6f1e4").duplicate() as StandardMaterial3D
+	paper.emission_enabled = true
+	paper.emission = Color("#f6f1e4")
+	paper.emission_energy_multiplier = 0.35
+	box(r, s, Vector3.ZERO, paper, 0.0008, tilt)
 	for sx: float in [-1.0, 1.0]:
-		box(r, Vector3(0.05, 0.018, 0.001), Vector3(sx * (h.x - 0.03), h.y - 0.008, h.z + 0.0005), m("plastic_clear_white"), 0.0003, Vector3(0, 0, sx * 30.0))
+		box(r, Vector3(0.07, 0.022, 0.001), Vector3(sx * (h.x - 0.04), h.y - 0.01, h.z + 0.0005), m("plastic_clear_white"), 0.0003, Vector3(0, 0, sx * 30.0))
+	var title := label(r, "", Vector3(0, h.y - 0.05, h.z + 0.001), 62, Color("#1e1915"), tilt, true)
+	title.name = "SheetTitle"
+	var ing := label(r, "", Vector3(-h.x + 0.04, h.y - 0.095, h.z + 0.001), 64, Color("#1e1915"), tilt, true)
+	ing.name = "SheetIngredients"
+	ing.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	ing.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	ing.line_spacing = 8.0
+	var steps := label(r, "", Vector3(-h.x + 0.04, h.y - 0.335, h.z + 0.001), 46, Color("#3a332c"), tilt, true)
+	steps.name = "SheetSteps"
+	steps.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	steps.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	steps.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	steps.width = (s.x - 0.08) / steps.pixel_size
+	steps.line_spacing = 3.0
+	var note := label(r, recipe_note(recipe_id), Vector3(0, -h.y + 0.035, h.z + 0.001), 40, Color("#8a3a2a"), tilt, true)
+	note.name = "SheetNote"
+	fill_recipe_sheet(r, recipe_id)
+
+
+## 벽 종이 글씨를 지금 개수에 맞게 다시 쓴다 (recipe_logic.gd 가 개수를 바꾸면 부름)
+static func fill_recipe_sheet(r: Node, recipe_id: String) -> void:
 	var lines := recipe_lines(recipe_id)
-	var title := label(r, recipe_title(recipe_id), Vector3(0, h.y - 0.04, h.z + 0.001), 44, Color("#2a2420"), Vector3(0, 0, 1.5))
-	title.pixel_size = 0.0004
-	var body := label(r, "\n".join(lines), Vector3(-h.x + 0.02, h.y - 0.065, h.z + 0.001), 32, Color("#33302c"), Vector3(0, 0, 1.5))
-	body.pixel_size = 0.0004
-	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	body.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	body.line_spacing = 4.0
-	var note := label(r, recipe_note(recipe_id), Vector3(0, -h.y + 0.025, h.z + 0.001), 30, Color("#8a4a3a"), Vector3(0, 0, 1.5))
-	note.pixel_size = 0.0004
+	var split := lines.find("")
+	var ing_lines := lines.slice(0, split if split >= 0 else lines.size())
+	var step_lines := lines.slice(split + 1) if split >= 0 else PackedStringArray()
+	var title := r.find_child("SheetTitle", true, false) as Label3D
+	var ing := r.find_child("SheetIngredients", true, false) as Label3D
+	var steps := r.find_child("SheetSteps", true, false) as Label3D
+	if title != null:
+		title.text = recipe_title(recipe_id)
+	if ing != null:
+		ing.text = "\n".join(ing_lines)
+	if steps != null:
+		steps.text = "\n".join(step_lines)
 
 
 # ---------------------------------------------------------------- 홀 (6단계)
@@ -779,10 +815,15 @@ static func _pitcher(r: Node3D, spec: Dictionary) -> void:
 	var rb := float(spec.get("radius_bottom", 0.08))
 	var ht := float(spec.get("height", 0.2))
 	var hh := ht * 0.5
+	# 속이 빈 주전자 (안쪽 벽이 바닥 가까이까지 내려감) → 물 높이가 위에서 보인다
 	turned(r, PackedVector2Array([Vector2(0, -hh), Vector2(rb - 0.004, -hh), Vector2(rb, -hh + 0.006), Vector2(rt, hh - 0.004),
-		Vector2(rt + 0.004, hh), Vector2(rt - 0.003, hh), Vector2(rt - 0.006, hh - 0.03), Vector2(0, hh - 0.03)]),
+		Vector2(rt + 0.004, hh), Vector2(rt - 0.003, hh), Vector2(rb - 0.008, -hh + 0.012), Vector2(0, -hh + 0.008)]),
 		Vector3.ZERO, mi_("steel"), Vector3.ZERO, 40)
-	cyl(r, rt - 0.008, 0.004, Vector3(0, hh - 0.04, 0), mi_("water"), Vector3.ZERO, 32)
+	# 물: 높이 1 짜리 원기둥을 pickable_item.gd 가 남은 양만큼 늘이고 줄인다
+	var water := cyl(r, (rt + rb) * 0.5 - 0.009, 1.0, Vector3(0, -hh + 0.008, 0), mi_("water"), Vector3.ZERO, 32)
+	water.name = "Water"
+	water.set_meta("floor_y", -hh + 0.008)
+	water.set_meta("max_h", ht - 0.03)
 	# 손잡이 (C자)
 	var hx := -rb - 0.025
 	box(r, Vector3(0.012, ht * 0.55, 0.018), Vector3(hx, 0.0, 0), mi_("steel"), 0.004)

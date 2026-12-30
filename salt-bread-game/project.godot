@@ -22,6 +22,7 @@ boot_splash/fullsize=false
 [autoload]
 
 GameData="*res://scripts/game_data.gd"
+Settings="*res://scripts/settings.gd"
 
 [display]
 

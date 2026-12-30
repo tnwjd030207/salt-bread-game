@@ -1,4 +1,6 @@
 extends RigidBody3D
+
+const Sfx := preload("res://scripts/sfx.gd")
 ## 집을 수 있는 물건.
 ## 들고 있을 때 player.gd 가 위치를 순간이동시키지 않고 속도로 끌고 다닌다.
 ## 그래서 물리 엔진이 충돌을 계속 처리하고, 벽·기구를 뚫지 않는다.
@@ -24,11 +26,20 @@ var home_transform := Transform3D.IDENTITY
 var has_home := false
 ## 반죽기·발효기 등에 끼워져 있으면 그 기구의 Logic 노드. 빈손으로 클릭하면 기구가 처리한다.
 var holder: Node = null
+## 물을 담는 그릇 (물 주전자): 담을 수 있는 양과 지금 든 양 (g). 0 이면 담는 그릇이 아님.
+var capacity_g := 0.0
+var amount_g := 0.0
+## 부딪힐 때 소리 종류 (data sounds.impacts 의 키). 빈 문자열이면 소리 없음
+var impact_sound := ""
+var _prev_speed := 0.0
+var _hit_cool := 0.0
 
 var _rest_time := 0.0
 
 
 func _physics_process(delta: float) -> void:
+	_hit_cool = maxf(_hit_cool - delta, 0.0)
+	_prev_speed = linear_velocity.length()
 	# 바닥 밑으로 빠졌으면 처음 자리로 돌려놓는다
 	if has_home and not is_held and global_position.y < -0.5:
 		linear_velocity = Vector3.ZERO
@@ -58,6 +69,11 @@ func _ready() -> void:
 	axis_lock_angular_x = no_roll
 	axis_lock_angular_y = no_roll
 	axis_lock_angular_z = no_roll
+	if impact_sound != "":
+		contact_monitor = true
+		max_contacts_reported = 2
+		body_entered.connect(_on_body_entered)
+		_hit_cool = 1.0  # 처음 놓일 때는 소리 없이
 
 
 func set_held(held: bool) -> void:
@@ -77,10 +93,48 @@ func set_held(held: bool) -> void:
 
 ## 저울에 올렸을 때 무게 (g)
 func weight_grams() -> float:
-	return mass * 1000.0
+	return mass * 1000.0 + amount_g
 
 
 ## 지금 자세에서 중심~바닥 높이
 func vertical_half_extent() -> float:
 	var b := global_basis
 	return absf(b.x.y) * half_extents.x + absf(b.y.y) * half_extents.y + absf(b.z.y) * half_extents.z
+
+
+## 든 물 양을 바꾸고 안쪽 물 높이를 맞춘다
+func set_amount(g: float) -> void:
+	amount_g = clampf(g, 0.0, capacity_g)
+	var water := find_child("Water", true, false) as Node3D
+	if water == null:
+		return
+	var frac := amount_g / maxf(capacity_g, 1.0)
+	var h := maxf(float(water.get_meta("max_h", 0.17)) * frac, 0.001)
+	water.visible = amount_g > 0.5
+	water.scale.y = h
+	water.position.y = float(water.get_meta("floor_y", 0.0)) + h * 0.5
+
+
+## 물 높이 (월드 좌표 y). 싱크대 물줄기가 여기까지 떨어진다.
+func water_surface_y() -> float:
+	var water := find_child("Water", true, false) as Node3D
+	if water == null:
+		return global_position.y
+	return (water.global_transform * Vector3(0, 0.5, 0)).y
+
+
+## 내려놓거나 떨어뜨려 부딪히면 재질에 맞는 소리 (빠를수록 크게)
+func _on_body_entered(_other: Node) -> void:
+	if _hit_cool > 0.0 or is_held or freeze:
+		return
+	var snd := GameData.section("sounds")
+	var min_speed := float(snd.get("impact_min_speed", 0.35))
+	if _prev_speed < min_speed:
+		return
+	var p: Variant = (snd.get("impacts", {}) as Dictionary).get(impact_sound)
+	if not (p is Array) or (p as Array).size() < 4:
+		return
+	_hit_cool = 0.15
+	var a: Array = p
+	var loud := clampf((_prev_speed - min_speed) / 2.0, 0.0, 1.0)
+	Sfx.play_at(self, Sfx.knock(float(a[0]), float(a[1]), float(a[2]), float(a[3])), lerpf(-16.0, -2.0, loud), randf_range(0.92, 1.08))

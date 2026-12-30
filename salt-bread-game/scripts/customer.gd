@@ -153,6 +153,7 @@ func _physics_process(delta: float) -> void:
 			_path = [goal]
 	var moving := _move(delta)
 	_animate(delta, moving)
+	_footstep(delta)
 
 	if _speech_time > 0.0:
 		_speech_time -= delta
@@ -211,6 +212,7 @@ func _physics_process(delta: float) -> void:
 func _sit_down() -> void:
 	_state = "eating"
 	_sitting = true
+	Sfx.play_at(self, Sfx.noise_burst(0.22, 0.08, 0.5), -16.0, 0.9)
 	rotation.y = float(_seat.get("yaw", 0.0))
 	global_position = _seat["pos"]
 	if _col != null:
@@ -249,6 +251,11 @@ func _bread_mesh(info_v: Variant) -> MeshInstance3D:
 
 func _eat(delta: float) -> void:
 	_timer -= delta
+	# 바삭 한 입
+	_bite_t -= delta
+	if _bite_t <= 0.0 and _timer > 0.5:
+		_bite_t = _rng.randf_range(1.4, 2.6)
+		Sfx.play_at(self, Sfx.bite(_rng.randi() % 3), -14.0, _rng.randf_range(0.9, 1.15))
 	# 한 입 먹어 보고 반응을 한마디씩
 	if _review_wait > 0.0:
 		_review_wait -= delta
@@ -266,6 +273,7 @@ func _eat(delta: float) -> void:
 
 func _stand_up() -> void:
 	_sitting = false
+	Sfx.play_at(self, Sfx.noise_burst(0.22, 0.08, 0.5), -16.0, 0.8)  # 의자 끄는 소리
 	if _plate != null:
 		_plate.queue_free()
 		_plate = null
@@ -547,3 +555,23 @@ func _build_body(c: Dictionary) -> void:
 	_speech.position = Vector3(0, 2.05, 0)
 	_speech.visible = false
 	add_child(_speech)
+
+
+## 걸을 때 발소리 (플레이어보다 작게)
+var _step_from := Vector3.INF
+var _step_acc := 0.0
+var _step_i := 0
+var _bite_t := 1.0
+
+
+func _footstep(_delta: float) -> void:
+	var p := global_position
+	if _step_from == Vector3.INF:
+		_step_from = p
+		return
+	_step_acc += Vector2(p.x - _step_from.x, p.z - _step_from.z).length()
+	_step_from = p
+	if _step_acc >= 0.55:
+		_step_acc = 0.0
+		_step_i += 1
+		Sfx.play_at(self, Sfx.step(_step_i % 4), -20.0, _rng.randf_range(1.0, 1.25))

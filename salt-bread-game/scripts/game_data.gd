@@ -46,3 +46,35 @@ static func color(value: Variant, fallback: Color = Color.WHITE) -> Color:
 	if value is String:
 		return Color.html(value)
 	return fallback
+
+
+# ---------------------------------------------------------------- 오늘 만들 개수 (레시피 종이에서 +/- 로 바꿈)
+
+## 0 이면 레시피에 적힌 기본 개수. shop.gd 가 저장·불러오기 한다.
+var recipe_pieces := 0
+
+
+func current_recipe() -> Dictionary:
+	var id := str(section("process").get("recipe", ""))
+	var r: Variant = section("recipes").get(id, {})
+	return r if r is Dictionary else {}
+
+
+## 지금 만들 개수
+func pieces(recipe: Dictionary = {}) -> int:
+	var r := recipe if not recipe.is_empty() else current_recipe()
+	var base := int(r.get("pieces", 12))
+	if recipe_pieces <= 0:
+		return base
+	return clampi(recipe_pieces, int(r.get("min_pieces", 2)), int(r.get("max_pieces", 24)))
+
+
+## 개수에 맞춘 재료 그램 (정수 g 로 반올림, 최소 1 g). 계량 점수도 이 값으로 매긴다.
+func recipe_targets(recipe: Dictionary = {}) -> Dictionary:
+	var r := recipe if not recipe.is_empty() else current_recipe()
+	var base: Dictionary = r.get("ingredients", {})
+	var k := float(pieces(r)) / maxf(float(r.get("pieces", 12)), 1.0)
+	var out := {}
+	for id in base:
+		out[id] = maxf(1.0, roundf(float(base[id]) * k))
+	return out

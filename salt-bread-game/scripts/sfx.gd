@@ -1,36 +1,287 @@
 extends RefCounted
-## 효과음을 코드로 만든다 (아직 녹음 파일이 없어서). 나중에 실제 소리 파일로 바꿔도 된다.
+## 효과음을 코드로 만든다 (녹음 파일 없이). 한 번 만든 소리는 저장해 두고 다시 쓴다.
+## 소리 버스: 효과음은 "SFX", 계속 나는 주변 소리는 "Ambient" (settings.gd 에서 크기 조절).
 
 const MIX_RATE := 22050
+
+static var _cache: Dictionary = {}
+
+
+static func _cached(key: String, make: Callable) -> AudioStreamWAV:
+	if not _cache.has(key):
+		_cache[key] = make.call()
+	return _cache[key]
 
 
 ## 짧은 전자음 (저울 영점 등)
 static func tone(freq: float, duration: float, volume: float = 0.4) -> AudioStreamWAV:
-	var count := int(MIX_RATE * duration)
-	var data := PackedByteArray()
-	data.resize(count * 2)
-	for i in count:
-		var t := float(i) / MIX_RATE
-		var env := minf(1.0, minf(t / 0.004, (duration - t) / 0.01))
-		var s := sin(TAU * freq * t) * volume * env
-		data.encode_s16(i * 2, int(clampf(s, -1.0, 1.0) * 32767.0))
-	return _wav(data)
+	return _cached("tone%s_%s_%s" % [freq, duration, volume], func() -> AudioStreamWAV:
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		for i in count:
+			var t := float(i) / MIX_RATE
+			var env := minf(1.0, minf(t / 0.004, (duration - t) / 0.01))
+			_put(data, i, sin(TAU * freq * t) * volume * env)
+		return _wav(data))
 
 
 ## 쏴아 하는 소리 (볼 비우기 등). cutoff 가 작을수록 낮고 부드럽다.
 static func noise_burst(duration: float, cutoff: float, volume: float = 0.5) -> AudioStreamWAV:
-	var count := int(MIX_RATE * duration)
+	return _cached("noise%s_%s_%s" % [duration, cutoff, volume], func() -> AudioStreamWAV:
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 42
+		var lp := 0.0
+		for i in count:
+			var t := float(i) / MIX_RATE
+			var env := minf(1.0, t / 0.02) * pow(1.0 - t / duration, 1.5)
+			lp += (rng.randf_range(-1.0, 1.0) - lp) * cutoff
+			_put(data, i, lp * volume * env * 2.0)
+		return _wav(data))
+
+
+## 툭·탁 부딪히는 소리. freq: 울림 높이 (나무 ~300, 금속 ~1500), ring: 울림 길이(초)
+static func knock(freq: float, ring: float, volume: float = 0.5, noise: float = 0.5) -> AudioStreamWAV:
+	return _cached("knock%s_%s_%s_%s" % [freq, ring, volume, noise], func() -> AudioStreamWAV:
+		var duration := ring * 4.0 + 0.02
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(freq)
+		var lp := 0.0
+		for i in count:
+			var t := float(i) / MIX_RATE
+			var body := sin(TAU * freq * t) * 0.6 + sin(TAU * freq * 2.76 * t) * 0.25 * exp(-t / (ring * 0.4))
+			lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.4
+			var click := lp * exp(-t / 0.006) * noise
+			_put(data, i, (body * exp(-t / ring) + click) * volume * minf(1.0, t / 0.0015))
+		return _wav(data))
+
+
+## 발소리 한 걸음 (낮은 둔탁한 소리 + 신발 마찰)
+static func step(variant: int) -> AudioStreamWAV:
+	return _cached("step%d" % variant, func() -> AudioStreamWAV:
+		var duration := 0.16
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 100 + variant
+		var lp := 0.0
+		var lp2 := 0.0
+		var f := 70.0 + variant * 9.0
+		for i in count:
+			var t := float(i) / MIX_RATE
+			lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.08
+			lp2 += (rng.randf_range(-1.0, 1.0) - lp2) * 0.5
+			var thud := sin(TAU * f * t) * exp(-t / 0.03) * 0.8 + lp * exp(-t / 0.05) * 1.6
+			var scuff := lp2 * 0.12 * exp(-pow((t - 0.05) / 0.03, 2.0))
+			_put(data, i, (thud + scuff) * 0.5 * minf(1.0, t / 0.002))
+		return _wav(data))
+
+
+## 종이 바스락
+static func paper() -> AudioStreamWAV:
+	return _cached("paper", func() -> AudioStreamWAV:
+		var duration := 0.35
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		var lp := 0.0
+		var crackle := 0.0
+		for i in count:
+			var t := float(i) / MIX_RATE
+			if rng.randf() < 0.004:
+				crackle = 1.0
+			crackle *= 0.995
+			var n := rng.randf_range(-1.0, 1.0)
+			lp += (n - lp) * 0.6
+			var env := sin(PI * t / duration)
+			_put(data, i, (n - lp) * (0.15 + crackle * 0.6) * env)
+		return _wav(data))
+
+
+## 계산대: 금전등록기 "철컥 + 땡"
+static func register() -> AudioStreamWAV:
+	return _cached("register", func() -> AudioStreamWAV:
+		var duration := 0.9
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 11
+		var lp := 0.0
+		for i in count:
+			var t := float(i) / MIX_RATE
+			lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.3
+			var drawer := lp * exp(-t / 0.04) * 0.9 + lp * 0.5 * exp(-pow((t - 0.12) / 0.03, 2.0))
+			var bt := maxf(t - 0.18, 0.0)
+			var bell := (sin(TAU * 2093.0 * bt) + 0.5 * sin(TAU * 2637.0 * bt) + 0.25 * sin(TAU * 5274.0 * bt)) * exp(-bt / 0.25) * 0.28
+			if t < 0.18:
+				bell = 0.0
+			_put(data, i, (drawer + bell) * minf(1.0, t / 0.002))
+		return _wav(data))
+
+
+## 바삭 한 입 (매장 손님이 먹을 때)
+static func bite(variant: int) -> AudioStreamWAV:
+	return _cached("bite%d" % variant, func() -> AudioStreamWAV:
+		var duration := 0.22
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 300 + variant
+		var lp := 0.0
+		for i in count:
+			var t := float(i) / MIX_RATE
+			var n := rng.randf_range(-1.0, 1.0)
+			lp += (n - lp) * 0.7
+			var crunch := (n - lp) * (0.4 + (0.6 if rng.randf() < 0.05 else 0.0)) * exp(-t / 0.07)
+			_put(data, i, crunch * 0.6)
+		return _wav(data))
+
+
+## 새 지저귐 (새벽, 창밖)
+static func chirp(variant: int) -> AudioStreamWAV:
+	return _cached("chirp%d" % variant, func() -> AudioStreamWAV:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 500 + variant
+		var notes := 2 + variant % 3
+		var note_len := 0.07 + rng.randf() * 0.05
+		var gap := 0.04
+		var duration := notes * (note_len + gap)
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		var base := 2600.0 + rng.randf() * 1400.0
+		var sweep := rng.randf_range(-1.0, 1.0) * 1200.0
+		var phase := 0.0
+		for i in count:
+			var t := float(i) / MIX_RATE
+			var k := fmod(t, note_len + gap)
+			if k > note_len:
+				_put(data, i, 0.0)
+				continue
+			var u := k / note_len
+			phase += TAU * (base + sweep * u + 300.0 * sin(u * 30.0)) / MIX_RATE
+			_put(data, i, sin(phase) * sin(PI * u) * 0.22)
+		return _wav(data))
+
+
+# ---------------------------------------------------------------- 계속 나는 소리 (반복 재생)
+
+## 웅 하는 기계 소리 (냉장고·오븐 팬·발효기). freq 는 정수 주기가 맞게 반복된다.
+static func hum_loop(freq: float, noise: float, volume: float = 0.3) -> AudioStreamWAV:
+	return _cached("hum%s_%s_%s" % [freq, noise, volume], func() -> AudioStreamWAV:
+		var duration := 2.0
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(freq * 10)
+		var lp := 0.0
+		for i in count:
+			var t := float(i) / MIX_RATE
+			lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.05
+			var s := sin(TAU * freq * t) * 0.5 + sin(TAU * freq * 2.0 * t) * 0.25 + sin(TAU * freq * 3.0 * t) * 0.08
+			_put(data, i, (s + lp * noise * 3.0) * volume)
+		return _loop(_wav(data), count))
+
+
+## 쏴아 (수도꼭지 물·홀 웅성임). cutoff 가 작을수록 낮다. wobble: 크기가 출렁이는 정도
+## 끝부분을 처음과 겹쳐 섞어서 반복할 때 이음매가 안 들린다.
+static func noise_loop(cutoff: float, volume: float, wobble: float = 0.0, seed_v: int = 1) -> AudioStreamWAV:
+	return _cached("nloop%s_%s_%s_%s" % [cutoff, volume, wobble, seed_v], func() -> AudioStreamWAV:
+		var count := MIX_RATE * 3
+		var fade := int(MIX_RATE * 0.25)
+		var raw := PackedFloat32Array()
+		raw.resize(count + fade)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_v
+		var lp := 0.0
+		var lp2 := 0.0
+		var amp := 1.0
+		var amp_goal := 1.0
+		for i in count + fade:
+			lp += (rng.randf_range(-1.0, 1.0) - lp) * cutoff
+			lp2 += (lp - lp2) * cutoff
+			if wobble > 0.0 and i % 2205 == 0:
+				amp_goal = 1.0 - rng.randf() * wobble
+			amp += (amp_goal - amp) * 0.0008
+			raw[i] = lp2 * volume * 3.0 * amp
+		var data := _buffer(count)
+		for i in count:
+			var s := raw[i]
+			if i < fade:
+				var k := float(i) / fade
+				s = raw[i] * k + raw[count + i] * (1.0 - k)
+			_put(data, i, s)
+		return _loop(_wav(data), count))
+
+
+## 시계 똑딱 (1초에 한 번씩, 반복)
+static func tick_loop() -> AudioStreamWAV:
+	return _cached("tick", func() -> AudioStreamWAV:
+		var count := MIX_RATE * 2
+		var data := _buffer(count)
+		for i in count:
+			var t := fmod(float(i) / MIX_RATE, 1.0)
+			var hi := 1.0 if i < MIX_RATE else 0.8
+			_put(data, i, sin(TAU * 3200.0 * hi * t) * exp(-t / 0.004) * 0.35)
+		return _loop(_wav(data), count))
+
+
+# ---------------------------------------------------------------- 재생
+
+## 3D 위치에서 한 번 재생. pitch 로 같은 소리도 조금씩 다르게.
+static func play_at(parent: Node3D, stream: AudioStream, volume_db: float = 0.0, pitch: float = 1.0, bus: String = "SFX") -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	var p := AudioStreamPlayer3D.new()
+	p.stream = stream
+	p.volume_db = volume_db
+	p.pitch_scale = pitch
+	p.bus = bus
+	parent.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+
+
+## 화면 소리 (버튼 등, 위치 없음)
+static func play_ui(tree_node: Node, stream: AudioStream, volume_db: float = 0.0, pitch: float = 1.0) -> void:
+	if tree_node == null or not tree_node.is_inside_tree():
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = stream
+	p.volume_db = volume_db
+	p.pitch_scale = pitch
+	p.bus = "SFX"
+	p.process_mode = Node.PROCESS_MODE_ALWAYS
+	tree_node.add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
+
+
+## 계속 나는 3D 소리를 붙인다 (Ambient 버스). 돌려받은 플레이어로 켜고 끄거나 크기를 바꾼다.
+static func attach_loop(parent: Node3D, stream: AudioStream, volume_db: float, unit_size: float = 3.0, bus: String = "Ambient") -> AudioStreamPlayer3D:
+	var p := AudioStreamPlayer3D.new()
+	p.stream = stream
+	p.volume_db = volume_db
+	p.unit_size = unit_size
+	p.bus = bus
+	parent.add_child(p)
+	p.play()
+	return p
+
+
+# ---------------------------------------------------------------- 내부
+
+static func _buffer(count: int) -> PackedByteArray:
 	var data := PackedByteArray()
 	data.resize(count * 2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 42
-	var lp := 0.0
-	for i in count:
-		var t := float(i) / MIX_RATE
-		var env := minf(1.0, t / 0.02) * pow(1.0 - t / duration, 1.5)
-		lp += (rng.randf_range(-1.0, 1.0) - lp) * cutoff
-		data.encode_s16(i * 2, int(clampf(lp * volume * env * 2.0, -1.0, 1.0) * 32767.0))
-	return _wav(data)
+	return data
+
+
+static func _put(data: PackedByteArray, i: int, s: float) -> void:
+	data.encode_s16(i * 2, int(clampf(s, -1.0, 1.0) * 32767.0))
 
 
 static func _wav(data: PackedByteArray) -> AudioStreamWAV:
@@ -42,11 +293,8 @@ static func _wav(data: PackedByteArray) -> AudioStreamWAV:
 	return wav
 
 
-## 3D 위치에서 한 번 재생
-static func play_at(parent: Node3D, stream: AudioStream, volume_db: float = 0.0) -> void:
-	var p := AudioStreamPlayer3D.new()
-	p.stream = stream
-	p.volume_db = volume_db
-	parent.add_child(p)
-	p.finished.connect(p.queue_free)
-	p.play()
+static func _loop(wav: AudioStreamWAV, count: int) -> AudioStreamWAV:
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = count
+	return wav

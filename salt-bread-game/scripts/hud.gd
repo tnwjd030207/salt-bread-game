@@ -1,21 +1,46 @@
 extends CanvasLayer
-## 조준점, 조준점 위 이름표, 조준점 아래 "지금 할 수 있는 행동", 조작 안내.
+## 화면 위 글씨와 창:
+##   조준점, 조준점 위 이름표, 조준점 아래 "지금 할 수 있는 행동", 알림(toast), 저울 숫자,
+##   Esc 설정 창(감도·소리, 일시 정지), 레시피 크게 보기(만들 개수 +/-).
+## 창이 열려 있는 동안 게임은 멈추고 마우스가 풀린다.
+
+const Sfx := preload("res://scripts/sfx.gd")
 
 var font: Font
 
 var _name_label: Label
 var _action_label: Label
-var _paused_label: Label
-var _menu_button: Button
 var _toast_label: Label
 var _toast_time := 0.0
+var _status_label: Label
+var _readout: Label
+var _readout_box: PanelContainer
+
+## 지금 열린 창: "" / "menu" / "paper"
+var _overlay := ""
+var _overlay_time := 0.0
+## 마우스가 풀려 있던 시간. 웹에서는 마우스 잠금이 조금 늦게 걸려서 바로 설정 창을 열지 않는다.
+var _free_time := 0.0
+
+# 설정 창
+var _menu: PanelContainer
+var _sens_value: Label
+var _vol_values: Dictionary = {}
+var _tutorial_button: Button
+
+# 레시피 크게 보기
 var _paper: PanelContainer
 var _paper_title: Label
-var _paper_body: Label
-var _status_label: Label
+var _paper_count: Label
+var _paper_ing: Label
+var _paper_warn: Label
+var _paper_steps: Label
+var _paper_note: Label
+var _recipe_logic: Node = null
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	var theme := Theme.new()
 	if font != null:
 		theme.default_font = font
@@ -38,34 +63,22 @@ func _ready() -> void:
 	root.add_child(crosshair)
 
 	_name_label = _centered_label(root, -46, -16, 15, Color(1, 1, 1, 0.6))
+	_name_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_action_label = _centered_label(root, 16, 46, 19, Color(1, 0.96, 0.85, 1))
-	_paused_label = _centered_label(root, 80, 120, 22, Color(1, 1, 1, 0.9))
-	_paused_label.text = "화면을 클릭하면 다시 조작합니다"
-	# Esc 로 마우스를 풀었을 때만 보이는 "메인 화면으로" (오늘 한 일은 저장되지 않음)
-	_menu_button = Button.new()
-	_menu_button.text = "메인 화면으로  (오늘 한 일은 저장 안 됨)"
-	_menu_button.set_anchors_preset(Control.PRESET_CENTER)
-	_menu_button.offset_left = -190
-	_menu_button.offset_right = 190
-	_menu_button.offset_top = 130
-	_menu_button.offset_bottom = 172
-	_menu_button.pressed.connect(func() -> void:
-		get_tree().paused = false
-		get_tree().change_scene_to_file("res://scenes/title.tscn"))
-	root.add_child(_menu_button)
-	_toast_label = _centered_label(root, -260, -220, 24, Color(1, 0.97, 0.9, 1))
+	_toast_label = _centered_label(root, -300, -240, 24, Color(1, 0.97, 0.9, 1))
+	_toast_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_toast_label.modulate.a = 0.0
 	add_to_group("hud")
 
 	var help := Label.new()
-	help.text = "WASD 이동 · 마우스 시선 · 왼쪽 클릭 집기/놓기/조작 · 재료 들고 볼 보며 누른 채 아래로 끌기: 붓기 · C 앉기(Ctrl 누르는 동안) · Esc 마우스 풀기"
+	help.text = "WASD 이동 · 마우스 시선 · 왼쪽 클릭 집기/놓기/조작 · 재료 들고 볼 보며 누른 채 아래로 끌기: 붓기 · C 앉기(Ctrl 누르는 동안) · Esc 설정·일시 정지"
 	help.position = Vector2(16, 12)
 	help.add_theme_font_size_override("font_size", 14)
 	help.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(help)
 
-	_build_paper(root)
+	_build_readout(root)
 
 	_status_label = Label.new()
 	_status_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -73,6 +86,7 @@ func _ready() -> void:
 	_status_label.offset_right = -18
 	_status_label.offset_top = 12
 	_status_label.offset_bottom = 120
+	_status_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_status_label.add_theme_font_size_override("font_size", 20)
 	_status_label.add_theme_color_override("font_color", Color(1, 0.96, 0.85, 0.95))
@@ -81,13 +95,72 @@ func _ready() -> void:
 	_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_status_label)
 
+	_build_paper(root)
+	_build_menu(root)
+
 
 func _process(delta: float) -> void:
-	_paused_label.visible = Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
-	_menu_button.visible = _paused_label.visible and get_tree().get_first_node_in_group("settlement") == null
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		_toast_label.modulate.a = clampf(_toast_time / 0.6, 0.0, 1.0)
+	_overlay_time += delta
+	# 마우스가 풀렸는데 (Esc, 다른 창 클릭, 웹에서 포인터 잠금 해제) 열린 창이 없으면 설정 창을 연다
+	if _overlay == "" and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not modal_open():
+		_free_time += delta
+		if _free_time > 0.6:
+			open_menu()
+	else:
+		_free_time = 0.0
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		if _overlay == "":
+			if not modal_open():
+				open_menu()
+		elif _overlay_time > 0.3:
+			close_overlay()
+		get_viewport().set_input_as_handled()
+		return
+	# 레시피 창 바깥을 클릭하면 닫기
+	var mb := event as InputEventMouseButton
+	if _overlay == "paper" and mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+		close_overlay()
+		get_viewport().set_input_as_handled()
+
+
+## 정산·튜토리얼 질문처럼 다른 스크립트가 띄운 창이 있는지
+func modal_open() -> bool:
+	return get_tree().get_first_node_in_group("settlement") != null or get_tree().get_first_node_in_group("modal") != null
+
+
+## HUD 창(설정·레시피)이 떠 있는지. 떠 있으면 플레이어는 조작하지 않는다.
+func blocks_input() -> bool:
+	return _overlay != ""
+
+
+func _open(kind: String) -> void:
+	var scene := get_tree().current_scene
+	var player := scene.get_node_or_null("Player") if scene != null else null
+	if player != null and player.has_method("cancel_actions"):
+		player.call("cancel_actions")
+	_overlay = kind
+	_overlay_time = 0.0
+	_menu.visible = kind == "menu"
+	_paper.visible = kind == "paper"
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func close_overlay() -> void:
+	if _overlay == "menu":
+		Settings.save()
+	_overlay = ""
+	_menu.visible = false
+	_paper.visible = false
+	if not modal_open():
+		get_tree().paused = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 ## 화면 위쪽에 잠깐 뜨는 알림 (계량 점수 등)
@@ -104,13 +177,22 @@ func show_target(target_name: String, action: String) -> void:
 	_action_label.text = action
 
 
+## 조준점 오른쪽의 큰 저울 숫자 (빈 문자열이면 숨김)
+func show_readout(text: String) -> void:
+	_readout.text = text
+	_readout_box.visible = text != ""
+
+
+## 가운데 정렬 글씨. 글이 길면 양쪽으로 늘어나고 그래도 길면 줄을 바꾼다 (한쪽으로 치우치지 않게).
 func _centered_label(parent: Control, top: float, bottom: float, size: int, color: Color) -> Label:
 	var label := Label.new()
 	label.set_anchors_preset(Control.PRESET_CENTER)
-	label.offset_left = -300
-	label.offset_right = 300
+	label.offset_left = -460
+	label.offset_right = 460
 	label.offset_top = top
 	label.offset_bottom = bottom
+	label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -122,61 +204,210 @@ func _centered_label(parent: Control, top: float, bottom: float, size: int, colo
 	return label
 
 
-# ---------------------------------------------------------------- 크게 보기 (레시피 종이)
-
-func _build_paper(root: Control) -> void:
-	_paper = PanelContainer.new()
-	_paper.set_anchors_preset(Control.PRESET_CENTER)
-	_paper.offset_left = -300
-	_paper.offset_right = 300
-	_paper.offset_top = -320
-	_paper.offset_bottom = 320
-	_paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+func _build_readout(root: Control) -> void:
+	_readout_box = PanelContainer.new()
+	_readout_box.set_anchors_preset(Control.PRESET_CENTER)
+	_readout_box.offset_left = 70
+	_readout_box.offset_right = 270
+	_readout_box.offset_top = -34
+	_readout_box.offset_bottom = 34
+	_readout_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#f6f1e4")
-	style.set_corner_radius_all(4)
-	style.set_content_margin_all(36)
+	style.bg_color = Color(0.06, 0.09, 0.08, 0.82)
+	style.border_color = Color(0.49, 1.0, 0.69, 0.5)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(8)
+	_readout_box.add_theme_stylebox_override("panel", style)
+	_readout = Label.new()
+	_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_readout.add_theme_font_size_override("font_size", 34)
+	_readout.add_theme_color_override("font_color", Color("#7dffb0"))
+	_readout_box.add_child(_readout)
+	_readout_box.visible = false
+	root.add_child(_readout_box)
+
+
+func _panel(root: Control, w: float, h: float, bg: Color) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.set_anchors_preset(Control.PRESET_CENTER)
+	p.offset_left = -w * 0.5
+	p.offset_right = w * 0.5
+	p.offset_top = -h * 0.5
+	p.offset_bottom = h * 0.5
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BOTH
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(22)
 	style.shadow_color = Color(0, 0, 0, 0.45)
 	style.shadow_size = 18
-	_paper.add_theme_stylebox_override("panel", style)
-	root.add_child(_paper)
+	p.add_theme_stylebox_override("panel", style)
+	p.visible = false
+	root.add_child(p)
+	return p
+
+
+func _text(parent: Control, text: String, size: int, color: Color, center: bool = false) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if center:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	parent.add_child(l)
+	return l
+
+
+func _button(parent: Control, text: String, on_press: Callable, min_w: float = 0.0) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(min_w, 42)
+	b.add_theme_font_size_override("font_size", 18)
+	b.pressed.connect(func() -> void:
+		Sfx.play_ui(self, Sfx.knock(900.0, 0.02, 0.25, 0.3), -10.0)
+		on_press.call())
+	parent.add_child(b)
+	return b
+
+
+# ---------------------------------------------------------------- 설정 창 (Esc)
+
+func _build_menu(root: Control) -> void:
+	_menu = _panel(root, 480, 520, Color(0.13, 0.11, 0.1, 0.95))
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 18)
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 12)
+	_menu.add_child(box)
+	_text(box, "일시 정지 · 설정", 28, Color("#f6e8cc"), true)
+	box.add_child(HSeparator.new())
+
+	_sens_value = _slider_row(box, "마우스 감도", 0.2, 3.0, 0.05, Settings.sensitivity, func(v: float) -> void:
+		Settings.sensitivity = v
+		_sens_value.text = "%.2f배" % v)
+	_sens_value.text = "%.2f배" % Settings.sensitivity
+	for pair in [["Master", "전체 소리"], ["SFX", "효과음"], ["Ambient", "주변 소리"]]:
+		var bus: String = pair[0]
+		var value := _slider_row(box, pair[1], 0.0, 1.0, 0.01, float(Settings.volume[bus]), func(v: float) -> void:
+			Settings.set_volume(bus, v)
+			(_vol_values[bus] as Label).text = "%d%%" % roundi(v * 100.0))
+		value.text = "%d%%" % roundi(float(Settings.volume[bus]) * 100.0)
+		_vol_values[bus] = value
+
+	box.add_child(HSeparator.new())
+	_button(box, "계속하기 (Esc)", close_overlay)
+	_tutorial_button = _button(box, "튜토리얼 그만하기", func() -> void:
+		get_tree().call_group("tutorial", "stop")
+		_tutorial_button.visible = false)
+	_button(box, "메인 화면으로  (오늘 한 일은 저장 안 됨)", func() -> void:
+		Settings.save()
+		get_tree().paused = false
+		get_tree().change_scene_to_file("res://scenes/title.tscn"))
+
+
+func open_menu() -> void:
+	_tutorial_button.visible = get_tree().get_first_node_in_group("tutorial") != null
+	_open("menu")
+
+
+## 이름 · 슬라이더 · 값 한 줄. 값 글씨 Label 을 돌려준다.
+func _slider_row(parent: Control, title: String, lo: float, hi: float, step: float, value: float, on_change: Callable) -> Label:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	parent.add_child(row)
+	var name_l := _text(row, title, 18, Color("#e8dcc4"))
+	name_l.custom_minimum_size.x = 110
+	name_l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = value
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	s.custom_minimum_size.y = 28
+	s.value_changed.connect(on_change)
+	row.add_child(s)
+	var v := _text(row, "", 18, Color("#f6e8cc"))
+	v.custom_minimum_size.x = 64
+	v.autowrap_mode = TextServer.AUTOWRAP_OFF
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	return v
+
+
+# ---------------------------------------------------------------- 레시피 크게 보기
+
+func _build_paper(root: Control) -> void:
+	_paper = _panel(root, 640, 600, Color("#f6f1e4"))
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
 	_paper.add_child(box)
-	_paper_title = Label.new()
-	_paper_title.add_theme_font_size_override("font_size", 30)
-	_paper_title.add_theme_color_override("font_color", Color("#2a2420"))
-	_paper_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_paper_title)
-	_paper_body = Label.new()
-	_paper_body.add_theme_font_size_override("font_size", 22)
-	_paper_body.add_theme_color_override("font_color", Color("#33302c"))
-	_paper_body.add_theme_constant_override("line_spacing", 6)
-	_paper_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_paper_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(_paper_body)
-	var hint := Label.new()
-	hint.text = "클릭하면 닫기"
-	hint.add_theme_font_size_override("font_size", 15)
-	hint.add_theme_color_override("font_color", Color("#8a8070"))
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(hint)
-	_paper.visible = false
+	_paper_title = _text(box, "", 32, Color("#2a2420"), true)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	box.add_child(row)
+	_text(row, "만들 개수", 20, Color("#5a4a3a")).autowrap_mode = TextServer.AUTOWRAP_OFF
+	_button(row, "−", func() -> void: _change_pieces(-1), 52)
+	_paper_count = _text(row, "", 26, Color("#2a2420"), true)
+	_paper_count.custom_minimum_size.x = 80
+	_paper_count.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_button(row, "+", func() -> void: _change_pieces(1), 52)
+	_text(row, "(재료 양이 같이 바뀌어요)", 15, Color("#8a8070")).autowrap_mode = TextServer.AUTOWRAP_OFF
+
+	box.add_child(HSeparator.new())
+	_paper_ing = _text(box, "", 26, Color("#2a2420"))
+	_paper_ing.add_theme_constant_override("line_spacing", 4)
+	_paper_warn = _text(box, "", 17, Color("#b03a2a"))
+	box.add_child(HSeparator.new())
+	_paper_steps = _text(box, "", 19, Color("#3a332c"))
+	_paper_steps.add_theme_constant_override("line_spacing", 4)
+	_paper_note = _text(box, "", 16, Color("#8a4a3a"), true)
+	var close := _button(box, "닫기  (Esc · 바깥 클릭)", close_overlay)
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close.custom_minimum_size.x = 260
 
 
-func show_paper(title: String, text: String) -> void:
-	_paper_title.text = title
-	_paper_body.text = text
-	_paper.visible = true
+func show_recipe(recipe_id: String) -> void:
+	for node in get_tree().get_nodes_in_group("recipe_sheet"):
+		if str(node.get("recipe_id")) == recipe_id:
+			_recipe_logic = node
+	_fill_paper()
+	_open("paper")
 
 
-func hide_paper() -> void:
-	_paper.visible = false
+func _change_pieces(step: int) -> void:
+	if _recipe_logic == null:
+		return
+	_recipe_logic.call("change_pieces", step)
+	_fill_paper()
+
+
+func _fill_paper() -> void:
+	if _recipe_logic == null:
+		return
+	var t: Dictionary = _recipe_logic.call("paper_text")
+	_paper_title.text = str(t["title"])
+	_paper_count.text = "%d개" % GameData.pieces()
+	_paper_ing.text = str(t["ingredients"])
+	_paper_steps.text = str(t["steps"])
+	_paper_note.text = str(t["note"])
+	var short: PackedStringArray = _recipe_logic.call("short_items")
+	_paper_warn.text = "" if short.is_empty() else "재고가 모자라요: %s (정산 때 주문)" % ", ".join(short)
+	_paper_warn.visible = not short.is_empty()
 
 
 func is_paper_open() -> bool:
-	return _paper != null and _paper.visible
+	return _overlay == "paper"
+
+
+func hide_paper() -> void:
+	if _overlay == "paper":
+		close_overlay()
 
 
 ## 오른쪽 위: 돈·영업 상태

@@ -222,7 +222,7 @@ func _recipe() -> Dictionary:
 
 ## 레시피 대비 계량 점수 (0~100). 허용 오차(%) 안이면 감점 없음.
 func measure_score(recipe: Dictionary) -> Dictionary:
-	var targets: Dictionary = recipe.get("ingredients", {})
+	var targets: Dictionary = GameData.recipe_targets(recipe)
 	var tolerance := float(recipe.get("tolerance_percent", 5.0))
 	var penalty := 0.0
 	var details := {}

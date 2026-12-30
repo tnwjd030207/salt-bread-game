@@ -16,6 +16,8 @@ func _ready() -> void:
 	if shelf != null:
 		_shelf = shelf.transform
 	_door = get_parent().get_node_or_null("Model/Door") as Node3D
+	var hum := Sfx.attach_loop(self, Sfx.hum_loop(60.0, 0.08, 0.12), -16.0, 2.0)
+	hum.position = Vector3(0, -size.y * 0.3, 0)
 
 
 func get_action(held: Object, _hit_pos: Vector3) -> String:
@@ -30,6 +32,7 @@ func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 			bowl = held
 			hold_item(bowl, _shelf)
 			_swing_door()
+			get_tree().call_group("tutorial", "on_event", "proofer_in")
 			return {"take": true}
 		return {}
 	if bowl == null:
@@ -44,6 +47,7 @@ func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 ## 문을 열었다 닫는 연출
 func _swing_door() -> void:
 	Sfx.play_at(self, Sfx.noise_burst(0.15, 0.25), -10.0)
+	get_tree().create_timer(0.85).timeout.connect(func() -> void: Sfx.play_at(self, Sfx.knock(1100.0, 0.05, 0.35, 0.6), -10.0))
 	if _door == null:
 		return
 	if _tween != null:

@@ -6,6 +6,7 @@ const PourAudio := preload("res://scripts/pour_audio.gd")
 
 ## 이번 붓기에서 볼 밖으로 흘린 양 (g)
 var spilled_g := 0.0
+var _warned_empty := false
 
 var _stream: MeshInstance3D
 var _stream_mat: StandardMaterial3D
@@ -80,9 +81,27 @@ func update_pour(item: Node3D, bowl: Node3D, ingredient_id: String, pour_offset:
 
 	var rate := lerpf(float(info.get("min_rate", 5.0)), float(info.get("max_rate", 50.0)), flow)
 	var grams := rate * delta
-	# 재고에서 뺀다 (다 떨어지면 안 나옴, 물은 수돗물이라 무한)
+	# 물 주전자는 든 물에서 뺀다 (비면 싱크대에서 받아야 함)
+	var cap := float(item.get("capacity_g")) if "capacity_g" in item else 0.0
+	# 싱크대를 압류당해 물을 받을 곳이 없으면 주전자 물은 줄지 않는다
+	if get_tree().get_first_node_in_group("sink") == null:
+		cap = 0.0
+	if cap > 0.0:
+		grams = minf(grams, float(item.get("amount_g")))
+		item.call("set_amount", float(item.get("amount_g")) - grams)
+		if grams <= 0.0:
+			_audio.intensity = 0.0
+			_show(false, kind)
+			if not _warned_empty:
+				_warned_empty = true
+				var hud := get_tree().get_first_node_in_group("hud")
+				if hud != null:
+					hud.call("toast", "주전자가 비었어요. 싱크대 수도꼭지 아래에 두고 물을 받으세요", 3.5)
+			return 0.0
+		_warned_empty = false
+	# 재고에서 뺀다 (다 떨어지면 안 나옴)
 	var shop := get_tree().get_first_node_in_group("shop")
-	if shop != null:
+	if shop != null and cap <= 0.0:
 		grams = float(shop.call("consume", ingredient_id, grams))
 		if grams <= 0.0:
 			_audio.intensity = 0.0

@@ -10,6 +10,8 @@ const Props := preload("res://scripts/props.gd")
 const BowlScript := preload("res://scripts/bowl_item.gd")
 const PanScript := preload("res://scripts/pan_item.gd")
 const ShopScript := preload("res://scripts/shop.gd")
+const AmbientScript := preload("res://scripts/ambient.gd")
+const TutorialScript := preload("res://scripts/tutorial.gd")
 const LOGIC_SCRIPTS := {
 	"scale": preload("res://scripts/scale_logic.gd"),
 	"trash": preload("res://scripts/trash_logic.gd"),
@@ -22,6 +24,7 @@ const LOGIC_SCRIPTS := {
 	"counter": preload("res://scripts/counter_logic.gd"),
 	"sign": preload("res://scripts/sign_logic.gd"),
 	"clock": preload("res://scripts/clock_logic.gd"),
+	"sink": preload("res://scripts/sink_logic.gd"),
 }
 
 const WALL_THICKNESS := 0.2
@@ -61,6 +64,16 @@ func _ready() -> void:
 	player.name = "Player"
 	player.hud = hud
 	add_child(player)
+
+	var ambient := AmbientScript.new()
+	ambient.name = "Ambient"
+	add_child(ambient)
+
+	# 1일차를 처음 시작하면 튜토리얼을 할지 묻는다 (저장 파일이 없을 때)
+	if ShopScript.read_save().is_empty():
+		var tutorial := TutorialScript.new()
+		tutorial.font = font
+		add_child(tutorial)
 
 
 # ---------------------------------------------------------------- 조명·환경
@@ -503,6 +516,8 @@ func _build_item(spec: Dictionary) -> void:
 	item.tool_kind = str(spec.get("tool", ""))
 	item.pour_offset = GameData.vec3(spec.get("pour_offset"))
 	item.no_roll = bool(spec.get("no_roll", false))
+	item.capacity_g = float(spec.get("capacity_g", 0.0))
+	item.impact_sound = str((GameData.section("sounds").get("impact_by_model", {}) as Dictionary).get(str(spec.get("model", "")), ""))
 	if bool(spec.get("anchor", false)):
 		item.anchor_when_resting = true
 	item.add_child(Props.build_item(spec))
@@ -532,6 +547,8 @@ func _build_item(spec: Dictionary) -> void:
 		item.upright_basis = Basis.from_euler(Vector3(deg_to_rad(hr.x), deg_to_rad(hr.y), deg_to_rad(hr.z)))
 	add_child(item)
 	item.home_transform = item.global_transform
+	if item.capacity_g > 0.0:
+		item.set_amount(float(spec.get("start_g", 0.0)))
 	item.has_home = true
 
 

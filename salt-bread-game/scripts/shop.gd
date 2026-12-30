@@ -79,6 +79,8 @@ func set_open(open: bool) -> void:
 		return
 	is_open = open
 	if open:
+		get_tree().call_group("tutorial", "on_event", "open")
+	if open:
 		_spawn_timer = 2.0
 	_apply_open_look(open, true)
 	if open and phase == "prep":
@@ -358,7 +360,7 @@ func save_game() -> void:
 		"version": 1, "day": day, "money": money, "price": price, "reputation": reputation,
 		"days_to_rent": days_to_rent, "debt": debt, "notice_deadline": notice_deadline,
 		"revisit_day": revisit_day, "taken": taken, "stock": stock, "bankrupt": bankrupt,
-		"morning_news": morning_news,
+		"morning_news": morning_news, "recipe_pieces": GameData.recipe_pieces,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f != null:
@@ -380,6 +382,7 @@ static func delete_save() -> void:
 func _load_or_new() -> void:
 	var s := read_save()
 	var e := econ()
+	GameData.recipe_pieces = int(s.get("recipe_pieces", 0))
 	if s.is_empty():
 		money = int(e.get("starting_money", 0))
 		price = int((e.get("default_prices", {}) as Dictionary).get(PRODUCT, 3000))
@@ -509,7 +512,9 @@ func checkout() -> void:
 	if bool(f.call("wants_eat_in")):
 		seat = reserve_seat(f)
 	f.call("paid", review.get("lines", []), seat)
-	Sfx.play_at(get_parent().get_node_or_null("counter"), Sfx.tone(1320.0, 0.12, 0.25), -6.0)
+	Sfx.play_at(get_parent().get_node_or_null("counter"), Sfx.register(), -6.0)
+	Sfx.play_at(get_parent().get_node_or_null("counter"), Sfx.paper(), -12.0, 1.3)  # 봉투 바스락
+	get_tree().call_group("tutorial", "on_event", "checkout")
 	_toast("+%s원 (%s)" % [Props.money_text(total), "매장" if not seat.is_empty() else "포장"], 3.0)
 	_update_hud()
 

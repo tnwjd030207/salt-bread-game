@@ -10,6 +10,7 @@ const PanScript := preload("res://scripts/pan_item.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const Kit := preload("res://scripts/mesh_kit.gd")
 const Props := preload("res://scripts/props.gd")
+const PourAudioScript := preload("res://scripts/pour_audio.gd")
 
 ## main.gd 가 add_child 전에 넣어 준다.
 var hud: HudScript
@@ -50,6 +51,12 @@ var _col: CollisionShape3D
 var _crouch_toggle := false
 var _crouch := 0.0  ## 0 = 서 있음, 1 = 앉음 (부드럽게 변함)
 
+# 소리: 발소리, 밀대 구르는 소리
+var _step_dist := 0.0
+var _step_n := 0
+var _roll_audio: Node
+var _roll_drive := 0.0
+
 
 func _ready() -> void:
 	cfg = GameData.section("player")
@@ -77,6 +84,9 @@ func _ready() -> void:
 
 	_pouring = PouringScript.new()
 	add_child(_pouring)
+	_roll_audio = PourAudioScript.new()
+	_roll_audio.set("kind", "roll")
+	add_child(_roll_audio)
 
 	_build_hands()
 
@@ -122,7 +132,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _shape_dough != null:
 			_shape_drag(motion.relative.y)
 			return
-		var sens := _f("mouse_sensitivity", 0.0022)
+		var sens := _f("mouse_sensitivity", 0.0022) * Settings.sensitivity
 		rotate_y(-motion.relative.x * sens)
 		camera.rotate_x(-motion.relative.y * sens)
 		camera.rotation.x = clampf(camera.rotation.x, deg_to_rad(-85.0), deg_to_rad(85.0))
@@ -130,10 +140,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event.is_action_pressed("crouch_toggle"):
 		_crouch_toggle = not _crouch_toggle
-	elif event.is_action_pressed("ui_cancel"):
-		_stop_pour()
-		_stop_shape()
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event.is_action_pressed("interact"):
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -142,6 +148,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_released("interact"):
 		_stop_pour()
 		_stop_shape()
+
+
+## 설정 창 등이 열릴 때: 붓기·밀기를 멈춘다 (버튼을 뗀 것을 못 받을 수 있어서)
+func cancel_actions() -> void:
+	_stop_pour()
+	_stop_shape()
 
 
 func _on_click() -> void:
@@ -169,6 +181,7 @@ func _on_click() -> void:
 						done += 1
 				if done > 0:
 					Sfx.play_at(collider, Sfx.noise_burst(0.25 + 0.04 * done, 0.01, 0.9), -10.0)
+					get_tree().call_group("tutorial", "on_event", "salt")
 			"butter":
 				var g := float(_recipe().get("butter_per_piece", 8.0))
 				var shop_b := get_tree().get_first_node_in_group("shop")
@@ -176,6 +189,7 @@ func _on_click() -> void:
 					return
 				if (collider as DoughScript).add_butter(g):
 					Sfx.play_at(collider, Sfx.noise_burst(0.08, 0.03, 0.6), -8.0)
+					get_tree().call_group("tutorial", "on_event", "butter")
 			"put":
 				# 반죽을 볼에 다시 담기 (치댄 정도·발효 정도 그대로)
 				var dough := held
@@ -298,12 +312,15 @@ func _shape_drag(dy: float) -> void:
 	var p := GameData.section("process")
 	if _shape_kind == "flatten":
 		_shape_dough.add_flatten(absf(dy) * float(p.get("flatten_per_px", 0.0012)))
+		_roll_drive = minf(1.0, _roll_drive + absf(dy) * 0.03)
 		var reach_z := float(_shape_dough.get("radius")) + 0.03
 		_pin_offset = clampf(_pin_offset + dy * 0.0007, -reach_z, reach_z)
 	else:
 		_shape_dough.add_roll(-dy * float(p.get("roll_per_px", 0.0025)))
+		_roll_drive = minf(0.6, _roll_drive + absf(dy) * 0.015)
 		if _shape_dough.rolled:
 			Sfx.play_at(_shape_dough, Sfx.noise_burst(0.12, 0.05, 0.7), -6.0)
+			get_tree().call_group("tutorial", "on_event", "rolled")
 			_stop_shape()
 
 
@@ -348,7 +365,9 @@ func _cut_dough(dough: Node3D, hit_pos: Vector3) -> void:
 	DoughScript.spawn(parent, left_data, cut_point - right * (r_left + 0.012))
 	DoughScript.spawn(parent, right_data, cut_point + right * (r_right + 0.012))
 	_chop_time = 0.18
-	Sfx.play_at(self, Sfx.noise_burst(0.08, 0.5, 0.6), -6.0)
+	Sfx.play_at(self, Sfx.knock(1900.0, 0.03, 0.3, 0.7), -10.0)
+	Sfx.play_at(self, Sfx.noise_burst(0.08, 0.5, 0.6), -8.0)
+	get_tree().call_group("tutorial", "on_event", "cut")
 
 
 ## 기구에 붙은 동작 노드 (저울·쓰레기통 등). 없으면 null.
@@ -386,6 +405,7 @@ func _physics_process(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, dir.x * speed, step)
 	velocity.z = move_toward(velocity.z, dir.z * speed, step)
 	move_and_slide()
+	_footsteps(delta)
 
 	if _pour_bowl != null:
 		var too_far := global_position.distance_to(_pour_bowl.global_position) > _f("reach", 2.0) + 0.5
@@ -454,6 +474,7 @@ func _try_pick(item: ItemScript) -> void:
 	item.set_held(true)
 	_stuck_time = 0.0
 	_last_hold_dist = 0.0
+	Sfx.play_at(item, Sfx.noise_burst(0.07, 0.15, 0.35), -14.0, randf_range(0.9, 1.15))
 	# 항상 바른 자세로 든다 (떨어져서 뒤집혀 있어도 세워서). 고개를 숙여도 물건은 기울지 않음.
 	_held_rel_basis = item.upright_basis
 
@@ -583,10 +604,12 @@ func _yaw_basis() -> Basis:
 func _update_aim() -> void:
 	if hud == null:
 		return
+	hud.show_readout("")
 	if _pour_bowl != null:
 		var verb := str(_ingredient_info(held.ingredient).get("verb", "붓기"))
 		var hint := "%s 중 · 위로 끌면 줄어듦 · 떼면 멈춤" % verb if _flowing else "아래로 더 끌어서 %s · 떼면 멈춤" % verb
-		hud.show_target(held.display_name + " → " + _pour_bowl.display_name, hint)
+		hud.show_target(_item_name(held) + " → " + _pour_bowl.display_name, hint)
+		hud.show_readout(_scale_reading(_pour_bowl))
 		return
 	if _shape_dough != null and is_instance_valid(_shape_dough):
 		if _shape_kind == "flatten":
@@ -598,6 +621,7 @@ func _update_aim() -> void:
 	var hit := _ray_hit()
 	var collider: Variant = _route(hit.get("collider"))
 	var hit_pos: Vector3 = hit.get("position", Vector3.ZERO)
+	hud.show_readout(_scale_reading(collider))
 	if held != null:
 		match _held_action(collider, hit_pos):
 			"flatten":
@@ -617,7 +641,7 @@ func _update_aim() -> void:
 			"logic":
 				hud.show_target(_name_of(collider), str(_logic_of(collider).call("get_action", held, hit_pos)))
 			_:
-				hud.show_target(held.display_name, "클릭: 내려놓기")
+				hud.show_target(_item_name(held), "클릭: 내려놓기")
 		return
 	if collider is DoughScript and not (collider as DoughScript).can_pick():
 		var dough := collider as DoughScript
@@ -638,7 +662,34 @@ func _update_aim() -> void:
 
 
 func _item_name(item: Object) -> String:
-	return str(item.get("display_name"))
+	var n := str(item.get("display_name"))
+	var amount := _amount_text(item)
+	return n if amount == "" else "%s  ·  %s" % [n, amount]
+
+
+## 재료에 마우스를 올렸을 때 보이는 남은 양 (재고 재료는 가게 재고, 물 주전자는 들어 있는 물)
+func _amount_text(item: Object) -> String:
+	if not (item is ItemScript):
+		return ""
+	var it := item as ItemScript
+	if it.capacity_g > 0.0:
+		return "물 %s / %s g" % [Props.num(roundf(it.amount_g)), Props.num(it.capacity_g)]
+	if it.ingredient == "":
+		return ""
+	var shop := get_tree().get_first_node_in_group("shop")
+	if shop == null or not (shop.call("supplies") as Dictionary).has(it.ingredient):
+		return ""
+	return "남은 양 %s g" % Props.num(roundf(float(shop.call("stock_g", it.ingredient))))
+
+
+## 저울 숫자: 저울을 보거나, 저울 위 물건을 보거나, 저울 위 볼에 붓는 중이면 크게 보여 준다
+func _scale_reading(target: Variant) -> String:
+	if not (target is Node):
+		return ""
+	for s in get_tree().get_nodes_in_group("scale"):
+		if target == s.get_parent() or (target is ItemScript and bool(s.call("has_item", target))):
+			return str(s.call("reading_text"))
+	return ""
 
 
 func _name_of(collider: Variant) -> String:
@@ -734,3 +785,24 @@ func _route(collider: Variant) -> Variant:
 		if h is Node and is_instance_valid(h):
 			return (h as Node).get_parent()
 	return collider
+
+
+# ---------------------------------------------------------------- 소리
+
+## 걸은 거리만큼 발소리. 앉으면 작고 촘촘하게.
+func _footsteps(delta: float) -> void:
+	if _roll_audio != null:
+		_roll_drive = move_toward(_roll_drive, 0.0, delta * 3.0)
+		_roll_audio.set("intensity", _roll_drive)
+	if not is_on_floor():
+		return
+	var speed := Vector2(velocity.x, velocity.z).length()
+	if speed < 0.2:
+		_step_dist = minf(_step_dist, 0.3)
+		return
+	_step_dist += speed * delta
+	var stride := float(GameData.section("sounds").get("step_length", 0.62)) * lerpf(1.0, 0.75, _crouch)
+	if _step_dist >= stride:
+		_step_dist = 0.0
+		_step_n += 1
+		Sfx.play_at(self, Sfx.step(_step_n % 4), lerpf(-12.0, -20.0, _crouch), randf_range(0.9, 1.1))

@@ -17,6 +17,9 @@ var _state: Array[Dictionary] = []
 
 func _ready() -> void:
 	_decks = Props.oven_decks(size)
+	# 늘 켜져 있는 오븐: 낮은 팬 소리 + 열기 웅웅
+	var hum := Sfx.attach_loop(self, Sfx.hum_loop(50.0, 0.25, 0.22), -10.0, 2.5)
+	hum.position = Vector3(0, size.y * 0.3, size.z * 0.4)
 	var model := get_parent().get_node_or_null("Model")
 	for i in _decks.size():
 		var seat := Transform3D.IDENTITY
@@ -91,6 +94,8 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 			seat.origin.y += pan.half_extents.y
 			hold_item(pan, seat)
 			Sfx.play_at(self, Sfx.noise_burst(0.18, 0.05, 0.5), -6.0)
+			Sfx.play_at(self, Sfx.knock(760.0, 0.12, 0.4, 0.6), -8.0)
+			get_tree().call_group("tutorial", "on_event", "oven_in")
 			return {"take": true}
 		return {}
 	if st["pan"] != null:
@@ -101,6 +106,8 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 			if dough.has_method("finish_bake"):
 				dough.call("finish_bake")
 		Sfx.play_at(self, Sfx.noise_burst(0.18, 0.05, 0.5), -6.0)
+		Sfx.play_at(self, Sfx.knock(760.0, 0.12, 0.4, 0.6), -8.0)
+		get_tree().call_group("tutorial", "on_event", "oven_out")
 		return {"give": out}
 	_set_door(i, false)
 	return {}
@@ -110,6 +117,11 @@ func _set_door(i: int, open: bool) -> void:
 	var st := _state[i]
 	st["open"] = open
 	Sfx.play_at(self, Sfx.noise_burst(0.12 if open else 0.08, 0.2, 0.35), -8.0)
+	# 문 경첩 삐걱 + 닫힐 때 철컥
+	if open:
+		Sfx.play_at(self, Sfx.knock(330.0, 0.06, 0.3, 0.2), -12.0, 1.3)
+	else:
+		get_tree().create_timer(0.33).timeout.connect(func() -> void: Sfx.play_at(self, Sfx.knock(980.0, 0.08, 0.5, 0.8), -6.0))
 	if open:
 		Sfx.play_at(self, Sfx.noise_burst(0.5, 0.3, 0.12), -14.0)  # 열기가 훅 빠지는 소리
 	var door: Node3D = st["door"]

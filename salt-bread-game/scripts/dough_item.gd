@@ -73,6 +73,7 @@ static func spawn(parent: Node, data: Dictionary, bottom_pos: Vector3) -> RigidB
 	d.set("contents", c.duplicate())
 	d.set("measure_result", mr.duplicate(true))
 	d.set("quality", q.duplicate())
+	d.set("impact_sound", str((GameData.section("sounds").get("impact_by_model", {}) as Dictionary).get("dough", "")))
 	d.call("_build")
 	d.position = bottom_pos + Vector3.UP * (float(d.get("dome_height")) * 0.5 + 0.002)
 	parent.add_child(d)
@@ -177,11 +178,11 @@ func shape_score() -> float:
 static func piece_target_g() -> float:
 	var recipe_id := str(GameData.section("process").get("recipe", ""))
 	var recipe: Dictionary = GameData.section("recipes").get(recipe_id, {})
-	var ing: Dictionary = recipe.get("ingredients", {})
+	var ing: Dictionary = GameData.recipe_targets(recipe)
 	var sum := 0.0
 	for id in ing:
 		sum += float(ing[id])
-	return sum / maxf(float(recipe.get("pieces", 6)), 1.0)
+	return sum / maxf(float(GameData.pieces(recipe)), 1.0)
 
 
 func weight_grams() -> float:
