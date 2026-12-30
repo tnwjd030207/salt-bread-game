@@ -31,7 +31,9 @@ var _last_hold_dist := 0.0
 
 # 붓기
 var _pour_bowl: BowlScript = null
-var _pour_amount := 0.0  ## 0~1, 누른 채 아래로 끌어서 조절
+var _pour_amount := 0.0  ## 0~1, 누른 채 위아래로 끌어서 조절
+var _pour_base := 0.0  ## 누른 순간의 기울기 (쏟아지기 바로 전)
+var _pour_drag := 0.0  ## 누른 뒤 위아래로 끈 거리 (위 -, 아래 +)
 var _pour_tilt := 0.0    ## 실제 기울기 (라디안, 부드럽게 따라감)
 var _pouring: PouringScript
 var _flowing := false
@@ -133,8 +135,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	var motion := event as InputEventMouseMotion
 	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if _pour_bowl != null:
-			# 붓는 중에는 시선 대신 기울기를 조절한다 (아래로 끌수록 많이 기울임)
-			_pour_amount = clampf(_pour_amount + motion.relative.y * _f("pour_drag_sensitivity", 0.006), 0.0, 1.0)
+			# 붓는 중에는 시선 대신 기울기를 조절한다 (위·아래 어느 쪽으로든 끌수록 많이 기울임)
+			# 위로 끌든 아래로 끌든 누른 곳에서 멀어질수록 많이 기울고, 되돌아오면 덜 기운다
+			var lim := (1.0 - _pour_base) / maxf(_f("pour_drag_sensitivity", 0.006), 0.0001)
+			_pour_drag = clampf(_pour_drag + motion.relative.y, -lim, lim)
+			_pour_amount = clampf(_pour_base + absf(_pour_drag) * _f("pour_drag_sensitivity", 0.006), 0.0, 1.0)
 			return
 		if _shape_dough != null:
 			_shape_drag(motion.relative.y)
@@ -236,6 +241,8 @@ func _on_click() -> void:
 				# 쏟아지기 바로 전까지 기울인 상태에서 시작 → 조금만 끌어도 나온다
 				var lip := float(_ingredient_info(held.ingredient).get("flow_start", 0.35))
 				_pour_amount = lip * 0.85
+				_pour_base = _pour_amount
+				_pour_drag = 0.0
 				_pouring.spilled_g = 0.0
 				# 붓는 동안 든 재료가 볼에 부딪혀 밀지 않게
 				held.add_collision_exception_with(_pour_bowl)
@@ -247,8 +254,11 @@ func _on_click() -> void:
 			"pan_place":
 				_place_on_pan(_pan_target(collider))
 			_:
-				_stack_release()
-				_drop()
+				if not _stack.is_empty() and hit.has("collider"):
+					_lay_out(hit_pos)
+				else:
+					_stack_release()
+					_drop()
 		return
 	if collider is DoughScript and not (collider as DoughScript).can_pick():
 		# 펼친 반죽은 들 수 없고, 다 밀었으면 빈손으로 만다
@@ -319,7 +329,7 @@ func _pan_target(collider: Variant) -> PanScript:
 		pan = collider
 	elif collider is DoughScript:
 		pan = PanScript.pan_of(collider)
-	if pan == null or bool((pan as PanScript).is_held) or (pan as PanScript).get("holder") != null:
+	if pan == null or bool((pan as PanScript).is_held) or bool((pan as PanScript).call("_in_oven")):
 		return null
 	return pan
 
@@ -613,8 +623,44 @@ func _stack_release() -> void:
 	_stack.clear()
 
 
+## 여러 개 든 성형 반죽을 철판이 아닌 곳(작업대 등)에 내려놓을 때: 겨눈 곳에 4개씩 줄 맞춰
+func _lay_out(at: Vector3) -> void:
+	var all: Array = [held] + _stack
+	var right := _yaw_basis().x
+	var fwd := -_yaw_basis().z
+	var dh: Vector3 = (held as DoughScript).half_extents
+	var step_r := maxf(dh.x, dh.z) * 2.0 + 0.012  # place_free 가 원(긴 쪽 반지름)으로 겹침을 봐서 그만큼 띄움
+	var step_f := maxf(dh.x, dh.z) * 2.0 + 0.012
+	var per_row := 4
+	var rows := ceili(float(all.size()) / float(per_row))
+	for i in all.size():
+		var d := all[i] as DoughScript
+		var col := i % per_row
+		var row := i / per_row
+		var pos := at + right * (float(col) - float(per_row - 1) * 0.5) * step_r + fwd * (float(row) - float(rows - 1) * 0.5) * step_f
+		pos.y = at.y + d.half_extents.y + 0.01
+		# 긴 쪽이 앞뒤로 오게
+		var b := _yaw_basis() * (Basis(Vector3.UP, PI * 0.5) if d.half_extents.x > d.half_extents.z else Basis.IDENTITY) * d.upright_basis
+		if d == held:
+			held = null
+			d.set_held(false)
+		else:
+			_unstack_layers(d)
+		d.freeze = false
+		d.global_transform = Transform3D(b, pos)
+		d.linear_velocity = Vector3.ZERO
+		d.angular_velocity = Vector3.ZERO
+		if not _released.has(d):
+			_released.append(d)
+	_stack.clear()
+	for d in all:
+		place_free.call_deferred(d)
+
+
 ## 든 성형 반죽(얹은 것까지)을 철판 위 빈 칸에 줄 맞춰 놓는다. 놓은 개수
 func _place_on_pan(pan: PanScript) -> int:
+	if pan == null or not is_instance_valid(held):
+		return 0
 	var all: Array = [held] + _stack
 	var ph: Vector3 = pan.half_extents
 	var yaw := Basis(Vector3.UP, pan.global_rotation.y)
@@ -669,12 +715,16 @@ func _place_on_pan(pan: PanScript) -> int:
 		else:
 			_stack.erase(d)
 			_unstack_layers(d)
-		d.freeze = false
 		d.global_transform = Transform3D(b, pos)
 		d.linear_velocity = Vector3.ZERO
 		d.angular_velocity = Vector3.ZERO
-		if not _released.has(d):
-			_released.append(d)
+		if pan.get("holder") != null:
+			# 팬 랙에 꽂힌 철판: 랙 몸통에 밀려나지 않게 철판에 붙여 둔다 (철판을 꺼내면 같이 따라옴)
+			pan.carry(d)
+		else:
+			d.freeze = false
+			if not _released.has(d):
+				_released.append(d)
 		placed += 1
 	if placed > 0:
 		Sfx.play_at(pan, Sfx.noise_burst(0.12, 0.04, 0.6), -8.0)

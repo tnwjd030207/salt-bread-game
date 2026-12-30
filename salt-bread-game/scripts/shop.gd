@@ -315,6 +315,15 @@ func start_next_day(to_title: bool = false) -> void:
 
 # ---------------------------------------------------------------- 평판·가격
 
+## 평판을 리뷰와 같은 5점 만점으로 (속으로는 0~100, 100 = 5.0)
+static func rating_of(rep: float) -> float:
+	return clampf(rep, 0.0, 100.0) / 20.0
+
+
+func rating_text() -> String:
+	return "평판 ★%.1f / 5.0" % rating_of(reputation)
+
+
 func add_reputation(score: float) -> void:
 	reputation = clampf(reputation * 0.9 + score * 0.1, 0.0, 100.0)
 
@@ -843,7 +852,7 @@ func _update_hud() -> void:
 		return
 	var state := "영업 중" if is_open else "닫힘"
 	var rent_line := "월세까지 %d일" % days_to_rent if debt == 0 else "밀린 돈 %s원" % Props.money_text(debt)
-	var status := "%d일차 · %s %s\n%s원 · %s\n오늘 %d개 판매 · %s" % [day, PHASE_NAMES.get(phase, ""), clock_text(), Props.money_text(money), state, sold_today, rent_line]
+	var status := "%d일차 · %s %s\n%s원 · %s\n오늘 %d개 판매 · %s\n%s" % [day, PHASE_NAMES.get(phase, ""), clock_text(), Props.money_text(money), state, sold_today, rent_line, rating_text()]
 	var pending := reservations.filter(func(r: Variant) -> bool: return str((r as Dictionary).get("status", "")) == "new").size()
 	if pending > 0:
 		status += "\n예약 문의 %d건 답 기다림 · 계산대 모니터" % pending
@@ -1590,7 +1599,7 @@ func _cleaning_penalty() -> void:
 		parts.append("%s %d" % [label, int(summary[label])] if int(summary[label]) > 1 else str(label))
 	cleaning_penalty = minf(float(n) * float(cl.get("penalty_per_place", 0.6)), float(cl.get("penalty_max", 4.0)))
 	reputation = clampf(reputation - cleaning_penalty, 0.0, 100.0)
-	cleaning_note = "어제 청소 안 하고 닫은 곳: %s · 평판 -%s" % [", ".join(parts), str(snappedf(cleaning_penalty, 0.1))]
+	cleaning_note = "어제 청소 안 하고 닫은 곳: %s · 평판 -%.2f" % [", ".join(parts), cleaning_penalty / 20.0]
 
 
 # ---------------------------------------------------------------- 레시피 (계산대 컴퓨터 레시피 탭)

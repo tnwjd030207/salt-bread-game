@@ -233,12 +233,13 @@ func _build_reviews() -> void:
 	for r in log:
 		total += float((r as Dictionary).get("stars", 3))
 	var avg := total / maxf(float(log.size()), 1.0)
-	_label(_body, "온라인 리뷰 · 평균 %s %.1f점 (%d개)" % [_stars(roundi(avg)), avg, log.size()] if not log.is_empty() else "온라인 리뷰", 22, Color("#2a2420"))
+	_label(_body, "온라인 리뷰 · 평균 %s %.1f / 5.0 (%d개) · 가게 %s" % [_stars(roundi(avg)), avg, log.size(), str(_shop.call("rating_text"))] if not log.is_empty() else "온라인 리뷰 · 가게 %s" % str(_shop.call("rating_text")), 22, Color("#2a2420"))
+	_label(_body, "가게 평판과 리뷰는 둘 다 5.0 만점이에요. 평판은 손님 반응이 쌓여 조금씩 움직여요.", 15, Color("#5a5f66"))
 	if log.is_empty():
 		_label(_body, "아직 리뷰가 없어요.", 17, Color("#5a5f66"))
 	for r in log:
 		var rd: Dictionary = r
-		_label(_body, "%s  %d일차\n%s" % [_stars(int(rd.get("stars", 3))), int(rd.get("day", 1)), str(rd.get("text", ""))], 17)
+		_label(_body, "%s %d.0  %d일차\n%s" % [_stars(int(rd.get("stars", 3))), clampi(int(rd.get("stars", 3)), 0, 5), int(rd.get("day", 1)), str(rd.get("text", ""))], 17)
 
 
 func _stars(n: int) -> String:
@@ -345,7 +346,7 @@ func _build_order() -> void:
 # ---------------------------------------------------------------- 알바 (모니터)
 
 func _build_staff() -> void:
-	_label(_body, "알바 구하기 · 가진 돈 %s원 · 평판 %d" % [Props.money_text(int(_shop.get("money"))), roundi(float(_shop.get("reputation")))], 22, Color("#2a2420"))
+	_label(_body, "알바 구하기 · 가진 돈 %s원 · %s" % [Props.money_text(int(_shop.get("money"))), str(_shop.call("rating_text"))], 22, Color("#2a2420"))
 	_label(_body, "한 명에 한 가지 일. 고용하면 다음 날 아침부터 출근하고, 일당은 일한 날 밤에 나가요. 숙련도가 높을수록 빠르고 정확하지만 일당이 비싸요. 중급·숙련 지원자는 평판이 오르면 와요.", 16, Color("#5a5f66"))
 	var jobs: Dictionary = _shop.call("staff_jobs")
 	var skills: Dictionary = _shop.call("skill_specs")
@@ -390,7 +391,7 @@ func _build_staff() -> void:
 			var nm := str(spec.get("name", sk))
 			var wage := int(_shop.call("wage_of", key, sk))
 			if not bool(_shop.call("skill_available", sk)):
-				_label(opts, "%s · 평판 %d부터" % [nm, int(spec.get("min_reputation", 0))], 15, Color("#9a9080"))
+				_label(opts, "%s · 평판 %.1f부터" % [nm, float(spec.get("min_reputation", 0)) / 20.0], 15, Color("#9a9080"))
 				continue
 			if hired and pend != "" and sk == pend:
 				_label(opts, "%s · %s원 (내일부터)" % [nm, Props.money_text(wage)], 15, Color("#2f6a3e"))

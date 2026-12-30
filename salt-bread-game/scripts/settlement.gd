@@ -103,7 +103,7 @@ func _build_settlement(box: VBoxContainer) -> void:
 		lines.append("팔지 못하고 남은 빵 %d개 (내일이면 딱딱해져요 · 쓰레기통에 버릴 수 있어요)" % wasted)
 	if float(shop.get("cleaning_penalty")) > 0.0:
 		lines.append(str(shop.get("cleaning_note")).replace("어제 ", ""))
-	lines.append("평판 %d점" % roundi(float(shop.get("reputation"))))
+	lines.append(str(shop.call("rating_text")))
 	_label(box, "\n".join(lines))
 
 	# 손님 반응 (많이 나온 순)
