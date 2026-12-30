@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ko">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>$GODOT_PROJECT_NAME</title>
+		<!-- 소금빵 가게 웹 페이지 틀 (Godot 기본 틀을 바탕으로, 로딩 화면만 가게 디자인으로 바꿈) -->
+		<style>
+html, body, #canvas { margin: 0; padding: 0; border: 0; }
+body { background-color: #fbf3e3; overflow: hidden; touch-action: none;
+	font-family: system-ui, "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+
+#status { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center;
+	background: linear-gradient(#fbf3e3, #efd4a6); visibility: hidden; color: #4a2e16; text-align: center; }
+#status-splash { width: min(880px, 120vw); height: auto; margin: -7rem 0 -6.5rem; }
+#status-title { font-size: clamp(2rem, 6vw, 3.2rem); font-weight: 800; letter-spacing: -0.02em; margin: 0; }
+#status-sub { margin: .4rem 0 1.6rem; color: #7a5634; font-size: 1rem; }
+#status-progress { width: min(360px, 70vw); height: 12px; border-radius: 999px; background: #e7cfa2; overflow: hidden;
+	box-shadow: inset 0 1px 2px rgba(90, 50, 10, .25); display: none; }
+#status-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #c8873e, #dca35a); border-radius: 999px; transition: width .2s; }
+#status-bar.indeterminate { width: 30%; animation: slide 1.2s ease-in-out infinite; }
+@keyframes slide { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+#status-text { margin-top: .8rem; font-size: .92rem; color: #7a5634; min-height: 1.2em; }
+#status-hint { margin-top: 2rem; font-size: .8rem; color: #9a8068; }
+#status-notice { display: none; margin: 1.2rem 2rem 0; padding: 1rem 1.2rem; border-radius: .6rem; background: #fff6e6;
+	border: 1px solid #d9a46a; color: #6a3510; line-height: 1.5; max-width: 520px; }
+		</style>
+		$GODOT_HEAD_INCLUDE
+	</head>
+	<body>
+		<canvas id="canvas">브라우저가 canvas 를 지원하지 않아요.</canvas>
+		<noscript>자바스크립트를 켜야 플레이할 수 있어요.</noscript>
+
+		<div id="status">
+			<img id="status-splash" src="$GODOT_SPLASH" alt="">
+			<h1 id="status-title">소금빵 가게</h1>
+			<p id="status-sub">새벽 5시, 오늘도 빵을 굽습니다</p>
+			<div id="status-progress"><div id="status-bar"></div></div>
+			<div id="status-text">오븐 예열 중…</div>
+			<div id="status-notice"></div>
+			<div id="status-hint">PC 브라우저(크롬·엣지) 권장 · 처음 한 번은 약 46MB 를 받아요</div>
+		</div>
+
+		<script src="$GODOT_URL"></script>
+		<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusBar = document.getElementById('status-bar');
+	const statusText = document.getElementById('status-text');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusText.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		text.split('\n').forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		let msg = '알 수 없는 문제가 생겼어요.';
+		if (err instanceof Error) {
+			msg = err.message;
+		} else if (typeof err === 'string') {
+			msg = err;
+		}
+		setStatusNotice('가게 문을 열지 못했어요. 새로고침해 보세요.\n(' + msg + ')');
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+	
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			displayFailureNotice('이 브라우저에는 게임에 필요한 기능이 없어요: ' + missing.join(', ') + '\n크롬이나 엣지 최신 버전으로 열어 주세요.');
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					const pct = Math.min(100, Math.floor(current / total * 100));
+					statusBar.classList.remove('indeterminate');
+					statusBar.style.width = pct + '%';
+					statusText.textContent = pct < 100
+						? '오븐 예열 중… ' + pct + '%  (' + (current / 1048576).toFixed(1) + ' / ' + (total / 1048576).toFixed(1) + 'MB)'
+						: '빵 굽는 중… 거의 다 됐어요';
+				} else {
+					statusBar.classList.add('indeterminate');
+					statusText.textContent = '오븐 예열 중…';
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>

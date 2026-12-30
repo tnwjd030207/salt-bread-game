@@ -11,6 +11,7 @@ var _new_button: Button
 var _new_armed := false
 var _help: Label
 var _t := 0.0
+var _bread_tex: Texture2D = preload("res://assets/brand/splash.png")
 
 
 func _ready() -> void:
@@ -147,9 +148,10 @@ func _draw() -> void:
 	draw_rect(Rect2(s.x * 0.5, shelf_y, s.x * 0.5, 18), Color("#a8743f"))
 	draw_rect(Rect2(s.x * 0.5, shelf_y + 18, s.x * 0.5, 6), Color("#7d5228"))
 	# 소금빵 세 개 (가운데 것이 크게)
-	_draw_bread(Vector2(s.x * 0.62, shelf_y - 40), 120.0, -0.06)
-	_draw_bread(Vector2(s.x * 0.88, shelf_y - 40), 120.0, 0.05)
-	_draw_bread(Vector2(s.x * 0.75, shelf_y - 70 + sin(_t * 1.2) * 3.0), 190.0, 0.0)
+	# 아이콘과 같은 소금빵 그림 (assets/brand/splash.png, 바닥이 그림 높이 0.6 에 있음)
+	_draw_bread(Vector2(s.x * 0.6, shelf_y + 3), 125.0, -0.06)
+	_draw_bread(Vector2(s.x * 0.9, shelf_y + 3), 125.0, 0.05)
+	_draw_bread(Vector2(s.x * 0.75, shelf_y + 3 + sin(_t * 1.2) * 2.0), 210.0, 0.0)
 	# 김 (천천히 올라감)
 	for k in 3:
 		var phase := fmod(_t * 0.25 + k / 3.0, 1.0)
@@ -158,36 +160,12 @@ func _draw() -> void:
 		draw_circle(Vector2(x, y), 22.0 + phase * 18.0, Color(1, 1, 1, 0.35 * (1.0 - phase)))
 
 
-## 옆에서 본 소금빵: 가운데가 통통한 초승달 + 비스듬한 결 + 가운데 소금 몇 알
+## 소금빵 그림 하나. c: 바닥 가운데, w: 빵 폭(픽셀), tilt: 기울기
 func _draw_bread(c: Vector2, w: float, tilt: float) -> void:
-	var h := w * 0.42
-	var pts := PackedVector2Array()
-	var n := 40
-	for i in n + 1:
-		var t := float(i) / n
-		var x := (t - 0.5) * w
-		var top_y := -pow(sin(PI * t), 0.55) * h
-		pts.append(Vector2(x, top_y - pow(2.0 * t - 1.0, 2.0) * h * 0.12))
-	for i in range(n, -1, -1):
-		var t := float(i) / n
-		pts.append(Vector2((t - 0.5) * w * 1.04, h * 0.08))
-	var xf := Transform2D(tilt, c)
-	# 바닥 그림자와 버터에 튀겨진 테두리
-	draw_set_transform_matrix(xf)
-	draw_rect(Rect2(-w * 0.55, h * 0.06, w * 1.1, h * 0.08), Color(0.35, 0.2, 0.08, 0.25))
-	draw_colored_polygon(pts, Color("#c8873e"))
-	# 위쪽 밝은 면
-	var hi := PackedVector2Array()
-	for p in pts:
-		hi.append(Vector2(p.x * 0.86, p.y * 0.8 - h * 0.08))
-	draw_colored_polygon(hi.slice(0, n + 1) + PackedVector2Array([Vector2(w * 0.43, -h * 0.05), Vector2(-w * 0.43, -h * 0.05)]), Color("#dca35a"))
-	# 결 (비스듬한 줄)
-	for k in 5:
-		var x0 := (float(k) - 2.0) * w * 0.17
-		draw_line(Vector2(x0 - w * 0.05, -h * 0.9 * pow(sin(PI * (0.5 + x0 / w)), 0.55)), Vector2(x0 + w * 0.07, h * 0.02),
-			Color("#9a5f26"), maxf(w * 0.018, 2.0))
-	# 소금 (가운데만)
-	var salt := [Vector2(-0.06, -0.93), Vector2(0.02, -0.97), Vector2(0.08, -0.9), Vector2(-0.01, -0.86), Vector2(0.05, -0.99)]
-	for sp: Vector2 in salt:
-		draw_rect(Rect2(Vector2(sp.x * w, sp.y * h) - Vector2.ONE * w * 0.012, Vector2.ONE * w * 0.024), Color("#fffdf8"))
+	if _bread_tex == null:
+		return
+	# splash.png(640×360) 안에서 빵 폭은 0.62×360 픽셀, 바닥은 높이의 0.6
+	var size := Vector2(640.0, 360.0) * (w / (0.62 * 360.0))
+	draw_set_transform(c, tilt, Vector2.ONE)
+	draw_texture_rect(_bread_tex, Rect2(Vector2(-size.x * 0.5, -size.y * 0.6), size), false)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
