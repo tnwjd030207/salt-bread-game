@@ -735,6 +735,24 @@ func bread_info() -> Dictionary:
 	}
 
 
+## 냉동실에 넣을 때: 성형을 마친 반죽 상태
+func freeze_data() -> Dictionary:
+	var d := portion(1.0)
+	d["butter_g"] = butter_g
+	d["frozen"] = true
+	return d
+
+
+## 냉동실에서 꺼낼 때: spawn 한 덩어리를 다 만 모양으로 되돌린다
+func thaw(data: Dictionary) -> void:
+	flatten = 1.0
+	butter_g = float(data.get("butter_g", 0.0))
+	roll = 1.0
+	rolled = true
+	rolling_now = false
+	_rebuild()
+
+
 ## 다 구운 빵인지 (진열·판매 대상)
 func is_bread() -> bool:
 	return baked_sec > 0.0

@@ -49,16 +49,51 @@ var _mouth: MeshInstance3D
 var _blink := 2.0
 var _idle_t := 0.0
 
+## 예약 손님이면 shop.reservations 의 항목 (빵은 이미 준비돼 있음)
+var reservation: Dictionary = {}
+## 손님 종류 (data customer_types): normal hurry regular picky, 나이대: student adult elder
+var ctype := "normal"
+var age := "adult"
+var _type_spec: Dictionary = {}
+var _drink := false
+## 계산 뒤 받아야 하는 것: "bag" / "plate" / "drink"
+var _need: Array = []
+var _assigned: Dictionary = {}  ## 종류 -> 만들어 둔 물건 (계산대·커피머신이 만듦)
+var _hand_timer := 0.0
+## 표정 -1(찡그림) ~ 1(웃음)
+var _mood := 0.0
+var _mood_goal := 0.0
+var _mouth_l: Node3D
+var _mouth_r: Node3D
+var _brows: Array[Node3D] = []
+var _wallet: Node3D
+var _wallet_t := 0.0
+var _bow_t := 0.0
+var _browse_t := 0.0
+var _hunch := 0.0
+var _carry_plate: Node3D
+var _cup: Node3D
+var _say_later := ""
+
 
 func _ready() -> void:
 	_rng.seed = seed_value
 	sync_to_physics = false
 	set_meta("fixture_name", "손님")
 	var c: Dictionary = shop.call("cfg")
-	_speed = float(c.get("walk_speed", 1.1)) * _rng.randf_range(0.85, 1.15)
+	_pick_type()
+	_speed = float(c.get("walk_speed", 1.1)) * _rng.randf_range(0.85, 1.15) * float(_type_spec.get("speed", 1.0))
+	if age == "elder":
+		_speed *= 0.8
 	var want: Array = c.get("want_count", [1, 3])
-	_want = _rng.randi_range(int(want[0]), int(want[1]))
+	_want = _rng.randi_range(int(want[0]), int(want[1])) + int(_type_spec.get("want_bonus", 0))
 	eat_in = _rng.randf() < float(c.get("eat_in_chance", 0.4))
+	_drink = bool(shop.call("owns", "coffee_machine")) and _rng.randf() < float(GameData.section("coffee").get("drink_chance", 0.4))
+	if not reservation.is_empty():
+		eat_in = false
+		_drink = false
+		ctype = "normal"
+	set_meta("logic", self)
 	_build_body(c)
 
 	var shape := CapsuleShape3D.new()
@@ -74,6 +109,13 @@ func _ready() -> void:
 	var spread := float(c.get("display_spread", 0.5))
 	var spot := _v(c, "display_spot") + Vector3(_rng.randf_range(-spread, spread), 0, _rng.randf_range(0.0, 0.25))
 	_path = [_v(c, "entrance"), spot]
+	if not reservation.is_empty():
+		# 예약 손님: 진열대를 안 들르고 바로 계산 줄로
+		_path = [_v(c, "entrance")]
+		_state = "to_queue_reserved"
+	var greet: Array = _type_spec.get("greet", [])
+	if not greet.is_empty() and reservation.is_empty():
+		_say_later = str(greet[_rng.randi_range(0, greet.size() - 1)])
 
 
 func _v(c: Dictionary, key: String) -> Vector3:
@@ -91,33 +133,157 @@ func bread_count() -> int:
 
 
 func total_price() -> int:
-	return breads.size() * int(shop.call("unit_price"))
+	return breads.size() * int(shop.call("unit_price")) + (int(shop.call("drink_price")) if _drink else 0)
+
+
+func wants_eat_in() -> bool:
+	return eat_in
+
+
+func wants_drink() -> bool:
+	return _drink
+
+
+func score_bonus() -> float:
+	return float(_type_spec.get("score_bonus", 0))
+
+
+## 계산을 마치고 kind("bag"/"plate"/"drink")를 아직 못 받았고, 만들어 둔 것도 없는지
+func needs(kind: String) -> bool:
+	if _state != "wait_hand" and _state != "to_pickup":
+		return false
+	if not _need.has(kind):
+		return false
+	var a: Variant = _assigned.get(kind)
+	return a == null or not is_instance_valid(a)
+
+
+## 계산대·커피머신이 이 손님 몫으로 물건을 만들었을 때
+func assign(kind: String, item: Node) -> void:
+	_assigned[kind] = item
+
+
+func receipt_text() -> String:
+	var t := "빵 %d개" % breads.size()
+	if _drink:
+		t += " + 아메리카노"
+	return t
+
+
+## 플레이어가 물건을 들고 손님을 볼 때 (player.gd 가 meta "logic" 으로 부름)
+func get_action(held: Object, _hit_pos: Vector3) -> String:
+	if held == null or not (held as Node).has_meta("service_kind"):
+		return ""
+	if _state != "wait_hand" and _state != "to_pickup":
+		return ""
+	return "클릭: 건네기"
+
+
+func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
+	if held == null or not (held as Node).has_meta("service_kind"):
+		return {}
+	if _state != "wait_hand" and _state != "to_pickup":
+		return {}
+	if receive(held as Node):
+		return {"take": true}
+	return {}
+
+
+## 봉투·접시·커피를 받는다. 맞는 게 아니면 한마디 하고 false
+func receive(item: Node) -> bool:
+	var kind := str(item.get_meta("service_kind"))
+	if not _need.has(kind):
+		if _need.has("bag") and kind == "plate":
+			say(str(shop.call("pick_line", "want_bag")))
+		elif _need.has("plate") and kind == "bag":
+			say(str(shop.call("pick_line", "want_plate")))
+		else:
+			say(str(shop.call("pick_line", "wrong_item")))
+		return false
+	_need.erase(kind)
+	if kind == "bag" or kind == "plate":
+		get_tree().call_group("tutorial", "on_event", "handed")
+	Sfx.play_at(self, Sfx.paper(), -12.0, 1.2)
+	match kind:
+		"bag":
+			_bag.visible = true
+		"plate":
+			_show_plate()
+		"drink":
+			_cup.visible = true
+	item.queue_free()
+	if _need.is_empty():
+		_all_received()
+	return true
 
 
 ## 계산이 끝남. lines: 손님 반응 (한마디씩), seat: 잡힌 자리 (비었으면 포장)
 func paid(lines: Array, seat: Dictionary) -> void:
 	_review_lines = lines
-	if seat.is_empty():
-		# 포장: 바로 한마디씩 말하고 나간다
-		var said: Array = []
-		if eat_in:
-			said.append(str(shop.call("pick_line", "no_seat")))
-		said.append_array(lines)
-		say_lines(said)
-		_state = "leave_wait"
-		_timer = 1.2 + 2.4 * float(said.size() - 1)
-		return
 	_seat = seat
-	say_lines([str(shop.call("pick_line", "eat_in"))])
-	_bag.visible = false
-	_tray.visible = true
+	# 쟁반은 계산대에 내려놓고, 지갑을 꺼내 계산한 뒤 옆에서 봉투·접시를 기다린다
+	_tray.visible = false
+	_wallet_t = 1.4
+	_need = ["plate" if not seat.is_empty() else "bag"]
+	if _drink:
+		_need.append("drink")
+	var said: Array = []
+	if eat_in and seat.is_empty():
+		said.append(str(shop.call("pick_line", "no_seat")))
+	elif not seat.is_empty():
+		said.append(str(shop.call("pick_line", "eat_in")))
+	if not said.is_empty():
+		say_lines(said)
+	_hand_timer = float(GameData.section("service").get("wait_hand_sec", 45.0)) * float(_type_spec.get("patience", 1.0))
+	shop.call("join_pickup", self)
+	_state = "to_pickup"
+	_path = [_pickup_goal()]
+
+
+func _pickup_goal() -> Vector3:
+	var s := GameData.section("service")
+	var idx := maxi(int(shop.call("pickup_index", self)), 0)
+	return GameData.vec3(s.get("pickup_spot"), Vector3(0.7, 0, 4.75)) + GameData.vec3(s.get("pickup_step"), Vector3(0, 0, 0.55)) * float(idx)
+
+
+## 다 받았다: 고개 숙여 인사하고, 매장 손님은 자리로, 포장 손님은 한마디 하고 나간다
+func _all_received() -> void:
+	shop.call("leave_pickup", self)
+	_bow_t = 1.0
+	if not reservation.is_empty():
+		reservation["status"] = "done"
+	if _seat.is_empty():
+		var said: Array = [str(shop.call("pick_line", "thanks"))]
+		said.append_array(_review_lines)
+		say_lines(said)
+		_set_mood_from_review()
+		_state = "leave_wait"
+		_timer = 1.4 + 2.4 * float(said.size() - 1)
+		return
+	say(str(shop.call("pick_line", "thanks")))
+	_state = "to_seat_wait"
+	_timer = 0.9
+
+
+func _set_mood_from_review() -> void:
+	if _review_lines.is_empty():
+		return
+	var good: Array = GameData.section("reactions").get("good", [])
+	_mood_goal = 1.0 if good.has(_review_lines[0]) else -0.8
+
+
+## 접시를 받아 들고 자리로 (접시에 산 빵 모형)
+func _show_plate() -> void:
+	_carry_plate.visible = true
+	for ch in _carry_plate.get_children():
+		if ch.has_meta("bread"):
+			ch.queue_free()
 	for i in mini(breads.size(), 3):
 		var tb := _bread_mesh(breads[i])
-		tb.position = Vector3((float(i) - 1.0) * 0.065, 0.008, 0)
+		tb.position = Vector3((float(i) - 1.0) * 0.065, 0.012, 0)
 		tb.rotation.y = PI * 0.5
-		_tray.add_child(tb)
-	_state = "to_seat"
-	_path = [seat["lane"], seat["approach"], seat["pos"]]
+		tb.set_meta("bread", true)
+		_carry_plate.add_child(tb)
 
 
 ## 여러 마디를 차례로 말한다 (말풍선 + 화면 알림)
@@ -146,6 +312,10 @@ func say(line: String) -> void:
 
 func _physics_process(delta: float) -> void:
 	var c: Dictionary = shop.call("cfg") if is_instance_valid(shop) else {}
+	if _state == "wait_hand":
+		var pg := _pickup_goal()
+		if pg.distance_to(global_position) > 0.03:
+			_path = [pg]
 	if _state == "queue":
 		var idx := int(shop.call("queue_index", self))
 		var goal := _v(c, "queue_start") + _v(c, "queue_step") * float(maxi(idx, 0))
@@ -153,6 +323,7 @@ func _physics_process(delta: float) -> void:
 			_path = [goal]
 	var moving := _move(delta)
 	_animate(delta, moving)
+	_animate_detail(delta)
 	_footstep(delta)
 
 	if _speech_time > 0.0:
@@ -169,7 +340,37 @@ func _physics_process(delta: float) -> void:
 	match _state:
 		"to_display":
 			_state = "browse"
-			_timer = _rng.randf_range(1.2, 2.2)
+			_timer = _rng.randf_range(1.8, 3.2)
+			if _say_later != "":
+				say(_say_later)
+				_say_later = ""
+		"to_queue_reserved":
+			if str(reservation.get("status", "")) == "ready":
+				breads = reservation.get("breads", [])
+				say(str(shop.call("pick_line", "reserve_ok")))
+				_state = "queue"
+				_timer = float(c.get("wait_pay_sec", 60.0)) * 1.5
+				shop.call("join_queue", self)
+			else:
+				reservation["status"] = "failed"
+				_mood_goal = -1.0
+				say(str(shop.call("add_complaint", "reserve_fail")))
+				_leave()
+		"to_pickup":
+			_state = "wait_hand"
+		"wait_hand":
+			_face(Vector3(0, 0, -1), delta)
+			_hand_timer -= delta
+			if _hand_timer <= 0.0:
+				shop.call("leave_pickup", self)
+				_mood_goal = -1.0
+				say(str(shop.call("add_complaint", "no_hand")))
+				_leave()
+		"to_seat_wait":
+			_timer -= delta
+			if _timer <= 0.0:
+				_state = "to_seat"
+				_path = [_seat["lane"], _seat["approach"], _seat["pos"]]
 		"browse":
 			_face(Vector3(0, 0, -1), delta)
 			_timer -= delta
@@ -190,6 +391,7 @@ func _physics_process(delta: float) -> void:
 			_timer -= delta
 			if _timer <= 0.0:
 				shop.call("leave_queue", self)
+				_mood_goal = -1.0
 				var line := str(shop.call("add_complaint", "waited"))
 				say(line)
 				_leave()
@@ -218,6 +420,7 @@ func _sit_down() -> void:
 	if _col != null:
 		_col.disabled = true  # 앉아 있는 동안 플레이어를 밀지 않게
 	_tray.visible = false
+	_carry_plate.visible = false
 	# 테이블 위 접시와 빵 (실제로 산 빵의 구운 색)
 	_plate = Node3D.new()
 	_plate.position = Vector3(0, float(shop.call("cfg").get("table_top_y", 0.755)), 0.3)
@@ -261,6 +464,7 @@ func _eat(delta: float) -> void:
 		_review_wait -= delta
 		if _review_wait <= 0.0:
 			say_lines(_review_lines)
+			_set_mood_from_review()
 	# 앞에서부터 빵이 줄어든다
 	var eaten := clampf(1.0 - _timer / maxf(_eat_total, 0.01), 0.0, 1.0) * float(_plate_breads.size())
 	for i in _plate_breads.size():
@@ -290,14 +494,14 @@ func _try_take(first: bool = true) -> void:
 	var got: Array = display.call("take_for_customer", _want) if display != null else []
 	if not got.is_empty():
 		breads = got
-		_bag.visible = true
+		_show_tray()
 		Sfx.play_at(self, Sfx.noise_burst(0.12, 0.02, 0.6), -12.0)
 		_state = "queue"
-		_timer = float(shop.call("cfg").get("wait_pay_sec", 60.0))
+		_timer = float(shop.call("cfg").get("wait_pay_sec", 60.0)) * float(_type_spec.get("patience", 1.0))
 		shop.call("join_queue", self)
 	elif first:
 		_state = "wait_bread"
-		_timer = float(shop.call("cfg").get("wait_display_sec", 15.0))
+		_timer = float(shop.call("cfg").get("wait_display_sec", 15.0)) * float(_type_spec.get("patience", 1.0))
 
 
 func _leave() -> void:
@@ -345,8 +549,8 @@ func _animate(delta: float, moving: bool) -> void:
 		_knees[i].rotation.x = lerpf(lerpf(_knees[i].rotation.x, knee_goal, k), PI * 0.5, _sit_amount)
 	for i in _arms.size():
 		var target := -swing * 0.8 * (1.0 if i == 0 else -1.0)
-		if i == 1 and (_bag.visible or _tray.visible):
-			target = -0.9 if _tray.visible else 0.0  # 쟁반은 앞으로 들고, 봉투 든 손은 덜 흔든다
+		if i == 1 and (_bag.visible or _tray.visible or _carry_plate.visible):
+			target = -0.9 if (_tray.visible or _carry_plate.visible) else 0.0  # 쟁반은 앞으로 들고, 봉투 든 손은 덜 흔든다
 		if _sitting:
 			target = -0.7
 			if i == 0 and _state == "eating":
@@ -355,6 +559,8 @@ func _animate(delta: float, moving: bool) -> void:
 	# 쟁반은 팔이 기울어도 수평으로
 	if _tray.visible:
 		_tray.rotation.x = -_arms[1].rotation.x
+	if _carry_plate != null and _carry_plate.visible:
+		_carry_plate.rotation.x = -_arms[1].rotation.x
 	_idle_t += delta
 	if _body != null:
 		# 걸을 때 위아래로 살짝, 서 있을 땐 숨쉬듯
@@ -398,6 +604,8 @@ func _build_body(c: Dictionary) -> void:
 	var skin_c := _pick_color(c, "skin_colors", "#e8c3a4")
 	var skin := Props.mi_("skin", skin_c)
 	var hair_c := _pick_color(c, "hair_colors", "#2a2a2a")
+	if age == "elder":
+		hair_c = Color(["#b9b4ad", "#d8d4cc", "#8f8a84", "#e6e2da"][_rng.randi() % 4])
 	var hair := Props.mi_("sleeve", hair_c)
 	var shoe := Props.mi_("rubber", _pick_color(c, "shoe_colors", "#3a3a3a"))
 	var sole := Props.mi_("plastic_white")
@@ -407,6 +615,10 @@ func _build_body(c: Dictionary) -> void:
 	var jacket := Props.mi_("sleeve", _pick_color(c, "jacket_colors", "#6b5a48"))
 	var short_sleeve := not has_jacket and _rng.randf() < 0.35
 	var height := _rng.randf_range(0.94, 1.06)
+	if age == "student":
+		height = _rng.randf_range(0.88, 0.97)
+	elif age == "elder":
+		height = _rng.randf_range(0.9, 1.0)
 	_height = height
 	var build := _rng.randf_range(0.92, 1.1)  # 체격 (옆으로)
 	var body := Node3D.new()
@@ -486,14 +698,20 @@ func _build_body(c: Dictionary) -> void:
 		Props.box(eye, Vector3(0.032, 0.02, 0.006), Vector3.ZERO, Props.mi_("plastic_white"), 0.004)
 		Props.box(eye, Vector3(0.016, 0.018, 0.006), Vector3(0, -0.001, 0.003), dark, 0.004)
 		_eyes.append(eye)
-		Props.box(hd, Vector3(0.038, 0.009, 0.008), Vector3(side * 0.048, 0.165, 0.106), hair, 0.003, Vector3(0, 0, -side * _rng.randf_range(-6.0, 10.0)))
+		var brow := Node3D.new()
+		brow.position = Vector3(side * 0.048, 0.165, 0.106)
+		hd.add_child(brow)
+		Props.box(brow, Vector3(0.038, 0.009, 0.008), Vector3.ZERO, hair, 0.003, Vector3(0, 0, -side * _rng.randf_range(-6.0, 10.0)))
+		_brows.append(brow)
 		if _rng.randf() < 0.5:
 			Props.box(hd, Vector3(0.03, 0.018, 0.004), Vector3(side * 0.06, 0.085, 0.106), Props.mi_("skin", skin_c.lerp(Color("#e08a7a"), 0.35)), 0.006)  # 볼
 	Props.box(hd, Vector3(0.026, 0.045, 0.028), Vector3(0, 0.1, 0.115), skin, 0.01)  # 코
 	_mouth = Props.box(hd, Vector3(0.05, 0.012, 0.008), Vector3(0, 0.055, 0.106), lip, 0.004)
 
 	# 머리 모양 (짧은 머리 / 긴 머리 / 묶은 머리 / 모자)
-	var style := _rng.randi_range(0, 3)
+	var style := _rng.randi_range(0, 5)
+	if age == "elder" and _rng.randf() < 0.4:
+		style = 6
 	Props.box(hd, Vector3(0.218, 0.075, 0.232), Vector3(0, 0.235, -0.005), hair, 0.035)  # 정수리
 	Props.box(hd, Vector3(0.218, 0.17, 0.05), Vector3(0, 0.16, -0.098), hair, 0.02)  # 뒤
 	for side: float in [-1.0, 1.0]:
@@ -513,6 +731,17 @@ func _build_body(c: Dictionary) -> void:
 			var cap := Props.mi_("sleeve", _pick_color(c, "cap_colors", "#2d4a6b"))
 			Props.box(hd, Vector3(0.23, 0.09, 0.24), Vector3(0, 0.255, -0.005), cap, 0.04)
 			Props.box(hd, Vector3(0.19, 0.012, 0.1), Vector3(0, 0.215, 0.15), cap, 0.005, Vector3(-8, 0, 0))
+		4:  # 단발: 턱선까지 둥글게
+			Props.box(hd, Vector3(0.235, 0.2, 0.08), Vector3(0, 0.1, -0.09), hair, 0.03)
+			for side: float in [-1.0, 1.0]:
+				Props.box(hd, Vector3(0.035, 0.19, 0.15), Vector3(side * 0.112, 0.1, -0.01), hair, 0.015)
+			Props.box(hd, Vector3(0.21, 0.045, 0.035), Vector3(0, 0.205, 0.1), hair, 0.015, Vector3(-20, 0, 0))
+		5:  # 파마: 동글동글
+			for i in 14:
+				var a := float(i) / 14.0 * TAU
+				Props.box(hd, Vector3(0.06, 0.06, 0.06), Vector3(cos(a) * 0.1, 0.2 + 0.03 * sin(a * 3.0), sin(a) * 0.1 - 0.01), hair, 0.025)
+		6:  # 정수리가 휑한 짧은 머리
+			Props.box(hd, Vector3(0.2, 0.05, 0.2), Vector3(0, 0.235, -0.005), Props.mi_("skin", skin_c), 0.03)
 	if _rng.randf() < float(c.get("glasses_chance", 0.25)):
 		var frame := Props.mi_("plastic_dark")
 		for side: float in [-1.0, 1.0]:
@@ -522,6 +751,13 @@ func _build_body(c: Dictionary) -> void:
 			Props.box(hd, Vector3(0.005, 0.005, 0.11), Vector3(side * 0.103, 0.145, 0.06), frame, 0.002)
 		Props.box(hd, Vector3(0.02, 0.005, 0.006), Vector3(0, 0.145, 0.115), frame, 0.002)
 
+	_build_extras(c, hd, body, hair, skin_c)
+	if _rng.randf() < 0.22 and age != "elder":
+		# 치마
+		Props.box(body, Vector3(0.38, 0.3, 0.27), Vector3(0, 0.76, 0), Props.mi_("sleeve", _pick_color(c, "pants_colors", "#2f3640").lightened(0.15)), 0.04)
+	if age == "student" and _rng.randf() < 0.5:
+		# 후드 모자 (등 뒤로)
+		Props.box(body, Vector3(0.24, 0.12, 0.1), Vector3(0, 1.47, -0.12), sleeve, 0.04)
 	# 크로스백
 	if _rng.randf() < float(c.get("bag_chance", 0.3)):
 		var leather := Props.mi_("sleeve", _pick_color(c, "bag_colors", "#7a5236"))
@@ -575,3 +811,156 @@ func _footstep(_delta: float) -> void:
 		_step_acc = 0.0
 		_step_i += 1
 		Sfx.play_at(self, Sfx.step(_step_i % 4), -20.0, _rng.randf_range(1.0, 1.25))
+
+
+# ---------------------------------------------------------------- 손님 종류·나이대
+
+func _pick_type() -> void:
+	var types := GameData.section("customer_types")
+	var rep := float(shop.get("reputation")) / 100.0
+	var weights := {}
+	var total := 0.0
+	for k in types:
+		if not (types[k] is Dictionary):
+			continue
+		var w := float((types[k] as Dictionary).get("chance", 0.0))
+		if k == "regular":
+			w *= rep * 1.5  # 평판이 높을수록 단골이 자주 온다
+		weights[k] = w
+		total += w
+	var pick := _rng.randf() * total
+	for k in weights:
+		pick -= float(weights[k])
+		if pick <= 0.0:
+			ctype = str(k)
+			break
+	_type_spec = types.get(ctype, {})
+	var ages: Dictionary = types.get("ages", {"adult": 1.0})
+	var at := 0.0
+	for k in ages:
+		at += float(ages[k])
+	var ap := _rng.randf() * at
+	for k in ages:
+		ap -= float(ages[k])
+		if ap <= 0.0:
+			age = str(k)
+			break
+
+
+## 진열대에서 고른 빵을 쟁반에 담아 든다
+func _show_tray() -> void:
+	_tray.visible = true
+	for ch in _tray.get_children():
+		if ch.has_meta("bread"):
+			ch.queue_free()
+	for i in mini(breads.size(), 4):
+		var tb := _bread_mesh(breads[i])
+		tb.position = Vector3((float(i % 2) - 0.5) * 0.09, 0.012, (float(i / 2) - 0.5) * 0.1)
+		tb.rotation.y = PI * 0.5 + _rng.randf_range(-0.2, 0.2)
+		tb.set_meta("bread", true)
+		_tray.add_child(tb)
+
+
+## 동작·표정 (매 프레임 _animate 뒤에): 고르며 숙이기·가리키기, 지갑, 인사, 웃음·찡그림
+func _animate_detail(delta: float) -> void:
+	var k := clampf(delta * 6.0, 0.0, 1.0)
+	_browse_t += delta
+	var browsing := _state == "browse" or _state == "wait_bread"
+	# 몸 숙이기: 고를 때·인사할 때, 어르신은 늘 살짝 굽음
+	var pitch := _hunch
+	if browsing:
+		pitch += 0.05 + 0.02 * sin(_browse_t * 1.3)
+	if _bow_t > 0.0:
+		_bow_t -= delta
+		pitch += 0.2 * sin(clampf(1.0 - _bow_t, 0.0, 1.0) * PI)
+	if _body != null and not _sitting:
+		_body.rotation.x = lerpf(_body.rotation.x, pitch, k)
+	if _head != null:
+		var head_pitch := 0.4 if browsing else (0.35 * sin(clampf(1.0 - _bow_t, 0.0, 1.0) * PI) if _bow_t > 0.0 else 0.0)
+		_head.rotation.x = lerpf(_head.rotation.x, head_pitch, k)
+	# 고를 때 오른손으로 빵을 가리킨다
+	if browsing and _arms.size() > 0 and fmod(_browse_t, 3.0) < 1.4:
+		_arms[0].rotation.x = lerpf(_arms[0].rotation.x, -1.25, k)
+	# 계산할 때 지갑을 꺼낸다
+	if _wallet != null:
+		if _wallet_t > 0.0:
+			_wallet_t -= delta
+			_wallet.visible = true
+			if _arms.size() > 0:
+				_arms[0].rotation.x = lerpf(_arms[0].rotation.x, -1.1, k)
+		else:
+			_wallet.visible = false
+	# 표정
+	_mood = lerpf(_mood, _mood_goal, clampf(delta * 3.0, 0.0, 1.0))
+	if _mouth_l != null:
+		_mouth_l.rotation.z = -0.5 * _mood
+		_mouth_r.rotation.z = 0.5 * _mood
+	for i in _brows.size():
+		var side := -1.0 if i == 0 else 1.0
+		_brows[i].rotation.z = side * 0.35 * minf(_mood, 0.0)
+		_brows[i].position.y = 0.165 + 0.006 * maxf(_mood, 0.0)
+
+
+## 나이대·종류에 따른 겉모습 (몸을 만든 뒤 덧붙임)
+func _build_extras(c: Dictionary, hd: Node3D, body: Node3D, hair: Material, skin_c: Color) -> void:
+	var lip := Props.mi_("skin", skin_c.darkened(0.25).lerp(Color("#b5615a"), 0.35))
+	# 입꼬리 (웃으면 올라가고 찡그리면 내려감)
+	for side: float in [-1.0, 1.0]:
+		var corner := Node3D.new()
+		corner.position = Vector3(side * 0.025, 0.055, 0.106)
+		hd.add_child(corner)
+		Props.box(corner, Vector3(0.016, 0.01, 0.008), Vector3(side * 0.007, 0, 0), lip, 0.003)
+		if side < 0.0:
+			_mouth_l = corner
+		else:
+			_mouth_r = corner
+	# 지갑 (계산할 때 오른손에)
+	_wallet = Node3D.new()
+	_wallet.position = Vector3(0, -0.66, 0.05)
+	_arms[0].add_child(_wallet)
+	Props.box(_wallet, Vector3(0.1, 0.02, 0.07), Vector3.ZERO, Props.mi_("rubber", ["#5a3a24", "#1f1f1f", "#8a2a2a"][_rng.randi() % 3]), 0.006)
+	_wallet.visible = false
+	# 커피 (받으면 왼손에)
+	_cup = Node3D.new()
+	_cup.position = Vector3(0, -0.66, 0.06)
+	_arms[0].add_child(_cup)
+	Props.cyl(_cup, 0.038, 0.1, Vector3(0, 0.03, 0), Props.mi_("paper", "#f4efe4"), Vector3.ZERO, 16)
+	Props.cyl(_cup, 0.04, 0.012, Vector3(0, 0.085, 0), Props.mi_("plastic_dark"), Vector3.ZERO, 16)
+	Props.cyl(_cup, 0.039, 0.035, Vector3(0, 0.035, 0), Props.mi_("kraft"), Vector3.ZERO, 16)
+	_cup.visible = false
+	# 접시 (매장 손님이 받아 듦)
+	_carry_plate = Node3D.new()
+	_carry_plate.position = Vector3(0, -0.66, 0.16)
+	_arms[1].add_child(_carry_plate)
+	Props.cyl(_carry_plate, 0.11, 0.008, Vector3.ZERO, Props.mi_("plastic_white"), Vector3.ZERO, 28)
+	_carry_plate.visible = false
+	match age:
+		"student":
+			# 책가방 (등)
+			var bag_c := Props.mi_("sleeve", ["#2d4a6b", "#7a2e2e", "#3d6b4a", "#d9822b"][_rng.randi() % 4])
+			Props.box(body, Vector3(0.3, 0.36, 0.13), Vector3(0, 1.18, -0.17), bag_c, 0.04)
+			Props.box(body, Vector3(0.22, 0.12, 0.04), Vector3(0, 1.08, -0.245), bag_c, 0.02)
+			for side: float in [-1.0, 1.0]:
+				Props.box(body, Vector3(0.035, 0.36, 0.015), Vector3(side * 0.1, 1.24, 0.115), bag_c, 0.005)
+		"elder":
+			_hunch = 0.06
+			# 지팡이 (왼손)
+			var cane := Node3D.new()
+			cane.position = Vector3(0, -0.62, 0.02)
+			_arms[1].add_child(cane)
+			Props.cyl(cane, 0.012, 0.78, Vector3(0, -0.36, 0.05), Props.mi_("wood", "#4a2e1c"), Vector3(-6, 0, 0), 10)
+			Props.box(cane, Vector3(0.025, 0.025, 0.1), Vector3(0, 0.02, 0.03), Props.mi_("wood", "#4a2e1c"), 0.01)
+			# 흰머리 띠
+			Props.box(hd, Vector3(0.224, 0.03, 0.236), Vector3(0, 0.2, -0.005), Props.mi_("sleeve", "#d8d4cc"), 0.012)
+		"adult":
+			if ctype == "hurry" or _rng.randf() < 0.3:
+				# 서류가방 (왼손) + 넥타이
+				var case_n := Node3D.new()
+				case_n.position = Vector3(0, -0.7, 0)
+				_arms[1].add_child(case_n)
+				Props.box(case_n, Vector3(0.32, 0.22, 0.07), Vector3(0, -0.1, 0), Props.mi_("rubber", "#2b2420"), 0.01)
+				Props.box(case_n, Vector3(0.08, 0.03, 0.02), Vector3(0, 0.025, 0), Props.mi_("rubber", "#2b2420"), 0.006)
+				Props.box(body, Vector3(0.04, 0.26, 0.01), Vector3(0, 1.3, 0.114), Props.mi_("sleeve", ["#7a2e2e", "#2d4a6b", "#3d3d3d"][_rng.randi() % 3]), 0.004)
+	# 단골은 가게 쿠폰 도장 카드를 목에 (작은 표시)
+	if ctype == "regular":
+		Props.box(body, Vector3(0.06, 0.04, 0.006), Vector3(0.1, 1.33, 0.115), Props.mi_("plastic", "#d9822b"), 0.004)

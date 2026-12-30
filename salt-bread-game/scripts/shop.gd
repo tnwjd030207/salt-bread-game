@@ -33,6 +33,16 @@ var stock: Dictionary = {}  ## 재료 id -> [{"g": 그램, "exp": 마지막으�
 var bankrupt := false
 ## 아침에 보여 줄 소식 (월세 냄, 독촉장, 압류, 버린 재료…)
 var morning_news: Array = []
+## 산 기구·도구 id (data equipment), 고용한 알바 일 (data staff.jobs), 광고 [{kind, until_day}]
+var owned: Array = []
+var hired: Array = []
+## 오늘 정산 화면에서 새로 고용한 알바 (아직 일을 안 했으니 이번엔 일당을 안 냄)
+var new_hires: Array = []
+var ads: Array = []
+## 냉동실에 넣어 둔 성형 반죽 데이터 (dough_item.freeze_data)
+var freezer: Array = []
+## 온라인 리뷰 기록 (모니터에서 봄) [{day, stars, text}], 최근 것만
+var review_log: Array = []
 
 # ---- 오늘만
 var phase := "prep"
@@ -54,6 +64,14 @@ var _warned_empty: Dictionary = {}
 var _settlement: CanvasLayer
 var _hud_timer := 0.0
 var _prep_hint_shown := false
+## 오늘 예약 주문 [{id, count, pickup_min, status, age, breads, spawned}]
+## status: new(답 기다림) accepted(수락) ready(준비 완료) done(완료) declined(거절) expired(답 안 함) failed(준비 못 함)
+var reservations: Array = []
+var _res_timer := 40.0
+var _res_seq := 0
+var drinks_today := 0
+## 계산을 마치고 봉투·접시·커피를 기다리는 손님 (계산대 옆에 차례로 섬)
+var pickup_line: Array[Node] = []
 
 
 func _ready() -> void:
@@ -97,30 +115,38 @@ func _process(delta: float) -> void:
 	for i in range(queue.size() - 1, -1, -1):
 		if not is_instance_valid(queue[i]):
 			queue.remove_at(i)
+	for i in range(pickup_line.size() - 1, -1, -1):
+		if not is_instance_valid(pickup_line[i]):
+			pickup_line.remove_at(i)
 	if bankrupt or phase == "settle":
 		return
 	_advance_clock(delta)
+	_update_reservations(delta)
 	_hud_timer -= delta
 	if _hud_timer <= 0.0:
 		_hud_timer = 0.5
 		_update_hud()
 	if not is_open or phase != "sales":
 		return
-	if customers.size() >= int(cfg().get("max_in_shop", 4)):
+	# 광고를 하면 손님이 더 자주, 더 많이 온다
+	var boost := ad_boost()
+	if customers.size() >= int(cfg().get("max_in_shop", 4)) + int(round(boost * 2.0)):
 		return
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
 		var range_sec: Array = cfg().get("spawn_interval_sec", [15, 30])
 		# 평판이 높을수록 손님이 자주 온다
 		var scale := lerpf(1.6, 0.65, clampf(reputation / 100.0, 0.0, 1.0))
+		scale /= 1.0 + boost
 		_spawn_timer = _rng.randf_range(float(range_sec[0]), float(range_sec[1])) * scale
 		_spawn()
 
 
-func _spawn() -> void:
+func _spawn(reservation: Dictionary = {}) -> void:
 	var c := CustomerScript.new()
 	c.shop = self
 	c.seed_value = _rng.randi()
+	c.reservation = reservation
 	ring_bell()
 	get_parent().add_child(c)
 	customers.append(c)
@@ -193,6 +219,7 @@ func end_day() -> void:
 	customers.clear()
 	seats.clear()
 	queue.clear()
+	pickup_line.clear()
 	# 남은 빵은 버린다
 	var wasted := 0
 	for node in get_tree().get_nodes_in_group("items"):
@@ -210,6 +237,8 @@ func end_day() -> void:
 func start_next_day(to_title: bool = false) -> void:
 	day += 1
 	morning_news.clear()
+	_pay_wages()
+	reservations.clear()
 	_expire_stock()
 	_rent_tick()
 	save_game()
@@ -361,6 +390,7 @@ func save_game() -> void:
 		"days_to_rent": days_to_rent, "debt": debt, "notice_deadline": notice_deadline,
 		"revisit_day": revisit_day, "taken": taken, "stock": stock, "bankrupt": bankrupt,
 		"morning_news": morning_news, "recipe_pieces": GameData.recipe_pieces,
+		"owned": owned, "hired": hired, "ads": ads, "freezer": freezer, "review_log": review_log,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f != null:
@@ -404,6 +434,11 @@ func _load_or_new() -> void:
 	stock = s.get("stock", {})
 	bankrupt = bool(s.get("bankrupt", false))
 	morning_news = s.get("morning_news", [])
+	owned = s.get("owned", [])
+	hired = s.get("hired", [])
+	ads = s.get("ads", [])
+	freezer = s.get("freezer", [])
+	review_log = s.get("review_log", [])
 	morning_news.push_front("%d일차 새벽 5시 (저장된 곳에서 이어서)" % day)
 
 
@@ -505,7 +540,11 @@ func checkout() -> void:
 	sold_today += int(f.call("bread_count"))
 	queue.erase(f)
 	var review: Dictionary = react(f.get("breads"))
+	review["score"] = clampf(float(review.get("score", 50.0)) + float(f.call("score_bonus")), 0.0, 100.0)
+	if bool(f.call("wants_drink")):
+		drinks_today += 1
 	reviews.append(review)
+	_log_review(review)
 	add_reputation(float(review.get("score", 50.0)))
 	# 매장에서 먹는 손님은 빈 자리가 있으면 앉으러 간다 (없으면 포장)
 	var seat := {}
@@ -513,9 +552,11 @@ func checkout() -> void:
 		seat = reserve_seat(f)
 	f.call("paid", review.get("lines", []), seat)
 	Sfx.play_at(get_parent().get_node_or_null("counter"), Sfx.register(), -6.0)
-	Sfx.play_at(get_parent().get_node_or_null("counter"), Sfx.paper(), -12.0, 1.3)  # 봉투 바스락
 	get_tree().call_group("tutorial", "on_event", "checkout")
-	_toast("+%s원 (%s)" % [Props.money_text(total), "매장" if not seat.is_empty() else "포장"], 3.0)
+	var need := "접시에 담아" if not seat.is_empty() else "봉투에 포장해"
+	if bool(f.call("wants_drink")):
+		need += " + 아메리카노"
+	_toast("+%s원 · 계산대에서 %s 손님에게 건네세요" % [Props.money_text(total), need], 4.0)
 	_update_hud()
 
 
@@ -716,3 +757,250 @@ func ring_bell() -> void:
 	var door_node := get_tree().get_first_node_in_group("entrance_door") as Node3D
 	if door_node != null:
 		Sfx.play_at(door_node, Sfx.tone(1760.0, 0.2, 0.2), -10.0)
+
+
+# ---------------------------------------------------------------- 기구·도구 구매
+
+func equipment_list() -> Array:
+	return GameData.section("equipment").get("list", [])
+
+
+## 산 기구가 지금 가게에 있는지 (압류된 건 없음)
+func owns(id: String) -> bool:
+	return owned.has(id) and not taken.has(id)
+
+
+func buy_equipment(id: String) -> bool:
+	for e in equipment_list():
+		if str(e.get("id", "")) != id or owns(id):
+			continue
+		var cost := int(e.get("price", 0))
+		if money < cost:
+			return false
+		money -= cost
+		if not owned.has(id):
+			owned.append(id)
+		taken.erase(id)
+		return true
+	return false
+
+
+# ---------------------------------------------------------------- 광고
+
+func ad_specs() -> Dictionary:
+	var out := {}
+	var a := GameData.section("ads")
+	for k in a:
+		if a[k] is Dictionary:
+			out[k] = a[k]
+	return out
+
+
+## 오늘 효과가 있는 광고들의 손님 증가 합
+func ad_boost() -> float:
+	var total := 0.0
+	var specs := ad_specs()
+	for ad in ads:
+		var kind := str(ad.get("kind", ""))
+		if int(ad.get("until_day", 0)) >= day and specs.has(kind):
+			total += float((specs[kind] as Dictionary).get("boost", 0.0))
+	return total
+
+
+## 광고 kind 가 며칠까지 가는지 (0 = 안 하는 중)
+func ad_until(kind: String) -> int:
+	var best := 0
+	for ad in ads:
+		if str(ad.get("kind", "")) == kind and int(ad.get("until_day", 0)) >= day:
+			best = maxi(best, int(ad.get("until_day", 0)))
+	return best
+
+
+## 광고하기. 이미 하는 중이면 기간을 늘린다. 실패하면 이유를 돌려준다 ("" = 성공)
+func buy_ad(kind: String, next_day: bool = false) -> String:
+	var spec: Dictionary = ad_specs().get(kind, {})
+	if spec.is_empty():
+		return "없는 광고예요"
+	if bool(spec.get("needs_monitor", false)) and not owns("monitor"):
+		return "모니터가 있어야 해요"
+	var cost := int(spec.get("price", 0))
+	if money < cost:
+		return "돈이 모자라요"
+	money -= cost
+	var start := day + (1 if next_day else 0)
+	start = maxi(start, ad_until(kind) + 1)
+	ads.append({"kind": kind, "until_day": start + int(spec.get("days", 1)) - 1})
+	# 지난 광고는 지운다
+	ads = ads.filter(func(a: Variant) -> bool: return int((a as Dictionary).get("until_day", 0)) >= day)
+	_update_hud()
+	return ""
+
+
+# ---------------------------------------------------------------- 알바
+
+func staff_jobs() -> Dictionary:
+	return GameData.section("staff").get("jobs", {})
+
+
+func has_staff(job: String) -> bool:
+	return hired.has(job)
+
+
+func set_hired(job: String, on: bool) -> void:
+	if on and not hired.has(job) and staff_jobs().has(job):
+		hired.append(job)
+		new_hires.append(job)
+	elif not on:
+		hired.erase(job)
+
+
+func wages_total() -> int:
+	var total := 0
+	for job in hired:
+		total += int((staff_jobs().get(job, {}) as Dictionary).get("wage", 0))
+	return total
+
+
+## 하루를 마치고 일당을 낸다. 못 받은 알바는 그만둔다.
+func _pay_wages() -> void:
+	var paid_total := 0
+	for job in hired.duplicate():
+		if new_hires.has(job):
+			continue
+		var spec: Dictionary = staff_jobs().get(job, {})
+		var wage := int(spec.get("wage", 0))
+		if money >= wage:
+			money -= wage
+			paid_total += wage
+		else:
+			hired.erase(job)
+			morning_news.append("알바(%s)가 일당을 못 받아 그만뒀어요" % str(spec.get("name", job)))
+	new_hires.clear()
+	if paid_total > 0:
+		morning_news.append("알바 일당 %s원을 냈어요" % Props.money_text(paid_total))
+
+
+# ---------------------------------------------------------------- 음료
+
+func drink_price() -> int:
+	var menu: Dictionary = GameData.section("coffee").get("menu", {})
+	return int((menu.get("americano", {}) as Dictionary).get("price", 0))
+
+
+## 음료를 기다리는 손님들 (계산을 마치고 아직 커피를 안 받음)
+func waiting_for(kind: String) -> Array[Node]:
+	var out: Array[Node] = []
+	for c in customers:
+		if is_instance_valid(c) and bool(c.call("needs", kind)):
+			out.append(c)
+	return out
+
+
+# ---------------------------------------------------------------- 리뷰
+
+func _log_review(review: Dictionary) -> void:
+	var lines: Array = review.get("lines", [])
+	var stars := clampi(int(round(float(review.get("score", 50.0)) / 20.0)), 1, 5)
+	review_log.push_front({"day": day, "stars": stars, "text": " ".join(lines)})
+	if review_log.size() > 40:
+		review_log.resize(40)
+
+
+# ---------------------------------------------------------------- 예약 주문
+
+func _update_reservations(delta: float) -> void:
+	var rc := GameData.section("reservations")
+	var now := clock_minutes()
+	for r in reservations:
+		match str(r.get("status", "")):
+			"new":
+				r["age"] = float(r.get("age", 0.0)) + delta
+				if float(r["age"]) > float(rc.get("answer_sec", 60)):
+					r["status"] = "expired"
+			"accepted", "ready":
+				if phase == "sales" and not bool(r.get("spawned", false)) and now >= float(r.get("pickup_min", 0)):
+					r["spawned"] = true
+					_spawn(r)
+	if not owns("monitor") or (phase != "prep" and phase != "sales"):
+		return
+	_res_timer -= delta
+	if _res_timer > 0.0:
+		return
+	var iv: Array = rc.get("interval_sec", [70, 140])
+	_res_timer = _rng.randf_range(float(iv[0]), float(iv[1]))
+	var open_n := 0
+	for r in reservations:
+		if ["new", "accepted", "ready"].has(str(r.get("status", ""))):
+			open_n += 1
+	if open_n >= int(rc.get("max_open", 2)):
+		return
+	var lead: Array = rc.get("lead_minutes", [90, 240])
+	var pickup := maxf(now, 480.0) + _rng.randf_range(float(lead[0]), float(lead[1]))
+	if pickup > 1170.0:
+		return  # 마감 전에 찾으러 올 수 없으면 안 받음
+	var cnt: Array = rc.get("count", [3, 8])
+	_res_seq += 1
+	reservations.append({"id": _res_seq, "count": _rng.randi_range(int(cnt[0]), int(cnt[1])),
+		"pickup_min": snappedf(pickup, 10.0), "status": "new", "age": 0.0, "breads": [], "spawned": false})
+	Sfx.play_ui(self, Sfx.tone(1320.0, 0.12, 0.25), -8.0)
+	_toast("띵! 예약 주문이 들어왔어요 · 모니터에서 확인하세요", 4.0)
+
+
+func reservation(id: int) -> Dictionary:
+	for r in reservations:
+		if int(r.get("id", 0)) == id:
+			return r
+	return {}
+
+
+## 모니터에서 수락·거절
+func answer_reservation(id: int, accept: bool) -> void:
+	var r := reservation(id)
+	if r.is_empty() or str(r.get("status", "")) != "new":
+		return
+	r["status"] = "accepted" if accept else "declined"
+
+
+## 진열대에서 빵을 꺼내 예약 상자에 담는다. 모자라면 "" 아닌 이유
+func prepare_reservation(id: int) -> String:
+	var r := reservation(id)
+	if r.is_empty() or str(r.get("status", "")) != "accepted":
+		return ""
+	var d := display()
+	var need := int(r.get("count", 1))
+	if d == null or int(d.call("available_count")) < need:
+		return "진열대에 빵이 %d개 있어야 해요" % need
+	r["breads"] = d.call("take_for_customer", need)
+	r["status"] = "ready"
+	Sfx.play_at(get_parent().get_node_or_null("counter"), Sfx.paper(), -10.0)
+	return ""
+
+
+func time_text(minutes: float) -> String:
+	var m := int(minutes)
+	return "%02d:%02d" % [m / 60, m % 60]
+
+
+# ---------------------------------------------------------------- 냉동실
+
+func freeze_dough(data: Dictionary) -> void:
+	freezer.append(data)
+
+
+func take_frozen() -> Dictionary:
+	if freezer.is_empty():
+		return {}
+	return freezer.pop_back()
+
+
+func join_pickup(c: Node) -> void:
+	if not pickup_line.has(c):
+		pickup_line.append(c)
+
+
+func leave_pickup(c: Node) -> void:
+	pickup_line.erase(c)
+
+
+func pickup_index(c: Node) -> int:
+	return pickup_line.find(c)

@@ -111,10 +111,12 @@ func _build_settlement(box: VBoxContainer) -> void:
 		for said_line in said:
 			var line := str(said_line)
 			counts[line] = int(counts.get(line, 0)) + 1
-	if not counts.is_empty():
+	if not bool(shop.call("owns", "monitor")):
+		_label(box, "온라인 리뷰는 모니터를 사면 볼 수 있어요 (아래 기구·도구 사기)", 16, Color("#8a8070"))
+	elif not counts.is_empty():
 		var keys := counts.keys()
 		keys.sort_custom(func(a: Variant, b: Variant) -> bool: return int(counts[a]) > int(counts[b]))
-		var rlines := PackedStringArray(["손님 반응"])
+		var rlines := PackedStringArray(["오늘 리뷰 (모니터에서 자세히)"])
 		for i in mini(keys.size(), 4):
 			rlines.append("  \"%s\" × %d" % [str(keys[i]), int(counts[keys[i]])])
 		_label(box, "\n".join(rlines), 17, Color("#5a4a3a"))
@@ -166,6 +168,9 @@ func _build_settlement(box: VBoxContainer) -> void:
 		_button(grid, " + ", func() -> void: _change_order(key, 1))
 	_total_label = _label(box, "")
 	_refresh_total()
+
+	box.add_child(HSeparator.new())
+	_build_shop_extras(box)
 
 	box.add_child(HSeparator.new())
 	var buttons := HBoxContainer.new()
@@ -257,3 +262,85 @@ func _on_reset() -> void:
 	shop.call("delete_save")
 	get_tree().paused = false
 	get_tree().reload_current_scene()
+
+
+# ---------------------------------------------------------------- 기구·알바·광고
+
+var _extras_box: VBoxContainer
+var _extras_msg: Label
+
+
+func _build_shop_extras(box: VBoxContainer) -> void:
+	_extras_box = VBoxContainer.new()
+	_extras_box.add_theme_constant_override("separation", 8)
+	box.add_child(_extras_box)
+	_refresh_extras()
+
+
+func _refresh_extras() -> void:
+	for c in _extras_box.get_children():
+		c.queue_free()
+	var money := int(shop.get("money"))
+	_extras_msg = _label(_extras_box, "가진 돈 %s원 (재료 주문은 다음 날 시작할 때 빠져요)" % Props.money_text(money), 16, Color("#5a4a3a"))
+
+	_label(_extras_box, "기구·도구 사기 (다음 날 아침부터 놓여요)", 20, Color("#2a2420"))
+	for e in shop.call("equipment_list"):
+		var ed: Dictionary = e
+		var id := str(ed.get("id", ""))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		_extras_box.add_child(row)
+		var l := _label(row, "%s · %s원 · %s" % [str(ed.get("name", id)), Props.money_text(int(ed.get("price", 0))), str(ed.get("desc", ""))], 16)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if bool(shop.call("owns", id)):
+			_label(row, "있음", 16, Color("#2f8f4e"))
+		else:
+			var b := _button(row, " 사기 ", func() -> void:
+				if bool(shop.call("buy_equipment", id)):
+					_refresh_extras()
+					_refresh_total())
+			b.disabled = money < int(ed.get("price", 0))
+
+	_extras_box.add_child(HSeparator.new())
+	_label(_extras_box, "알바 (한 명에 한 가지 일 · 일당은 다음 날 아침에 냄)", 20, Color("#2a2420"))
+	var jobs: Dictionary = shop.call("staff_jobs")
+	for job in jobs:
+		var j: Dictionary = jobs[job]
+		var key: String = job
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		_extras_box.add_child(row)
+		var hired := bool(shop.call("has_staff", key))
+		var l := _label(row, "%s · 일당 %s원%s" % [str(j.get("name", key)), Props.money_text(int(j.get("wage", 0))), " · 일하는 중" if hired else ""], 16)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if key == "barista" and not bool(shop.call("owns", "coffee_machine")):
+			_label(row, "커피머신 필요", 15, Color("#8a8070"))
+			continue
+		_button(row, " 내보내기 " if hired else " 고용하기 ", func() -> void:
+			shop.call("set_hired", key, not hired)
+			_refresh_extras())
+
+	_extras_box.add_child(HSeparator.new())
+	_label(_extras_box, "광고 (내일부터 효과)", 20, Color("#2a2420"))
+	var specs: Dictionary = shop.call("ad_specs")
+	for kind in specs:
+		var s: Dictionary = specs[kind]
+		var key: String = kind
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		_extras_box.add_child(row)
+		var until := int(shop.call("ad_until", key))
+		var l := _label(row, "%s · %s원 · %d일 · 손님 +%d%%%s" % [str(s.get("name", key)), Props.money_text(int(s.get("price", 0))), int(s.get("days", 1)),
+			roundi(float(s.get("boost", 0)) * 100.0), " · %d일차까지" % until if until > 0 else ""], 16)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if bool(s.get("needs_monitor", false)) and not bool(shop.call("owns", "monitor")):
+			_label(row, "모니터 필요", 15, Color("#8a8070"))
+			continue
+		var b := _button(row, " 광고하기 ", func() -> void:
+			var why := str(shop.call("buy_ad", key, true))
+			_refresh_extras()
+			_refresh_total()
+			if why != "":
+				_extras_msg.text = why)
+		b.disabled = money < int(s.get("price", 0))

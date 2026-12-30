@@ -12,6 +12,7 @@ const PanScript := preload("res://scripts/pan_item.gd")
 const ShopScript := preload("res://scripts/shop.gd")
 const AmbientScript := preload("res://scripts/ambient.gd")
 const TutorialScript := preload("res://scripts/tutorial.gd")
+const StaffScript := preload("res://scripts/staff.gd")
 const LOGIC_SCRIPTS := {
 	"scale": preload("res://scripts/scale_logic.gd"),
 	"trash": preload("res://scripts/trash_logic.gd"),
@@ -25,6 +26,9 @@ const LOGIC_SCRIPTS := {
 	"sign": preload("res://scripts/sign_logic.gd"),
 	"clock": preload("res://scripts/clock_logic.gd"),
 	"sink": preload("res://scripts/sink_logic.gd"),
+	"coffee": preload("res://scripts/coffee_logic.gd"),
+	"freezer": preload("res://scripts/freezer_logic.gd"),
+	"monitor": preload("res://scripts/monitor_logic.gd"),
 }
 
 const WALL_THICKNESS := 0.2
@@ -42,11 +46,18 @@ func _ready() -> void:
 	_build_environment()
 	_build_room()
 	# 월세를 못 내 압류된 기구는 만들지 않는다
-	var taken: Array = ShopScript.read_save().get("taken", [])
+	var save := ShopScript.read_save()
+	var taken: Array = save.get("taken", [])
+	# 사야 하는 기구·도구(purchase)는 산 것만 놓는다
+	var owned: Array = save.get("owned", [])
 	for spec in GameData.list("fixtures"):
-		if not taken.has(str(spec.get("id", ""))):
-			_build_fixture(spec)
+		var fid := str(spec.get("id", ""))
+		if taken.has(fid) or (bool(spec.get("purchase", false)) and not owned.has(fid)):
+			continue
+		_build_fixture(spec)
 	for spec in GameData.list("items"):
+		if bool(spec.get("purchase", false)) and not owned.has(str(spec.get("id", ""))):
+			continue
 		_build_item(spec)
 
 	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
@@ -68,6 +79,14 @@ func _ready() -> void:
 	var ambient := AmbientScript.new()
 	ambient.name = "Ambient"
 	add_child(ambient)
+
+	# 고용한 알바 (한 명에 한 가지 일)
+	for job in save.get("hired", []):
+		var staff := StaffScript.new()
+		staff.job = str(job)
+		staff.shop = shop
+		add_child(staff)
+	_build_poster.call_deferred(shop)
 
 	# 1일차를 처음 시작하면 튜토리얼을 할지 묻는다 (저장 파일이 없을 때)
 	if ShopScript.read_save().is_empty():
@@ -499,7 +518,7 @@ func _build_fixture(spec: Dictionary) -> void:
 	add_child(body)
 
 
-func _build_item(spec: Dictionary) -> void:
+func _build_item(spec: Dictionary) -> ItemScript:
 	var item: ItemScript
 	if str(spec.get("model", "")) == "bowl":
 		var bowl := BowlScript.new()
@@ -552,6 +571,7 @@ func _build_item(spec: Dictionary) -> void:
 	if item.capacity_g > 0.0:
 		item.set_amount(float(spec.get("start_g", 0.0)))
 	item.has_home = true
+	return item
 
 
 # ---------------------------------------------------------------- 도우미
@@ -602,3 +622,16 @@ func _lighten_for_web() -> void:
 		env.glow_enabled = bool(w.get("glow", true))
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	get_viewport().scaling_3d_scale = float(w.get("render_scale", 0.8))
+
+
+## 포스터 광고를 하는 동안 홀 벽에 포스터를 붙인다
+func _build_poster(shop: Node) -> void:
+	if int(shop.call("ad_until", "poster")) <= 0:
+		return
+	var a := GameData.section("ads")
+	var root := Node3D.new()
+	root.name = "AdPoster"
+	root.position = GameData.vec3(a.get("poster_position"), Vector3(-2.95, 1.55, 5.6))
+	root.rotation_degrees = Vector3(0, 90, 0)
+	add_child(root)
+	Props.build_poster(root)

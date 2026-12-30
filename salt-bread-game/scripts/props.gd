@@ -92,6 +92,9 @@ static func build_fixture(model: String, s: Vector3, spec: Dictionary) -> Node3D
 		"counter": _counter(root, s)
 		"open_sign": _open_sign(root, s)
 		"hall_table": _hall_table(root, s)
+		"coffee_bar": _coffee_bar(root, s)
+		"freezer": _freezer(root, s)
+		"monitor": _monitor(root, s)
 		_:
 			box(root, s, Vector3.ZERO, m(str(spec.get("material", "steel")), spec.get("color")), 0.005)
 	return root
@@ -698,6 +701,10 @@ static func _counter(r: Node3D, s: Vector3) -> void:
 	# 종이봉투 더미
 	for i in 4:
 		box(r, Vector3(0.22, 0.004, 0.3), Vector3(-0.38, h.y + 0.002 + i * 0.0045, -0.05), m("kraft"), 0.001, Vector3(0, i * 4.0, 0))
+	# 접시 더미 (매장 손님용)
+	for i in 5:
+		cyl(r, 0.1, 0.008, Vector3(-0.08, h.y + 0.004 + i * 0.009, -0.05), m("plastic_white"), Vector3.ZERO, 32)
+		cyl(r, 0.07, 0.009, Vector3(-0.08, h.y + 0.0045 + i * 0.009, -0.05), m("plastic_white", "#f4f3ef"), Vector3.ZERO, 32)
 
 
 ## 영업 팻말 (A자 입간판). 글씨 노드 "SignFront"·"SignBack" 을 sign_logic.gd 가 바꾼다.
@@ -764,6 +771,9 @@ static func build_item(spec: Dictionary) -> Node3D:
 		"rolling_pin": _rolling_pin(root, spec)
 		"scraper": _scraper(root, size)
 		"sheet_pan": _sheet_pan(root, size)
+		"cup": _cup(root, spec)
+		"takeout_bag": _takeout_bag(root, size)
+		"bread_plate": _bread_plate(root, spec)
 		_:
 			box(root, size, Vector3.ZERO, mi_(str(spec.get("material", "plastic_white")), color), 0.004)
 	return root
@@ -873,3 +883,127 @@ static func _sheet_pan(r: Node3D, s: Vector3) -> void:
 		box(r, Vector3(s.x, s.y, 0.004), Vector3(0, 0, sz * (h.z - 0.002)), mat, 0.0015)
 	for sx: float in [-1.0, 1.0]:
 		box(r, Vector3(0.004, s.y, s.z), Vector3(sx * (h.x - 0.002), 0, 0), mat, 0.0015)
+
+
+# ---------------------------------------------------------------- 산 기구 (커피머신·냉동실·모니터)
+
+## 카운터 뒤 음료 바: 수납장 위에 에스프레소 머신(왼쪽), 종이컵 더미(오른쪽).
+## 글씨 노드 "BrewText" 를 coffee_logic.gd 가 바꾼다.
+static func _coffee_bar(r: Node3D, s: Vector3) -> void:
+	var h := s * 0.5
+	box(r, Vector3(s.x, s.y - 0.04, s.z), Vector3(0, -0.02, 0), m("wood"), 0.01)
+	box(r, Vector3(s.x + 0.04, 0.04, s.z + 0.04), Vector3(0, h.y - 0.02, 0), m("steel"), 0.006)
+	for side: float in [-1.0, 1.0]:
+		box(r, Vector3(s.x * 0.5 - 0.03, s.y - 0.16, 0.012), Vector3(side * s.x * 0.25, -0.04, h.z + 0.004), m("wood_light"), 0.005)
+		box(r, Vector3(0.012, 0.12, 0.02), Vector3(side * 0.05, 0.12, h.z + 0.02), m("steel"), 0.004)
+	# 머신
+	var mc := Node3D.new()
+	mc.name = "Machine"
+	mc.position = Vector3(-0.14, h.y, -0.02)
+	r.add_child(mc)
+	box(mc, Vector3(0.36, 0.38, 0.32), Vector3(0, 0.19, -0.02), m("black_coat"), 0.02)
+	box(mc, Vector3(0.37, 0.04, 0.33), Vector3(0, 0.4, -0.02), m("steel"), 0.008)  # 윗면 (컵 데우는 곳)
+	box(mc, Vector3(0.3, 0.012, 0.16), Vector3(0, 0.012, 0.16), m("steel"), 0.003)  # 물받이
+	for i in 6:
+		box(mc, Vector3(0.28, 0.003, 0.006), Vector3(0, 0.02, 0.1 + i * 0.022), m("steel_dark"), 0.001)
+	cyl(mc, 0.045, 0.05, Vector3(0, 0.27, 0.16), m("steel"), Vector3.ZERO, 24)  # 그룹헤드
+	box(mc, Vector3(0.025, 0.02, 0.16), Vector3(0.0, 0.23, 0.2), m("plastic_dark"), 0.006)  # 포터필터 손잡이
+	cyl(mc, 0.008, 0.03, Vector3(0, 0.215, 0.16), m("steel"), Vector3.ZERO, 12)  # 추출구
+	box(mc, Vector3(0.2, 0.06, 0.006), Vector3(0, 0.34, 0.141), m("screen"), 0.002)
+	var t := label(mc, "아메리카노", Vector3(0, 0.34, 0.146), 36, Color("#7dffb0"), Vector3.ZERO, true)
+	t.name = "BrewText"
+	t.pixel_size = 0.00042
+	cyl(mc, 0.014, 0.01, Vector3(0.12, 0.34, 0.142), m("button_green"), Vector3(90, 0, 0), 16)
+	cyl(mc, 0.006, 0.12, Vector3(-0.13, 0.27, 0.17), m("steel"), Vector3(30, 0, 0), 10)  # 스팀 노즐
+	# 원두 통
+	cyl(mc, 0.05, 0.12, Vector3(0.1, 0.48, -0.08), m("plastic_clear_white"), Vector3.ZERO, 20)
+	cyl(mc, 0.046, 0.06, Vector3(0.1, 0.45, -0.08), m("wood", "#3b2416"), Vector3.ZERO, 20)
+	# 종이컵 더미
+	for i in 7:
+		cyl(r, 0.04, 0.012, Vector3(0.24, h.y + 0.006 + i * 0.012, 0.05), m("paper", "#f4efe4"), Vector3.ZERO, 20)
+	cyl(r, 0.04, 0.03, Vector3(0.24, h.y + 0.1, 0.05), m("kraft"), Vector3.ZERO, 20)
+	var menu := label(r, "아메리카노  %s원" % money_text(int((GameData.section("coffee").get("menu", {}).get("americano", {}) as Dictionary).get("price", 0))), Vector3(0.24, h.y + 0.16, 0.05), 30, Color("#33302c"))
+	menu.pixel_size = 0.0004
+	menu.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+
+
+## 뚜껑을 위로 여는 냉동고. 글씨 노드 "FreezerCount".
+static func _freezer(r: Node3D, s: Vector3) -> void:
+	var h := s * 0.5
+	box(r, Vector3(s.x, s.y - 0.06, s.z), Vector3(0, -0.03, 0), m("enamel"), 0.02)
+	box(r, Vector3(s.x + 0.01, 0.06, s.z + 0.01), Vector3(0, h.y - 0.03, 0), m("plastic_white"), 0.015)
+	box(r, Vector3(s.x * 0.6, 0.03, 0.03), Vector3(0, h.y - 0.08, h.z + 0.012), m("plastic_dark"), 0.01)  # 손잡이
+	box(r, Vector3(s.x - 0.02, 0.05, 0.01), Vector3(0, -h.y + 0.04, h.z), m("rubber"), 0.003)
+	box(r, Vector3(0.24, 0.1, 0.004), Vector3(-0.2, 0.1, h.z + 0.002), m("screen"), 0.002)
+	var lab := label(r, "냉동실", Vector3(-0.2, 0.12, h.z + 0.005), 40, Color("#bfe3ff"), Vector3.ZERO, true)
+	lab.pixel_size = 0.0009
+	var cnt := label(r, "비어 있음", Vector3(-0.2, 0.08, h.z + 0.005), 30, Color("#bfe3ff"), Vector3.ZERO, true)
+	cnt.name = "FreezerCount"
+	cnt.pixel_size = 0.0008
+	cyl(r, 0.012, 0.006, Vector3(0.25, 0.1, h.z + 0.003), m("led_orange", "#3cff7a"), Vector3(90, 0, 0), 12)
+
+
+## 계산대 위 모니터. 글씨 노드 "MonitorText".
+static func _monitor(r: Node3D, s: Vector3) -> void:
+	var h := s * 0.5
+	box(r, Vector3(0.14, 0.012, 0.1), Vector3(0, -h.y + 0.006, 0), m("plastic_dark"), 0.004)
+	box(r, Vector3(0.03, 0.08, 0.02), Vector3(0, -h.y + 0.05, -0.02), m("plastic_dark"), 0.006)
+	box(r, Vector3(s.x, s.y - 0.07, 0.025), Vector3(0, 0.035, 0), m("plastic_dark"), 0.006)
+	box(r, Vector3(s.x - 0.02, s.y - 0.09, 0.004), Vector3(0, 0.035, 0.013), m("screen"), 0.001)
+	var t := label(r, "모니터", Vector3(0, 0.035, 0.016), 30, Color("#9fd4ff"), Vector3.ZERO, true)
+	t.name = "MonitorText"
+	t.pixel_size = 0.0008
+	# 키보드
+	box(r, Vector3(0.26, 0.012, 0.09), Vector3(0, -h.y + 0.006, 0.09), m("plastic_dark"), 0.004)
+
+
+# ---------------------------------------------------------------- 건네는 물건
+
+## 종이컵. spec.filled 면 커피가 담기고 뚜껑이 덮임. 커피 노드 "Coffee", 뚜껑 "Lid".
+static func _cup(r: Node3D, spec: Dictionary) -> void:
+	var rt := float(spec.get("radius_top", 0.042))
+	var ht := float(spec.get("height", 0.11))
+	turned(r, PackedVector2Array([Vector2(rt * 0.75, -ht * 0.5), Vector2(rt, ht * 0.5)]), Vector3.ZERO, mi_("paper", "#f4efe4"), Vector3.ZERO, 24)
+	cyl(r, rt * 0.74, 0.003, Vector3(0, -ht * 0.5 + 0.0015, 0), mi_("paper", "#f4efe4"), Vector3.ZERO, 24)
+	turned(r, PackedVector2Array([Vector2(rt * 0.88, -ht * 0.05), Vector2(rt * 0.97, ht * 0.3)]), Vector3.ZERO, mi_("kraft"), Vector3.ZERO, 24)  # 슬리브
+	var coffee := cyl(r, rt * 0.93, 0.004, Vector3(0, ht * 0.4, 0), mi_("plastic_dark", "#2a160c"), Vector3.ZERO, 24)
+	coffee.name = "Coffee"
+	coffee.visible = bool(spec.get("filled", false))
+	var lid := Node3D.new()
+	lid.name = "Lid"
+	lid.position = Vector3(0, ht * 0.5, 0)
+	r.add_child(lid)
+	cyl(lid, rt * 1.03, 0.012, Vector3(0, 0.004, 0), mi_("plastic_dark"), Vector3.ZERO, 24)
+	cyl(lid, rt * 0.7, 0.008, Vector3(0, 0.013, 0), mi_("plastic_dark"), Vector3.ZERO, 24)
+	lid.visible = bool(spec.get("filled", false))
+
+
+## 빵을 종이로 싸서 담은 봉투 (윗부분을 접음, 가게 스티커)
+static func _takeout_bag(r: Node3D, s: Vector3) -> void:
+	box(r, Vector3(s.x, s.y * 0.82, s.z), Vector3(0, -s.y * 0.09, 0), mi_("kraft"), 0.004)
+	box(r, Vector3(s.x * 0.98, s.y * 0.12, s.z * 0.35), Vector3(0, s.y * 0.38, 0), mi_("kraft", "#b8915f"), 0.003)
+	box(r, Vector3(s.x * 0.98, s.y * 0.06, s.z * 0.3), Vector3(0, s.y * 0.47, 0), mi_("parchment"), 0.002)  # 위로 보이는 포장지
+	var sticker := cyl(r, 0.028, 0.002, Vector3(0, 0.02, s.z * 0.5 + 0.001), mi_("plastic_white", "#d9822b"), Vector3(90, 0, 0), 20)
+	sticker.name = "Sticker"
+	var t := label(r, "소금빵", Vector3(0, 0.02, s.z * 0.5 + 0.003), 26, Color("#ffffff"))
+	t.pixel_size = 0.0004
+
+
+## 매장 손님에게 주는 접시 (빵 모형은 counter_logic.gd 가 올림)
+static func _bread_plate(r: Node3D, spec: Dictionary) -> void:
+	var rt := float(spec.get("radius_top", 0.11))
+	cyl(r, rt, 0.008, Vector3(0, -0.004, 0), mi_("plastic_white"), Vector3.ZERO, 32)
+	cyl(r, rt * 0.7, 0.009, Vector3(0, -0.0035, 0), mi_("plastic_white", "#f4f3ef"), Vector3.ZERO, 32)
+	box(r, Vector3(rt * 1.1, 0.0015, rt * 0.8), Vector3(0, 0.002, 0), mi_("parchment"), 0.0005, Vector3(0, 12, 0))
+
+
+## 홀 벽 포스터 광고
+static func build_poster(r: Node3D) -> void:
+	box(r, Vector3(0.5, 0.7, 0.01), Vector3.ZERO, m("paper", "#fff6e2"), 0.002)
+	box(r, Vector3(0.46, 0.2, 0.003), Vector3(0, 0.2, 0.006), m("plastic", "#d9822b"), 0.001)
+	var t := label(r, "갓 구운\n소금빵", Vector3(0, 0.2, 0.009), 60, Color("#ffffff"))
+	t.pixel_size = 0.0016
+	var b := label(r, "매일 아침 8시 오픈\n겉바속촉 버터 향 가득", Vector3(0, -0.1, 0.009), 34, Color("#5a4330"))
+	b.pixel_size = 0.00105
+	for x: float in [-0.22, 0.22]:
+		cyl(r, 0.01, 0.008, Vector3(x, 0.32, 0.008), m("plastic", "#c0392b"), Vector3(90, 0, 0), 12)
