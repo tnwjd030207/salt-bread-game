@@ -242,7 +242,12 @@ func _on_click() -> void:
 				_pour_bowl.add_collision_exception_with(held)
 			"logic":
 				_apply_logic_result(_logic_of(collider).call("interact", held, hit_pos))
+			"stack":
+				_stack_add(collider)
+			"pan_place":
+				_place_on_pan(_pan_target(collider))
 			_:
+				_stack_release()
 				_drop()
 		return
 	if collider is DoughScript and not (collider as DoughScript).can_pick():
@@ -296,10 +301,27 @@ func _held_action(collider: Variant, hit_pos: Vector3) -> String:
 		return "cut"
 	if held is DoughScript and (held as DoughScript).is_piece() and collider is BowlScript:
 		return "put"
+	if _is_shaped(held) and _is_shaped(collider) and collider != held and (collider as DoughScript).can_pick() \
+			and not _stack.has(collider) and _stack.size() + 1 < _stack_max():
+		return "stack"
+	if _is_shaped(held) and _pan_target(collider) != null:
+		return "pan_place"
 	var logic := _logic_of(collider)
 	if logic != null and str(logic.call("get_action", held, hit_pos)) != "":
 		return "logic"
 	return "drop"
+
+
+## 겨눈 철판 (철판 또는 철판 위 반죽). 오븐 안이나 들고 있는 철판은 제외
+func _pan_target(collider: Variant) -> PanScript:
+	var pan: Variant = null
+	if collider is PanScript:
+		pan = collider
+	elif collider is DoughScript:
+		pan = PanScript.pan_of(collider)
+	if pan == null or bool((pan as PanScript).is_held) or (pan as PanScript).get("holder") != null:
+		return null
+	return pan
 
 
 ## 소금을 들고 collider 를 겨눴을 때 소금이 뿌려질 빵들.
@@ -466,9 +488,12 @@ func _physics_process(delta: float) -> void:
 			_stop_pour()
 	if held != null:
 		_update_held(delta)
+		_update_stack()
 		if _pour_bowl != null and held != null:
 			var ratio := _pour_tilt_ratio()
 			_flowing = _pouring.update_pour(held, _pour_bowl, held.ingredient, held.pour_offset, ratio, delta) > 0.0
+	elif not _stack.is_empty():
+		_stack_release()
 	else:
 		_pour_tilt = 0.0
 	if _shape_dough != null:
@@ -517,6 +542,146 @@ func _ray_hit() -> Dictionary:
 		exclude.append(held.get_rid())
 	query.exclude = exclude
 	return get_world_3d().direct_space_state.intersect_ray(query)
+
+
+# ---------------------------------------------------------------- 성형한 반죽 여러 개 들기 (철판에 한 번에)
+
+## 든 반죽 위에 함께 얹어 든 성형 반죽들 (든 것 포함 최대 process.carry_shaped_max 개)
+var _stack: Array = []
+
+
+func _is_shaped(o: Variant) -> bool:
+	return o is DoughScript and (o as DoughScript).rolled and (o as DoughScript).baked_sec <= 0.0
+
+
+func _stack_max() -> int:
+	return int(GameData.section("process").get("carry_shaped_max", 12))
+
+
+## 들고 있는 성형 반죽에 하나 더 얹는다
+func _stack_add(d: DoughScript) -> void:
+	var pan: Variant = PanScript.pan_of(d)
+	if pan != null:
+		(pan as PanScript).release_carried(d)
+	_stack.append(d)
+	d.set_meta("stack_layers", [d.collision_layer, d.collision_mask])
+	d.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	d.freeze = true
+	d.collision_layer = 0
+	d.collision_mask = 0
+	Sfx.play_at(d, Sfx.noise_burst(0.07, 0.15, 0.35), -14.0, 1.1)
+	hud.call("toast", "성형 반죽 %d개 들고 있어요 · 철판을 클릭하면 한 번에 놓아요 (최대 %d개)" % [_stack.size() + 1, _stack_max()], 2.5)
+
+
+## 얹어 든 반죽들이 손의 반죽 위·옆에 작게 쌓여 따라온다
+func _update_stack() -> void:
+	if _stack.is_empty():
+		return
+	_stack = _stack.filter(func(o: Variant) -> bool: return is_instance_valid(o))
+	if not is_instance_valid(held):
+		_stack_release()
+		return
+	var base := held.global_transform
+	var he: Vector3 = held.half_extents
+	for i in _stack.size():
+		var d := _stack[i] as DoughScript
+		var col := i % 3
+		var row := i / 3
+		var off := Vector3((float(col) - 1.0) * he.x * 0.9, he.y * 2.0 * float(row + 1) * 0.85, 0.0)
+		d.global_transform = Transform3D(base.basis, base.origin + base.basis * off)
+
+
+func _unstack_layers(d: DoughScript) -> void:
+	var saved: Array = d.get_meta("stack_layers", [1, 1])
+	d.collision_layer = int(saved[0])
+	d.collision_mask = int(saved[1])
+	d.remove_meta("stack_layers")
+
+
+## 얹어 든 반죽을 그 자리에 내려놓는다 (떨어뜨림)
+func _stack_release() -> void:
+	for o in _stack:
+		if not is_instance_valid(o):
+			continue
+		var d := o as DoughScript
+		_unstack_layers(d)
+		d.freeze = false
+		d.linear_velocity = Vector3.ZERO
+		if not _released.has(d):
+			_released.append(d)
+		add_collision_exception_with(d)
+	_stack.clear()
+
+
+## 든 성형 반죽(얹은 것까지)을 철판 위 빈 칸에 줄 맞춰 놓는다. 놓은 개수
+func _place_on_pan(pan: PanScript) -> int:
+	var all: Array = [held] + _stack
+	var ph: Vector3 = pan.half_extents
+	var yaw := Basis(Vector3.UP, pan.global_rotation.y)
+	# 반죽 크기 (철판 기준, 길쭉한 쪽을 철판 긴 쪽에 맞춤)
+	var dh: Vector3 = (held as DoughScript).half_extents
+	var long_x := ph.x >= ph.z
+	var ex := maxf(dh.x, dh.z) if long_x else minf(dh.x, dh.z)
+	var ez := minf(dh.x, dh.z) if long_x else maxf(dh.x, dh.z)
+	var gap := 0.012
+	var nx := maxi(int((ph.x * 2.0 - gap) / (ex * 2.0 + gap)), 1)
+	var nz := maxi(int((ph.z * 2.0 - gap) / (ez * 2.0 + gap)), 1)
+	var inv := pan.global_transform.affine_inverse()
+	var taken: Array = []
+	for o in pan.items_on_top():
+		if not all.has(o):
+			taken.append(inv * (o as Node3D).global_position)
+	# 빈 철판이면 줄을 고르게 띄워 쓴다 (12개면 한 줄 건너 한 줄)
+	var rows: Array = range(nz)
+	if taken.is_empty():
+		var need := mini(ceili(float(all.size()) / float(nx)), nz)
+		rows = []
+		for r in need:
+			rows.append(roundi((float(r) + 0.5) * float(nz) / float(need) - 0.5))
+	var cells: Array = []
+	for iz in rows:
+		for ix in nx:
+			var c := Vector3((float(ix) - float(nx - 1) * 0.5) * (ph.x * 2.0 / float(nx)), 0.0, (float(iz) - float(nz - 1) * 0.5) * (ph.z * 2.0 / float(nz)))
+			var free := true
+			for t in taken:
+				if absf((t as Vector3).x - c.x) < ex * 1.6 and absf((t as Vector3).z - c.z) < ez * 1.6:
+					free = false
+					break
+			if free:
+				cells.append(c)
+	var placed := 0
+	for d0 in all:
+		if cells.is_empty():
+			break
+		var d := d0 as DoughScript
+		var c: Vector3 = cells.pop_front()
+		var b := yaw * d.upright_basis
+		# 반죽의 긴 쪽을 철판 긴 쪽(x)에 맞춰 돌림
+		if (long_x and d.half_extents.x < d.half_extents.z) or (not long_x and d.half_extents.x > d.half_extents.z):
+			b = yaw * Basis(Vector3.UP, PI * 0.5) * d.upright_basis
+		var top := pan.global_position.y + ph.y
+		var pos := pan.global_transform * Vector3(c.x, 0.0, c.z)
+		pos.y = top + d.half_extents.y + 0.004
+		if d == held:
+			held = null
+			d.set_held(false)
+			remove_collision_exception_with(d)
+		else:
+			_stack.erase(d)
+			_unstack_layers(d)
+		d.freeze = false
+		d.global_transform = Transform3D(b, pos)
+		d.linear_velocity = Vector3.ZERO
+		d.angular_velocity = Vector3.ZERO
+		if not _released.has(d):
+			_released.append(d)
+		placed += 1
+	if placed > 0:
+		Sfx.play_at(pan, Sfx.noise_burst(0.12, 0.04, 0.6), -8.0)
+		get_tree().call_group("tutorial", "on_event", "on_pan")
+	if not _stack.is_empty() or held != null:
+		hud.call("toast", "철판에 빈 칸이 없어요 · 남은 반죽은 다른 철판에", 3.0)
+	return placed
 
 
 func _try_pick(item: ItemScript) -> void:
@@ -712,6 +877,10 @@ func _update_aim() -> void:
 				hud.show_target(_item_name(collider), "클릭: 자르기 (겨눈 자리에서 나뉨)")
 			"put":
 				hud.show_target(_item_name(collider), "클릭: 볼에 담기")
+			"stack":
+				hud.show_target(_item_name(collider), "클릭: 같이 들기 (%d/%d개)" % [_stack.size() + 2, _stack_max()])
+			"pan_place":
+				hud.show_target("철판", "클릭: 철판에 줄 맞춰 놓기 (%d개)" % (_stack.size() + 1))
 			"logic":
 				hud.show_target(_name_of(collider), str(_logic_of(collider).call("get_action", held, hit_pos)))
 			_:

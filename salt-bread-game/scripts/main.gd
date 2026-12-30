@@ -103,6 +103,14 @@ func _ready() -> void:
 		var tutorial := TutorialScript.new()
 		tutorial.font = font
 		add_child(tutorial)
+	# 모니터를 처음 갖게 된 날: 예약·리뷰 보는 법 안내
+	elif (shop.get("owned") as Array).has("monitor") and not (shop.get("tut_done") as Array).has("monitor"):
+		var mt := TutorialScript.new()
+		mt.font = font
+		mt.steps_key = "monitor_steps"
+		mt.ask = false
+		mt.done_id = "monitor"
+		add_child(mt)
 
 
 # ---------------------------------------------------------------- 조명·환경

@@ -19,6 +19,7 @@ func _ready() -> void:
 	layer = 9
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_to_group("modal")
+	add_to_group("monitor_panel")
 	_shop = get_tree().get_first_node_in_group("shop")
 	var scene := get_tree().current_scene
 	var player := scene.get_node_or_null("Player") if scene != null else null
@@ -68,7 +69,7 @@ func _ready() -> void:
 	tabs.add_theme_constant_override("separation", 8)
 	outer.add_child(tabs)
 	var new_n := int(_shop.call("new_recipe_count")) if _shop != null else 0
-	var tab_list := [["order", "재료·봉투 발주"], ["recipe", "레시피" + ("  NEW" if new_n > 0 else "")]] if mode == "pos" else [["reserve", "예약 주문"], ["ads", "광고"], ["staff", "알바"], ["reviews", "리뷰"], ["internet", "인터넷"]]
+	var tab_list := [["order", "재료·봉투 발주"], ["price", "판매가"], ["recipe", "레시피" + ("  NEW" if new_n > 0 else "")]] if mode == "pos" else [["reserve", "예약 주문"], ["ads", "광고"], ["staff", "알바"], ["reviews", "리뷰"], ["internet", "인터넷"]]
 	for t in tab_list:
 		var key: String = t[0]
 		_button(tabs, "  %s  " % t[1], func() -> void: _show(key))
@@ -105,6 +106,7 @@ func _close() -> void:
 
 func _show(tab: String) -> void:
 	_tab = tab
+	get_tree().call_group("tutorial", "on_event", "monitor_" + tab)
 	_msg.text = ""
 	for c in _body.get_children():
 		c.queue_free()
@@ -113,6 +115,7 @@ func _show(tab: String) -> void:
 		"ads": _build_ads()
 		"reviews": _build_reviews()
 		"order": _build_order()
+		"price": _build_price()
 		"recipe": _build_recipes()
 		"staff": _build_staff()
 		"internet":
@@ -147,7 +150,7 @@ func _build_reserve() -> void:
 
 const RES_STATUS := {
 	"accepted": "수락함 · 상자에 담는 중", "ready": "상자 다 참 · 손님 기다리는 중",
-	"done": "건넴", "declined": "거절함", "expired": "답을 안 해서 사라짐", "failed": "준비 못 함",
+	"done": "건넴", "declined": "거절함", "expired": "하루 동안 답이 없어 거절됨", "failed": "준비 못 함",
 }
 
 
@@ -171,7 +174,7 @@ func _reserve_row(rd: Dictionary) -> void:
 		str(_shop.call("time_text", float(rd.get("pickup_min", 0)))), Props.money_text(int(_shop.call("reservation_total", rd)))]
 	var line3 := ""
 	if status == "new":
-		line3 = "남은 시간 %d초" % maxi(int(float(GameData.section("reservations").get("answer_sec", 60)) - float(rd.get("age", 0.0))), 0)
+		line3 = "수락·거절을 골라야 다음 문의가 와요 (오늘 안에 답이 없으면 거절)"
 		if kind == "custom":
 			line3 += " · 맛을 맞추면 팁 + 단골"
 		elif kind == "group":
@@ -264,6 +267,35 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 
 
 # ---------------------------------------------------------------- 발주 (계산대 컴퓨터)
+
+func _build_price() -> void:
+	var p := int(_shop.get("price"))
+	var base := int(_shop.call("price_of", "plain_salt_bread"))
+	_label(_body, "소금빵 판매가 · 지금 %s원 (기본 %s원)" % [Props.money_text(p), Props.money_text(base)], 22, Color("#2a2420"))
+	_label(_body, "언제든 바꿀 수 있고, 진열대 가격표도 바로 바뀌어요. 치즈 소금빵은 판매가에 치즈값이 더해져요.", 16, Color("#5a5f66"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	_body.add_child(row)
+	for d in [-500, -100, 100, 500]:
+		var step: int = d
+		_button(row, " %s%d " % ["+" if step > 0 else "", step], func() -> void:
+			_shop.set("price", clampi(int(_shop.get("price")) + step, 500, 20000))
+			_show("price"))
+	_button(row, " 기본값 ", func() -> void:
+		_shop.set("price", base)
+		_show("price"))
+	var r := float(p) / maxf(float(base), 1.0)
+	var note := "기본 가격이에요"
+	if r > 1.2:
+		note = "많이 비싸요: 손님이 덜 오고, 그냥 나가거나 비싸다고 해요"
+	elif r > 1.0:
+		note = "조금 비싸요: 손님이 조금 덜 오고 만족이 줄어요"
+	elif r <= 0.85:
+		note = "싸요: 손님이 더 오고 칭찬해요 · 남는 돈은 줄어요"
+	elif r < 1.0:
+		note = "조금 싸요"
+	_label(_body, note, 18, Color("#8a2a1e") if r > 1.0 else Color("#33302c"))
+
 
 func _build_order() -> void:
 	_label(_body, "재료·봉투 발주 · 가진 돈 %s원" % Props.money_text(int(_shop.get("money"))), 22, Color("#2a2420"))

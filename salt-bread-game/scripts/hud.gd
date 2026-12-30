@@ -27,6 +27,8 @@ var _overlay := ""
 var _overlay_time := 0.0
 ## 마우스가 풀려 있던 시간. 웹에서는 마우스 잠금이 조금 늦게 걸려서 바로 설정 창을 열지 않는다.
 var _free_time := 0.0
+var _was_captured := false  ## 지난 프레임에 마우스가 잠겨 있었는지
+var _resume_label: Label  ## "화면을 클릭하면 계속해요"
 
 # 설정 창
 var _menu: PanelContainer
@@ -76,6 +78,11 @@ func _ready() -> void:
 	_toast_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_toast_label.modulate.a = 0.0
 	_build_alert(root)
+	_resume_label = _centered_label(root, 60, 110, 26, Color(1, 0.97, 0.88, 1))
+	_resume_label.text = "화면을 클릭하면 계속해요"
+	_resume_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	_resume_label.add_theme_constant_override("outline_size", 6)
+	_resume_label.visible = false
 	add_to_group("hud")
 
 	var help := Label.new()
@@ -125,22 +132,34 @@ func _process(delta: float) -> void:
 		if _alert_time <= 0.0:
 			_alert.visible = false
 	_overlay_time += delta
-	# 마우스가 풀렸는데 (Esc, 다른 창 클릭, 웹에서 포인터 잠금 해제) 열린 창이 없으면 설정 창을 연다
-	if _overlay == "" and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not modal_open():
-		_free_time += delta
-		if _free_time > 0.6:
-			open_menu()
+	# 잠겨 있던 마우스가 풀리면 (Esc, 다른 창 클릭, 웹에서 포인터 잠금 해제) 설정 창을 연다.
+	# 계속하기를 누른 뒤 브라우저가 바로 다시 잠가 주지 않을 때는 창을 또 띄우지 않고 "클릭하면 계속" 안내만.
+	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	if _overlay == "" and not modal_open() and not captured:
+		if _was_captured:
+			_free_time += delta
+			if _free_time > 0.15:
+				_was_captured = false
+				open_menu()
+		_resume_label.visible = not _was_captured
 	else:
 		_free_time = 0.0
+		_resume_label.visible = false
+		if captured:
+			_was_captured = true
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Esc 는 설정 창을 열기만 한다 (닫기·계속하기는 버튼을 마우스로)
 	if event.is_action_pressed("ui_cancel"):
-		if _overlay == "":
-			if not modal_open():
-				open_menu()
-		elif _overlay_time > 0.3:
-			close_overlay()
+		if _overlay == "" and not modal_open():
+			open_menu()
+		get_viewport().set_input_as_handled()
+		return
+	# 창을 닫았는데 마우스가 아직 안 잠겼으면: 화면을 클릭하면 잠그고 계속
+	var click := event as InputEventMouseButton
+	if _overlay == "" and not modal_open() and click != null and click.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		get_viewport().set_input_as_handled()
 		return
 	# 레시피 창 바깥을 클릭하면 닫기
@@ -176,6 +195,7 @@ func _open(kind: String) -> void:
 func close_overlay() -> void:
 	if _overlay == "menu":
 		Settings.save()
+	_was_captured = false
 	_overlay = ""
 	_menu.visible = false
 	_paper.visible = false
@@ -344,7 +364,7 @@ func _build_menu(root: Control) -> void:
 	SettingsPanel.build(box, Color("#e8dcc4"), Color("#f6e8cc"))
 
 	box.add_child(HSeparator.new())
-	_button(box, "계속하기 (Esc)", close_overlay)
+	_button(box, "계속하기", close_overlay)
 	_tutorial_button = _button(box, "튜토리얼 그만하기", func() -> void:
 		get_tree().call_group("tutorial", "stop")
 		_tutorial_button.visible = false)
@@ -400,7 +420,7 @@ func _build_paper(root: Control) -> void:
 	_paper_steps = _text(box, "", 19, Color("#3a332c"))
 	_paper_steps.add_theme_constant_override("line_spacing", 4)
 	_paper_note = _text(box, "", 16, Color("#8a4a3a"), true)
-	var close := _button(box, "닫기  (Esc · 바깥 클릭)", close_overlay)
+	var close := _button(box, "닫기  (바깥 클릭)", close_overlay)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close.custom_minimum_size.x = 260
 

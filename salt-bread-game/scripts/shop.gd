@@ -40,6 +40,7 @@ var bankrupt := false
 var morning_news: Array = []
 ## 산 기구·도구 id (data equipment), 고용한 알바 일 (data staff.jobs), 광고 [{kind, until_day}]
 var owned: Array = []
+var tut_done: Array = []  ## 끝낸 튜토리얼 ("monitor")
 var hired: Array = []
 ## 알바 일 -> 숙련도 (beginner / intermediate / expert, data staff.skills). 없으면 초보
 var staff_skills: Dictionary = {}
@@ -489,7 +490,7 @@ func save_game() -> void:
 		"days_to_rent": days_to_rent, "debt": debt, "notice_deadline": notice_deadline,
 		"revisit_day": revisit_day, "taken": taken, "stock": stock, "bankrupt": bankrupt,
 		"morning_news": morning_news, "recipe_pieces_by": GameData.recipe_pieces_by, "selected_recipe": GameData.selected_recipe, "recipes_owned": recipes_owned, "reservations": reservations, "res_seq": _res_seq, "leftover_breads": leftover_breads,
-		"owned": owned, "hired": hired, "staff_skills": staff_skills, "pending_skills": pending_skills, "skill_news": skill_news, "ads": ads, "freezer": freezer, "review_log": review_log, "bags": bags,
+		"owned": owned, "tut_done": tut_done, "hired": hired, "staff_skills": staff_skills, "pending_skills": pending_skills, "skill_news": skill_news, "ads": ads, "freezer": freezer, "review_log": review_log, "bags": bags,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f != null:
@@ -545,6 +546,7 @@ func _load_or_new() -> void:
 	bankrupt = bool(s.get("bankrupt", false))
 	morning_news = s.get("morning_news", [])
 	owned = s.get("owned", [])
+	tut_done = s.get("tut_done", [])
 	hired = s.get("hired", [])
 	staff_skills = s.get("staff_skills", {})
 	pending_skills = s.get("pending_skills", {})
@@ -841,7 +843,11 @@ func _update_hud() -> void:
 		return
 	var state := "영업 중" if is_open else "닫힘"
 	var rent_line := "월세까지 %d일" % days_to_rent if debt == 0 else "밀린 돈 %s원" % Props.money_text(debt)
-	hud.call("set_status", "%d일차 · %s %s\n%s원 · %s\n오늘 %d개 판매 · %s" % [day, PHASE_NAMES.get(phase, ""), clock_text(), Props.money_text(money), state, sold_today, rent_line])
+	var status := "%d일차 · %s %s\n%s원 · %s\n오늘 %d개 판매 · %s" % [day, PHASE_NAMES.get(phase, ""), clock_text(), Props.money_text(money), state, sold_today, rent_line]
+	var pending := reservations.filter(func(r: Variant) -> bool: return str((r as Dictionary).get("status", "")) == "new").size()
+	if pending > 0:
+		status += "\n예약 문의 %d건 답 기다림 · 계산대 모니터" % pending
+	hud.call("set_status", status)
 
 
 func _toast(text: String, seconds: float = 3.0) -> void:
@@ -1166,9 +1172,8 @@ func _update_reservations(delta: float) -> void:
 	for r in reservations:
 		match str(r.get("status", "")):
 			"new":
+				# 답할 때까지 남아 있음 (하루가 끝날 때까지 답이 없으면 거절)
 				r["age"] = float(r.get("age", 0.0)) + delta
-				if float(r["age"]) > float(rc.get("answer_sec", 60)):
-					r["status"] = "expired"
 			"accepted", "ready":
 				if int(r.get("day", 0)) == day and phase == "sales" and not bool(r.get("spawned", false)) and now >= float(r.get("pickup_min", 0)):
 					r["spawned"] = true
@@ -1186,8 +1191,8 @@ func _update_reservations(delta: float) -> void:
 	for r in reservations:
 		if str(r.get("status", "")) == "new":
 			open_n += 1
-	if open_n >= int(rc.get("max_open", 2)):
-		return
+	if open_n >= int(rc.get("max_open", 1)):
+		return  # 앞 문의에 답(수락·거절)해야 다음 문의가 옴
 	if reservations_for(day + 1).size() >= reserve_slots():
 		return  # 내일 선반 칸이 다 찼으면 문의가 안 옴
 	_res_seq += 1
@@ -1343,7 +1348,18 @@ func answer_reservation(id: int, accept: bool) -> String:
 	if accept and reservations_for(int(r.get("day", day + 1))).size() >= reserve_slots():
 		return "예약 선반 칸이 다 찼어요 (정산 화면 기구 사기에서 칸을 늘려요)"
 	r["status"] = "accepted" if accept else "declined"
+	get_tree().call_group("tutorial", "on_event", "res_answer")
 	return ""
+
+
+## 모니터 튜토리얼: 답할 문의가 없으면 하나 바로 보낸다 (알림 소리·자막도)
+func tutorial_offer() -> void:
+	for r in reservations:
+		if str(r.get("status", "")) == "new":
+			return
+	_res_seq += 1
+	reservations.append(_make_offer())
+	_reserve_chime()
 
 
 ## 예약 상자에 빵을 담았을 때 (reserve_box_logic.gd). 다 차면 ready
@@ -1373,12 +1389,12 @@ func _res_paid(r: Dictionary) -> void:
 		_toast(note, 4.0)
 
 
-## 하루를 마칠 때: 오늘 예약 중 못 건넨 것은 실패, 답 안 한 문의는 사라짐
+## 하루를 마칠 때: 오늘 예약 중 못 건넨 것은 실패, 하루 동안 답 안 한 문의는 거절
 func _close_reservations() -> void:
 	for r in reservations:
 		var st := str(r.get("status", ""))
 		if st == "new":
-			r["status"] = "expired"
+			r["status"] = "expired"  # 모니터에 "하루 동안 답이 없어 거절됨"
 		elif int(r.get("day", 0)) <= day and (st == "accepted" or st == "ready"):
 			r["status"] = "failed"
 			add_reputation(float(_res_spec().get("fail_score", 0)))

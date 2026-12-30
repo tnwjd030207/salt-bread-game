@@ -579,7 +579,7 @@ func _eat(delta: float) -> void:
 
 func _stand_up() -> void:
 	_sitting = false
-	# 먹고 간 테이블 얼룩 (data table_after_meal, 기본 0: 테이블 얼룩은 하루 동안 조금씩 랜덤으로)
+	# 먹고 간 테이블은 바로 더러워짐 (data table_after_meal). 닦기 전엔 다른 손님이 안 앉음
 	if not _seat.is_empty():
 		DirtScript.soil_fixture(get_tree(), str(_seat.get("id", "")), "table", "홀 테이블", float(GameData.section("cleaning").get("table_after_meal", 0.0)), Vector2(0.42, 0.42))
 	Sfx.play_at(self, Sfx.noise_burst(0.22, 0.08, 0.5), -16.0, 0.8)  # 의자 끄는 소리

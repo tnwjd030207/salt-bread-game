@@ -67,9 +67,39 @@ func _refresh_slot_cards(n: int) -> void:
 			card.modulate = Color("#4a3020") if i < n else Color("#9a9080")
 
 
+## 겨눈 곳에서 가장 가까운 상자 (선반 몸통의 충돌 상자가 안의 상자들을 감싸서, 선반을 겨눠도 상자를 다루게)
+func _box_near(hit_pos: Vector3) -> RigidBody3D:
+	# 겨눈 칸: 선반 기준 좌우(칸 폭 안)와 높이(그 칸 바닥 ~ 윗칸 바닥 사이)
+	var inv := body().global_transform.affine_inverse()
+	var hit := inv * hit_pos
+	var best: RigidBody3D = null
+	var best_d := 1e9
+	for k in _boxes:
+		var b: Variant = _boxes[k]
+		if not is_instance_valid(b):
+			continue
+		var slot := slot_xform(int(k)).origin
+		var dx := absf(hit.x - slot.x)
+		var dy := hit.y - slot.y
+		if dx > size.x * 0.26 or dy < -0.08 or dy > 0.5:
+			continue
+		var d := dx + absf(dy - 0.1)
+		if d < best_d:
+			best_d = d
+			best = b
+	return best
+
+
 func get_action(held: Object, hit_pos: Vector3) -> String:
 	if held != null and (held as Node).get_meta("service_kind", "") == "box":
 		return "클릭: 상자를 선반에 두기"
+	var near := _box_near(hit_pos)
+	if near != null:
+		if held == null:
+			return "클릭: %s 들기" % str(near.get("display_name"))
+		var bl: Variant = near.get_meta("logic", null)
+		if bl != null:
+			return str((bl as Node).call("get_action", held, hit_pos))
 	var shop := _shop()
 	if held == null and shop != null and (shop.call("todays_reservations") as Array).is_empty():
 		return "오늘 찾으러 오는 예약이 없어요 (예약은 전날 모니터에서 받아요)"
@@ -77,6 +107,13 @@ func get_action(held: Object, hit_pos: Vector3) -> String:
 
 
 func interact(held: Object, hit_pos: Vector3) -> Dictionary:
+	var near := _box_near(hit_pos)
+	if near != null and (held == null or (held as Node).get_meta("service_kind", "") != "box"):
+		if held == null:
+			release_item(near)
+			return {"give": near}
+		var bl: Variant = near.get_meta("logic", null)
+		return (bl as Node).call("interact", held, hit_pos) if bl != null else {}
 	if held != null and (held as Node).get_meta("service_kind", "") == "box":
 		var n := int(_shop().call("reserve_slots"))
 		for i in n:

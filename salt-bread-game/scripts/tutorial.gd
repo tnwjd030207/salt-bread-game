@@ -12,6 +12,12 @@ const PanScript := preload("res://scripts/pan_item.gd")
 const ItemScript := preload("res://scripts/pickable_item.gd")
 
 var font: Font
+## data tutorial 안의 단계 목록 이름 ("steps" = 1일차, "monitor_steps" = 모니터를 산 뒤 예약·리뷰)
+var steps_key := "steps"
+## 먼저 "할까요?" 를 물을지 (모니터 튜토리얼은 묻지 않고 바로)
+var ask := true
+## 끝까지 하거나 그만두면 shop.tut_done 에 남길 이름 ("" 이면 안 남김)
+var done_id := ""
 
 var _steps: Array = []
 var _index := -1
@@ -30,8 +36,8 @@ var _last_pos := Vector3.INF
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	layer = 5
-	_steps = GameData.section("tutorial").get("steps", [])
+	layer = 5 if ask else 10  # 모니터 튜토리얼은 모니터 화면 위에
+	_steps = GameData.section("tutorial").get(steps_key, [])
 	var theme := Theme.new()
 	if font != null:
 		theme.default_font = font
@@ -42,6 +48,12 @@ func _ready() -> void:
 	root.theme = theme
 	add_child(root)
 	_build_panel(root)
+	if not ask:
+		_panel.position = Vector2(16, 44)
+		_active = true
+		add_to_group("tutorial")
+		_goto.call_deferred(0)
+		return
 	_build_dialog(root)
 	# 묻는 동안은 멈춤
 	add_to_group("modal")
@@ -152,16 +164,29 @@ func on_event(name: String) -> void:
 
 ## 설정 창의 "튜토리얼 그만하기"
 func stop() -> void:
+	_finish()
+
+
+func _finish() -> void:
+	if done_id != "":
+		var shop := get_tree().get_first_node_in_group("shop")
+		if shop != null and not (shop.get("tut_done") as Array).has(done_id):
+			(shop.get("tut_done") as Array).append(done_id)
 	queue_free()
 
 
 func _goto(i: int) -> void:
 	_index = i
 	if i >= _steps.size():
-		queue_free()
+		_finish()
 		return
+	# 예약 문의 답하기 단계: 문의가 아직 없으면 하나 보내 준다
+	if bool((_steps[i] as Dictionary).get("spawn_offer", false)):
+		var shop := get_tree().get_first_node_in_group("shop")
+		if shop != null and shop.has_method("tutorial_offer"):
+			shop.call("tutorial_offer")
 	var step: Dictionary = _steps[i]
-	_count.text = "튜토리얼 %d / %d" % [i + 1, _steps.size()]
+	_count.text = "%s %d / %d" % ["튜토리얼" if ask else "예약·모니터 안내", i + 1, _steps.size()]
 	_check.text = ""
 	_text.text = str(step.get("text", ""))
 	_panel.visible = true
@@ -172,7 +197,11 @@ func _goto(i: int) -> void:
 
 
 func _process(delta: float) -> void:
-	if not _active or get_tree().paused or _index < 0 or _index >= _steps.size():
+	if not ask and _panel != null:
+		# 모니터 탭을 가리지 않게 왼쪽 아래 구석에
+		_panel.position = Vector2(12, get_viewport().get_visible_rect().size.y - _panel.size.y - 12)
+	var paused := get_tree().paused and get_tree().get_first_node_in_group("monitor_panel") == null
+	if not _active or paused or _index < 0 or _index >= _steps.size():
 		return
 	_track_move()
 	if _check.text != "":
@@ -193,7 +222,7 @@ func _process(delta: float) -> void:
 		_wait -= delta
 		ok = _wait <= 0.0
 		if ok:
-			queue_free()
+			_finish()
 			return
 	if ok:
 		_check.text = "✓ 잘했어요"

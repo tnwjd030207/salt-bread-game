@@ -167,21 +167,110 @@ func _draw() -> void:
 	for i in bands:
 		var y0 := s.y * float(i) / bands
 		draw_rect(Rect2(0, y0, s.x, s.y / bands + 1.0), top.lerp(bottom, float(i) / (bands - 1)))
-	# 나무 진열대 선반
+	# 나무 빵 도마 (윗면·앞면·손잡이·결) + 유산지
 	var shelf_y := s.y * 0.72
-	draw_rect(Rect2(s.x * 0.5, shelf_y, s.x * 0.5, 18), Color("#a8743f"))
-	draw_rect(Rect2(s.x * 0.5, shelf_y + 18, s.x * 0.5, 6), Color("#7d5228"))
+	_draw_board(Vector2(s.x * 0.53, shelf_y), s.x * 0.47 - 24.0)
 	# 소금빵 세 개 (가운데 것이 크게)
 	# 아이콘과 같은 소금빵 그림 (assets/brand/splash.png, 바닥이 그림 높이 0.6 에 있음)
-	_draw_bread(Vector2(s.x * 0.6, shelf_y + 3), 125.0, -0.06)
-	_draw_bread(Vector2(s.x * 0.9, shelf_y + 3), 125.0, 0.05)
-	_draw_bread(Vector2(s.x * 0.75, shelf_y + 3 + sin(_t * 1.2) * 2.0), 210.0, 0.0)
+	_draw_bread(Vector2(s.x * 0.61, shelf_y - 12), 125.0, -0.06)
+	_draw_bread(Vector2(s.x * 0.885, shelf_y - 14), 125.0, 0.05)
+	_draw_bread(Vector2(s.x * 0.75, shelf_y - 10 + sin(_t * 1.2) * 2.0), 210.0, 0.0)
 	# 김 (천천히 올라감)
 	for k in 3:
 		var phase := fmod(_t * 0.25 + k / 3.0, 1.0)
 		var x := s.x * 0.75 + (k - 1) * 46.0 + sin(_t + k) * 8.0
 		var y := shelf_y - 150 - phase * 160.0
 		draw_circle(Vector2(x, y), 22.0 + phase * 18.0, Color(1, 1, 1, 0.35 * (1.0 - phase)))
+
+
+## 나무 도마. left_top: 윗면 앞쪽 왼쪽 끝, w: 폭(손잡이 포함)
+func _draw_board(lt: Vector2, w: float) -> void:
+	var depth := 62.0  # 윗면이 보이는 깊이 (원근)
+	var thick := 26.0  # 앞면 두께
+	var handle_w := 78.0
+	var body_w := w - handle_w
+	var inset := 26.0  # 뒤쪽이 좁아 보이게
+	var r := 10.0
+	# 바닥 그림자 (뒤 벽에 번짐)
+	for i in 6:
+		var g := float(i) / 5.0
+		draw_rect(Rect2(lt.x - 10 + g * 6, lt.y + thick - 2 + g * 3, w + 20 - g * 12, 10), Color(0.35, 0.2, 0.08, 0.05))
+	var top_col := Color("#c99559")
+	var front_col := Color("#9c6634")
+	var edge_col := Color("#7a4a22")
+	# 손잡이 (몸통 오른쪽, 조금 좁게)
+	var hx := lt.x + body_w - 4.0
+	var hy := lt.y - depth * 0.78
+	var hpoly := PackedVector2Array([Vector2(hx, hy), Vector2(hx + handle_w - 14, hy + 3), Vector2(hx + handle_w, hy + depth * 0.4),
+		Vector2(hx + handle_w - 6, lt.y - 2), Vector2(hx, lt.y - 4)])
+	draw_colored_polygon(hpoly, top_col.darkened(0.04))
+	draw_rect(Rect2(hx, lt.y - 4, handle_w - 6, thick - 4), front_col.darkened(0.05))
+	# 손잡이 구멍 (가죽 끈)
+	var hole := Vector2(hx + handle_w * 0.6, hy + depth * 0.42)
+	draw_set_transform(hole, 0.0, Vector2(1.0, 0.55))
+	draw_circle(Vector2.ZERO, 8.0, edge_col.darkened(0.35))
+	draw_circle(Vector2(0, -1.5), 6.0, Color("#3a2414"))
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	# 윗면 (원근 사다리꼴, 모서리 둥글게)
+	var top := PackedVector2Array()
+	var a := Vector2(lt.x + inset, lt.y - depth)
+	var b := Vector2(lt.x + body_w - inset * 0.4, lt.y - depth)
+	var c := Vector2(lt.x + body_w, lt.y)
+	var d := lt
+	for pt in [[a, PI, PI * 1.5], [b, PI * 1.5, TAU], [c, 0.0, PI * 0.5], [d, PI * 0.5, PI]]:
+		var ctr: Vector2 = pt[0] + Vector2(r if pt[1] >= PI * 0.5 and pt[1] < PI * 1.5 else -r, r if pt[1] >= PI else -r)
+		for k in 5:
+			var ang: float = lerpf(pt[1], pt[2], float(k) / 4.0)
+			top.append(ctr + Vector2(cos(ang), sin(ang)) * r)
+	draw_colored_polygon(top, top_col)
+	# 윗면 빛: 앞쪽이 밝고 뒤쪽이 조금 어둡게 (띠를 겹쳐 그라데이션)
+	for i in 8:
+		var g := float(i) / 7.0
+		var yy := lerpf(lt.y - depth + 4.0, lt.y - 6.0, g)
+		var xl := lerpf(a.x, d.x, g) + 6.0
+		var xr := lerpf(b.x, c.x, g) - 6.0
+		draw_rect(Rect2(xl, yy, xr - xl, (depth - 10.0) / 8.0 + 1.0), Color(1.0, 0.92, 0.75, 0.05 * g) if g > 0.5 else Color(0.3, 0.15, 0.05, 0.05 * (1.0 - g)))
+	# 앞면 (두께)
+	var front := PackedVector2Array([Vector2(lt.x + 2, lt.y), Vector2(lt.x + body_w - 2, lt.y), Vector2(lt.x + body_w - 4, lt.y + thick),
+		Vector2(lt.x + 4, lt.y + thick)])
+	draw_colored_polygon(front, front_col)
+	draw_rect(Rect2(lt.x + 4, lt.y + thick * 0.55, body_w - 8, thick * 0.45 - 1), Color(0.25, 0.12, 0.04, 0.18))
+	draw_line(Vector2(lt.x + 4, lt.y + 1), Vector2(lt.x + body_w - 4, lt.y + 1), top_col.lightened(0.25), 2.0)  # 모서리 빛
+	draw_line(Vector2(lt.x + 6, lt.y + thick), Vector2(lt.x + body_w - 6, lt.y + thick), edge_col, 2.0)
+	# 나무결: 윗면은 길게 흐르는 물결, 앞면은 나이테 끝
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2412
+	for i in 13:
+		var y0 := lt.y - depth + 5.0 + float(i) * (depth - 8.0) / 12.0
+		var line := PackedVector2Array()
+		var ph := rng.randf() * TAU
+		var amp := rng.randf_range(0.8, 2.2)
+		var x0 := lt.x + inset * (1.0 - float(i) / 12.0) + 10.0
+		var x1 := lt.x + body_w - 14.0
+		var n := 40
+		for k in n + 1:
+			var x := lerpf(x0, x1, float(k) / n)
+			line.append(Vector2(x, y0 + sin(x * 0.018 + ph) * amp + sin(x * 0.05 + ph * 2.0) * 0.6))
+		draw_polyline(line, Color(0.45, 0.25, 0.1, rng.randf_range(0.16, 0.34)), rng.randf_range(1.0, 1.8), true)
+	# 옹이 두 개
+	for kn in [Vector2(lt.x + body_w * 0.22, lt.y - depth * 0.45), Vector2(lt.x + body_w * 0.71, lt.y - depth * 0.62)]:
+		draw_set_transform(kn, 0.0, Vector2(1.0, 0.4))
+		for ring in 3:
+			draw_arc(Vector2.ZERO, 9.0 - ring * 3.0, 0, TAU, 20, Color(0.42, 0.22, 0.08, 0.35), 1.2, true)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+	for i in 5:
+		var x := lt.x + 20.0 + rng.randf() * (body_w - 40.0)
+		draw_line(Vector2(x, lt.y + 4), Vector2(x + rng.randf_range(-6, 6), lt.y + thick - 4), Color(0.35, 0.18, 0.06, 0.2), 1.0)
+	# 유산지 (빵 밑에 깐 종이, 살짝 구겨진 가장자리)
+	var px0 := lt.x + body_w * 0.12
+	var px1 := lt.x + body_w * 0.95
+	var paper := PackedVector2Array([Vector2(px0 + 10, lt.y - depth + 6), Vector2(px1 - 8, lt.y - depth + 4), Vector2(px1, lt.y - 5),
+		Vector2(lerpf(px0, px1, 0.5), lt.y - 3), Vector2(px0, lt.y - 6)])
+	draw_colored_polygon(paper, Color(0.98, 0.95, 0.88, 0.92))
+	draw_polyline(PackedVector2Array([paper[4], paper[3], paper[2]]), Color(0.75, 0.66, 0.5, 0.5), 1.0, true)
+	for i in 4:
+		var fx := lerpf(px0 + 20, px1 - 30, float(i) / 3.0)
+		draw_line(Vector2(fx, lt.y - depth + 8), Vector2(fx + 14, lt.y - 8), Color(0.85, 0.78, 0.65, 0.35), 1.0, true)
 
 
 ## 소금빵 그림 하나. c: 바닥 가운데, w: 빵 폭(픽셀), tilt: 기울기

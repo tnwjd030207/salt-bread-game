@@ -136,11 +136,10 @@ func _build_settlement(box: VBoxContainer) -> void:
 	var price_row := HBoxContainer.new()
 	box.add_child(price_row)
 	_label(price_row, "소금빵 판매가  ")
-	_button(price_row, " - 100 ", func() -> void: _change_price(-100))
 	_price_label = _label(price_row, "", 20, Color("#2a2420"))
 	_price_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_button(price_row, " + 100 ", func() -> void: _change_price(100))
 	_refresh_price()
+	_label(box, "판매가는 계산대 컴퓨터(계산기)에서 언제든 바꿀 수 있어요", 16, Color("#8a8070"))
 
 	box.add_child(HSeparator.new())
 
@@ -198,11 +197,6 @@ func _refresh_total() -> void:
 		return
 	var cost := _order_cost()
 	_total_label.text = "주문 합계 %s원 · 주문 뒤 남는 돈 %s원" % [Props.money_text(cost), Props.money_text(int(shop.get("money")) - cost)]
-
-
-func _change_price(delta: int) -> void:
-	shop.set("price", clampi(int(shop.get("price")) + delta, 500, 20000))
-	_refresh_price()
 
 
 func _refresh_price() -> void:
