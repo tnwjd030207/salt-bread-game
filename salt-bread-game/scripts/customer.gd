@@ -810,7 +810,7 @@ func _footstep(_delta: float) -> void:
 	if _step_acc >= 0.55:
 		_step_acc = 0.0
 		_step_i += 1
-		Sfx.play_at(self, Sfx.step(_step_i % 4), -20.0, _rng.randf_range(1.0, 1.25))
+		Sfx.play_at(self, Sfx.step(_step_i % 4), -28.0, _rng.randf_range(1.0, 1.2))
 
 
 # ---------------------------------------------------------------- 손님 종류·나이대

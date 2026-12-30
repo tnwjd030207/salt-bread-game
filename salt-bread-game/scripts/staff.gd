@@ -156,7 +156,7 @@ func _do_divide(delta: float) -> void:
 		var cx := float(i % cols) - float(cols - 1) * 0.5
 		var cz := float(i / cols) - float(ceili(float(n) / float(cols)) - 1) * 0.5
 		DoughScript.spawn(get_tree().current_scene, data, center + Vector3(cx * gap, 0, cz * gap))
-	Sfx.play_at(self, Sfx.knock(1900.0, 0.03, 0.3, 0.7), -10.0)
+	Sfx.play_at(self, Sfx.dough_cut(_rng.randi() % 3), -6.0)
 	say("%d개로 나눴어요" % n)
 	get_tree().call_group("tutorial", "on_event", "cut")
 

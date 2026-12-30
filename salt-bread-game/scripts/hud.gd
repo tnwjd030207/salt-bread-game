@@ -70,7 +70,7 @@ func _ready() -> void:
 	add_to_group("hud")
 
 	var help := Label.new()
-	help.text = "WASD 이동 · 마우스 시선 · 왼쪽 클릭 집기/놓기/조작 · 재료 들고 볼 보며 누른 채 아래로 끌기: 붓기 · C 앉기(Ctrl 누르는 동안) · Esc 설정·일시 정지"
+	help.text = "WASD 이동 · 마우스 시선 · 왼쪽 클릭 집기/놓기/조작 · 재료 들고 볼 보며 누른 채 아래로 끌기: 붓기 · Shift 달리기 · C 앉기 · Esc 설정·일시 정지"
 	help.position = Vector2(16, 12)
 	help.add_theme_font_size_override("font_size", 14)
 	help.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))

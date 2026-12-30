@@ -372,15 +372,17 @@ func _show_raw(dry_scale: float) -> void:
 func _show_dough() -> void:
 	var bottom := inner_bottom_y()
 	var volume_ml := total() / 1.05 * rise_factor(proof)
-	var smooth := clampf((knead - 0.3) / 0.7, 0.0, 1.0)
+	# 뭉친 뒤(0.75)부터 다 치댈 때(1.0)까지 눈에 띄게: 울퉁불퉁·푸석한 무광 → 동그랗고 매끈한 윤기
+	var smooth := clampf((knead - 0.75) / 0.25, 0.0, 1.0)
+	smooth = smooth * smooth * (3.0 - 2.0 * smooth)
 	var over := clampf((proof - 1.3) / 0.7, 0.0, 1.0)
 	# 거칠다 → 매끈하다 (과발효되면 다시 주름지고 칙칙해짐)
-	_dough_mat.roughness = lerpf(0.95, 0.5, smooth) + over * 0.3
-	_dough_mat.normal_scale = lerpf(1.2, 0.12, smooth) + over * 0.8
+	_dough_mat.roughness = lerpf(1.0, 0.32, smooth) + over * 0.3
+	_dough_mat.normal_scale = lerpf(1.8, 0.04, smooth) + over * 0.8
 	# 발효되면 부풀어 표면이 팽팽하고 밝아진다
 	var risen := clampf(proof, 0.0, 1.0) * (1.0 - over)
 	_dough_mat.normal_scale *= lerpf(1.0, 0.5, risen)
-	_dough_mat.albedo_color = Color("#e7dcc2").lerp(Color("#f2e7cf"), smooth).lerp(Color("#f8f0de"), risen * 0.6).lerp(Color("#d9cfba"), over)
+	_dough_mat.albedo_color = Color("#d8c9a8").lerp(Color("#f6eedd"), smooth).lerp(Color("#f8f0de"), risen * 0.6).lerp(Color("#d9cfba"), over)
 
 	# 덩어리들: 치댈수록 가운데로 모이고, 0.75 쯤엔 하나로 합쳐짐
 	var gather := clampf(knead / 0.75, 0.0, 1.0)
@@ -409,10 +411,12 @@ func _show_dough() -> void:
 		var vis := (rise_factor(proof) - 1.0) / maxf(rise_max - 1.0, 0.01)
 		var flat := lerpf(0.7, 0.45, over)
 		var base_ml := total() / 1.05 * ball_share
-		var key := "%d_%d_%d" % [roundi(vis * 200.0), roundi(base_ml), roundi(flat * 100.0)]
+		# 덜 치댄 반죽은 표면이 울퉁불퉁 (다 치대면 0)
+		var bumps := (1.0 - smooth) * (1.0 - clampf(vis, 0.0, 1.0) * 0.7)
+		var key := "%d_%d_%d_%d" % [roundi(vis * 200.0), roundi(base_ml), roundi(flat * 100.0), roundi(bumps * 12.0)]
 		if key != _ball_key:
 			_ball_key = key
-			_ball.mesh = _dough_mesh(base_ml, flat, vis)
+			_ball.mesh = _roughen(_dough_mesh(base_ml, flat, vis), roundi(bumps * 12.0) / 12.0 * 0.005)
 		_ball.position = Vector3(0, bottom, 0)
 		_ball.visible = true
 	else:
@@ -473,3 +477,22 @@ func _dough_mesh(base_ml: float, flat: float, vis: float) -> ArrayMesh:
 		pts.append(Vector2(w, y))
 	_top_h = h
 	return Kit.lathe(pts, 36, 60.0)
+
+
+## 반죽 표면을 울퉁불퉁하게 (덜 치댄 상태). 위치로 정한 물결이라 이음매도 같이 움직인다.
+func _roughen(mesh: ArrayMesh, amp: float) -> ArrayMesh:
+	if amp <= 0.0001 or mesh == null:
+		return mesh
+	var arrays := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	for i in verts.size():
+		var v := verts[i]
+		if v.y < 0.004:
+			continue  # 바닥은 볼에 붙어 있게
+		var n := sin(v.x * 160.0 + v.z * 70.0) * cos(v.z * 150.0 - v.y * 110.0) + 0.6 * sin(v.y * 240.0 + v.x * 130.0 - v.z * 90.0)
+		verts[i] = v + norms[i] * n * amp
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return out

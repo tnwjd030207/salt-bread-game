@@ -45,11 +45,12 @@ var _hand_rest := Vector3(0, -0.2, -0.3)
 var _hand_hold := Vector3(0, -0.15, -0.36)
 var _bob_time := 0.0
 
-# 앉기: C 로 켜고 끄기, Ctrl 은 누르는 동안만
+# 앉기: C 로 켜고 끄기 (Ctrl 은 브라우저 단축키와 겹쳐서 안 씀)
 var _shape: CapsuleShape3D
 var _col: CollisionShape3D
 var _crouch_toggle := false
 var _crouch := 0.0  ## 0 = 서 있음, 1 = 앉음 (부드럽게 변함)
+var _running := false
 
 # 소리: 발소리, 밀대 구르는 소리
 var _step_dist := 0.0
@@ -104,7 +105,8 @@ func _setup_input() -> void:
 	_add_key_action("move_left", [KEY_A, KEY_LEFT])
 	_add_key_action("move_right", [KEY_D, KEY_RIGHT])
 	_add_key_action("crouch_toggle", [KEY_C])
-	_add_key_action("crouch_hold", [KEY_CTRL])
+	# Ctrl 은 쓰지 않음: 웹에서 Ctrl+W(앞으로 가기 W) 를 누르면 브라우저 탭이 닫힌다
+	_add_key_action("run", [KEY_SHIFT])
 	if not InputMap.has_action("interact"):
 		InputMap.add_action("interact")
 		var mb := InputEventMouseButton.new()
@@ -367,8 +369,7 @@ func _cut_dough(dough: Node3D, hit_pos: Vector3) -> void:
 	DoughScript.spawn(parent, left_data, cut_point - right * (r_left + 0.012))
 	DoughScript.spawn(parent, right_data, cut_point + right * (r_right + 0.012))
 	_chop_time = 0.18
-	Sfx.play_at(self, Sfx.knock(1900.0, 0.03, 0.3, 0.7), -10.0)
-	Sfx.play_at(self, Sfx.noise_burst(0.08, 0.5, 0.6), -8.0)
+	Sfx.play_at(self, Sfx.dough_cut(randi() % 3), -6.0, randf_range(0.92, 1.08))
 	get_tree().call_group("tutorial", "on_event", "cut")
 
 
@@ -403,6 +404,10 @@ func _physics_process(delta: float) -> void:
 	var dir := (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
 	_update_crouch(delta)
 	var speed := _f("walk_speed", 2.4) * lerpf(1.0, _f("crouch_speed_scale", 0.5), _crouch)
+	# Shift 를 누르는 동안 뛴다 (앉아 있거나 붓기·밀기 중이면 안 뜀)
+	_running = Input.is_action_pressed("run") and _crouch < 0.1 and input_dir.y < 0.1 and _pour_bowl == null
+	if _running:
+		speed *= _f("run_speed_scale", 1.7)
 	var step := _f("acceleration", 14.0) * delta
 	velocity.x = move_toward(velocity.x, dir.x * speed, step)
 	velocity.z = move_toward(velocity.z, dir.z * speed, step)
@@ -432,7 +437,7 @@ func _physics_process(delta: float) -> void:
 # ---------------------------------------------------------------- 앉기
 
 func _update_crouch(delta: float) -> void:
-	var want := 1.0 if (_crouch_toggle or Input.is_action_pressed("crouch_hold")) else 0.0
+	var want := 1.0 if _crouch_toggle else 0.0
 	if want < _crouch and not _can_stand():
 		want = _crouch  # 머리 위가 막혀 있으면 일어나지 않음
 	_crouch = move_toward(_crouch, want, delta * 5.0)
@@ -803,11 +808,12 @@ func _footsteps(delta: float) -> void:
 		_step_dist = minf(_step_dist, 0.3)
 		return
 	_step_dist += speed * delta
-	var stride := float(GameData.section("sounds").get("step_length", 0.62)) * lerpf(1.0, 0.75, _crouch)
+	var stride := float(GameData.section("sounds").get("step_length", 0.62)) * lerpf(1.0, 0.75, _crouch) * (1.35 if _running else 1.0)
 	if _step_dist >= stride:
 		_step_dist = 0.0
 		_step_n += 1
-		Sfx.play_at(self, Sfx.step(_step_n % 4), lerpf(-12.0, -20.0, _crouch), randf_range(0.9, 1.1))
+		var step_db := float(GameData.section("sounds").get("step_db", -21.0))
+		Sfx.play_at(self, Sfx.step(_step_n % 4), lerpf(step_db + (3.0 if _running else 0.0), step_db - 7.0, _crouch), randf_range(0.9, 1.1) * (1.08 if _running else 1.0))
 
 
 func _capture_at_start() -> void:

@@ -61,22 +61,26 @@ static func knock(freq: float, ring: float, volume: float = 0.5, noise: float = 
 
 ## 발소리 한 걸음 (낮은 둔탁한 소리 + 신발 마찰)
 static func step(variant: int) -> AudioStreamWAV:
-	return _cached("step%d" % variant, func() -> AudioStreamWAV:
-		var duration := 0.16
+	# 타일 바닥을 걷는 소리: 뒤꿈치·앞꿈치가 살짝 스치는 부드러운 두 번의 "사박" (낮은 쿵 소리 없음)
+	return _cached("step2_%d" % variant, func() -> AudioStreamWAV:
+		var duration := 0.2
 		var count := int(MIX_RATE * duration)
 		var data := _buffer(count)
 		var rng := RandomNumberGenerator.new()
-		rng.seed = 100 + variant
+		rng.seed = 300 + variant
 		var lp := 0.0
-		var lp2 := 0.0
-		var f := 70.0 + variant * 9.0
+		var hp_prev := 0.0
+		var toe := 0.055 + variant * 0.006
 		for i in count:
 			var t := float(i) / MIX_RATE
-			lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.08
-			lp2 += (rng.randf_range(-1.0, 1.0) - lp2) * 0.5
-			var thud := sin(TAU * f * t) * exp(-t / 0.03) * 0.8 + lp * exp(-t / 0.05) * 1.6
-			var scuff := lp2 * 0.12 * exp(-pow((t - 0.05) / 0.03, 2.0))
-			_put(data, i, (thud + scuff) * 0.5 * minf(1.0, t / 0.002))
+			var w := rng.randf_range(-1.0, 1.0)
+			lp += (w - lp) * 0.35
+			var band := lp - hp_prev * 0.92  # 가운데 대역만 남김 (쿵·치익 빼고)
+			hp_prev = lp
+			var heel := exp(-t / 0.018) * minf(1.0, t / 0.004)
+			var tt := t - toe
+			var toe_env := exp(-maxf(tt, 0.0) / 0.03) * clampf(tt / 0.008, 0.0, 1.0) * 0.6
+			_put(data, i, band * (heel + toe_env) * 0.55)
 		return _wav(data))
 
 
@@ -298,3 +302,31 @@ static func _loop(wav: AudioStreamWAV, count: int) -> AudioStreamWAV:
 	wav.loop_begin = 0
 	wav.loop_end = count
 	return wav
+
+
+## 스크래퍼로 반죽을 써는 소리: 눌리며 "쭉" 갈라지는 축축한 소리 + 날이 작업대에 닿는 작은 "톡"
+static func dough_cut(variant: int) -> AudioStreamWAV:
+	return _cached("dough_cut%d" % variant, func() -> AudioStreamWAV:
+		var duration := 0.32
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 500 + variant
+		var lp := 0.0
+		var lp2 := 0.0
+		for i in count:
+			var t := float(i) / MIX_RATE
+			var w := rng.randf_range(-1.0, 1.0)
+			# 축축하게: 낮게 거른 잡음을 짧게 끊었다 이었다 (끈적하게 떨어지는 느낌)
+			var cutoff := lerpf(0.05, 0.18, clampf(t / 0.18, 0.0, 1.0))
+			lp += (w - lp) * cutoff
+			var sticky := 0.6 + 0.4 * sin(TAU * (38.0 + variant * 4.0) * t)
+			var squish := lp * sticky * sin(PI * clampf(t / 0.2, 0.0, 1.0)) * 1.8
+			# 끝에 날이 작업대에 닿음
+			var tt := t - 0.2
+			lp2 += (w - lp2) * 0.5
+			var tap := 0.0
+			if tt > 0.0:
+				tap = (sin(TAU * 1500.0 * tt) * 0.25 + lp2 * 0.35) * exp(-tt / 0.012)
+			_put(data, i, (squish + tap) * 0.6 * minf(1.0, t / 0.01))
+		return _wav(data))
