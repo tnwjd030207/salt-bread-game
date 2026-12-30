@@ -304,29 +304,55 @@ static func _loop(wav: AudioStreamWAV, count: int) -> AudioStreamWAV:
 	return wav
 
 
-## 스크래퍼로 반죽을 써는 소리: 눌리며 "쭉" 갈라지는 축축한 소리 + 날이 작업대에 닿는 작은 "톡"
+## 스크래퍼로 반죽을 써는 소리: 쫀득한 반죽이 늘어나다 "쭈욱" 갈라지고 "뽁" 떨어지는 소리 (사각거리는 잡음 없이)
 static func dough_cut(variant: int) -> AudioStreamWAV:
-	return _cached("dough_cut%d" % variant, func() -> AudioStreamWAV:
-		var duration := 0.32
+	return _cached("dough_cut2_%d" % variant, func() -> AudioStreamWAV:
+		var duration := 0.36
 		var count := int(MIX_RATE * duration)
 		var data := _buffer(count)
 		var rng := RandomNumberGenerator.new()
-		rng.seed = 500 + variant
+		rng.seed = 700 + variant
 		var lp := 0.0
 		var lp2 := 0.0
+		var phase := 0.0
+		var stretch_end := 0.24 + variant * 0.015
 		for i in count:
 			var t := float(i) / MIX_RATE
-			var w := rng.randf_range(-1.0, 1.0)
-			# 축축하게: 낮게 거른 잡음을 짧게 끊었다 이었다 (끈적하게 떨어지는 느낌)
-			var cutoff := lerpf(0.05, 0.18, clampf(t / 0.18, 0.0, 1.0))
-			lp += (w - lp) * cutoff
-			var sticky := 0.6 + 0.4 * sin(TAU * (38.0 + variant * 4.0) * t)
-			var squish := lp * sticky * sin(PI * clampf(t / 0.2, 0.0, 1.0)) * 1.8
-			# 끝에 날이 작업대에 닿음
-			var tt := t - 0.2
-			lp2 += (w - lp2) * 0.5
-			var tap := 0.0
+			# 늘어나는 동안: 낮게 울리는 고무 같은 소리, 음이 점점 내려감 + 끈적하게 떨림
+			var k := clampf(t / stretch_end, 0.0, 1.0)
+			var freq := lerpf(210.0 + variant * 15.0, 95.0, k)
+			phase += TAU * freq / MIX_RATE
+			var wobble := 0.65 + 0.35 * sin(TAU * 23.0 * t + variant)
+			var env := sin(PI * k) * (1.0 if t < stretch_end else 0.0)
+			lp += (rng.randf_range(-1.0, 1.0) - lp) * 0.03
+			lp2 += (lp - lp2) * 0.03
+			var body := (sin(phase) * 0.55 + sin(phase * 2.0) * 0.15 + lp2 * 3.0) * env * wobble
+			# 끝: 반죽이 떨어지며 "뽁"
+			var tt := t - stretch_end
+			var pop := 0.0
 			if tt > 0.0:
-				tap = (sin(TAU * 1500.0 * tt) * 0.25 + lp2 * 0.35) * exp(-tt / 0.012)
-			_put(data, i, (squish + tap) * 0.6 * minf(1.0, t / 0.01))
+				pop = sin(TAU * (320.0 - tt * 1800.0) * tt) * exp(-tt / 0.025) * 0.7
+			_put(data, i, (body + pop) * 0.6 * minf(1.0, t / 0.015))
+		return _wav(data))
+
+
+## 가게 문 위 종 (손님이 들어올 때): 맑은 금속 종이 두세 번 흔들려 울림
+static func door_bell() -> AudioStreamWAV:
+	return _cached("door_bell", func() -> AudioStreamWAV:
+		var duration := 1.8
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		var partials := [[1.0, 1.0, 1.1], [2.76, 0.45, 0.6], [5.4, 0.25, 0.35], [8.93, 0.12, 0.2]]
+		var strikes := [[0.0, 1.0], [0.16, 0.7], [0.34, 0.45]]
+		var base := 1480.0
+		for i in count:
+			var t := float(i) / MIX_RATE
+			var s := 0.0
+			for st in strikes:
+				var tt: float = t - float(st[0])
+				if tt < 0.0:
+					continue
+				for p in partials:
+					s += sin(TAU * base * float(p[0]) * tt) * float(p[1]) * exp(-tt / float(p[2])) * float(st[1])
+			_put(data, i, s * 0.22)
 		return _wav(data))

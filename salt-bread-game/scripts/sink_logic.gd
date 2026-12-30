@@ -22,7 +22,8 @@ func _ready() -> void:
 		if spec is Dictionary and float((spec as Dictionary).get("capacity_g", 0.0)) > 0.0:
 			jug_h = float((spec as Dictionary).get("height", 0.2))
 	# 수도꼭지 바로 아래 (손잡이가 앞을 보게 돌려서)
-	_seat = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0, h.y + jug_h * 0.5 + 0.004, -h.z + 0.255))
+	# 오목한 개수대 바닥에 놓는다
+	_seat = Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0, h.y - preload("res://scripts/props.gd").SINK_DEPTH + jug_h * 0.5 + 0.004, -h.z + 0.255))
 	_outlet = Vector3(0, h.y + 0.262, -h.z + 0.255)
 
 	var mat := StandardMaterial3D.new()
@@ -42,10 +43,10 @@ func _ready() -> void:
 	_stream.visible = false
 	add_child(_stream)
 
-	_sound = Sfx.attach_loop(self, Sfx.noise_loop(0.35, 0.35, 0.3, 21), -60.0, 3.0, "SFX")
+	_sound = Sfx.attach_loop(self, Sfx.noise_loop(0.16, 0.3, 0.45, 21), -60.0, 2.0, "SFX")
 	_sound.position = _outlet
 	# 차오를수록 높아지는 "꼬르륵" (주전자 안 울림)
-	_fill_sound = Sfx.attach_loop(self, Sfx.noise_loop(0.06, 0.5, 0.6, 22), -60.0, 3.0, "SFX")
+	_fill_sound = Sfx.attach_loop(self, Sfx.noise_loop(0.05, 0.4, 0.6, 22), -60.0, 2.0, "SFX")
 	_fill_sound.position = _seat.origin
 
 
@@ -94,7 +95,7 @@ func _set_running(on: bool) -> void:
 	_running = on
 	_stream.visible = on
 	# 수도꼭지 손잡이 돌리는 소리
-	Sfx.play_at(self, Sfx.knock(520.0, 0.03, 0.35, 0.8), -10.0, 1.1 if on else 0.9)
+	Sfx.play_at(self, Sfx.knock(520.0, 0.03, 0.25, 0.8), -18.0, 1.1 if on else 0.9)
 	if on:
 		get_tree().call_group("tutorial", "on_event", "water")
 
@@ -112,13 +113,15 @@ func _process(delta: float) -> void:
 		var fall := maxf(top.y - bottom_y, 0.01)
 		_stream.global_position = Vector3(top.x, top.y - fall * 0.5, top.z)
 		_stream.global_basis = Basis.IDENTITY.scaled(Vector3(1.0, fall, 1.0))
-		goal = -6.0
-		fill_goal = -14.0
+		var wd := GameData.section("sounds")
+		goal = float(wd.get("water_db", -18.0))
+		fill_goal = goal - 6.0
 		_fill_sound.pitch_scale = lerpf(0.7, 1.8, frac)
 		if jug.amount_g >= jug.capacity_g - 0.5:
 			_set_running(false)
 			hud_toast("주전자에 물이 가득 찼어요")
 	elif _running:
 		_set_running(false)
-	_sound.volume_db = move_toward(_sound.volume_db, goal, delta * 120.0)
-	_fill_sound.volume_db = move_toward(_fill_sound.volume_db, fill_goal, delta * 120.0)
+	# 틀고 잠글 때 부드럽게 커지고 작아지게
+	_sound.volume_db = move_toward(_sound.volume_db, goal, delta * 60.0)
+	_fill_sound.volume_db = move_toward(_fill_sound.volume_db, fill_goal, delta * 60.0)
