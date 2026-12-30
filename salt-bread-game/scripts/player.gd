@@ -92,7 +92,8 @@ func _ready() -> void:
 
 	position = GameData.vec3(cfg.get("spawn"), Vector3(0, 0, 1.4))
 	rotation_degrees.y = _f("spawn_yaw_deg", 0.0)
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	# 튜토리얼 질문 같은 창이 먼저 뜨면 마우스를 잠그지 않는다 (웹에서 잠금이 늦게 걸려 커서가 사라지는 문제)
+	_capture_at_start.call_deferred()
 
 
 # ---------------------------------------------------------------- 입력
@@ -807,3 +808,9 @@ func _footsteps(delta: float) -> void:
 		_step_dist = 0.0
 		_step_n += 1
 		Sfx.play_at(self, Sfx.step(_step_n % 4), lerpf(-12.0, -20.0, _crouch), randf_range(0.9, 1.1))
+
+
+func _capture_at_start() -> void:
+	if hud != null and (hud.modal_open() or hud.blocks_input()):
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

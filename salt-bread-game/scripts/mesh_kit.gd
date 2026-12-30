@@ -162,6 +162,8 @@ static func material(preset: String, color: Variant = null, world: bool = true) 
 	var albedo := GameData.color(spec.get("color"), Color(0.8, 0.8, 0.8))
 	if color is String:
 		albedo = Color.html(color)
+	elif color is Color:
+		albedo = color
 	albedo.a = float(spec.get("alpha", 1.0))
 	mat.albedo_color = albedo
 	mat.metallic = float(spec.get("metallic", 0.0))

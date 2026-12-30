@@ -24,8 +24,9 @@ func _ready() -> void:
 	add_child(room_hum)
 	room_hum.play()
 
+	# 시계 째깍 소리는 문 두드리는 소리처럼 들려서 뺌 (data sounds.clock_tick 이 true 면 켬)
 	var clock := get_parent().get_node_or_null("clock") as Node3D
-	if clock != null:
+	if clock != null and bool(snd.get("clock_tick", false)):
 		Sfx.attach_loop(clock, Sfx.tick_loop(), -14.0, 1.2)
 
 	for v in snd.get("bird_spots", []):
