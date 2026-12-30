@@ -1,15 +1,17 @@
 extends Control
-## 메인 화면: 이어하기 / 새로 시작 / 조작법 / 끝내기.
+## 메인 화면: 이어하기 / 새로 시작 / 설정 / 조작법 / 끝내기.
 ## 배경의 소금빵 그림은 _draw 로 그린다 (기본 도형).
 
 const ShopScript := preload("res://scripts/shop.gd")
 const GAME_SCENE := "res://scenes/main.tscn"
 const FONT_PATH := "res://assets/fonts/noto_kr_medium.tres"
+const SettingsPanel := preload("res://scripts/settings_panel.gd")
 
 var _font: Font
 var _new_button: Button
 var _new_armed := false
 var _help: Label
+var _settings: PanelContainer
 var _t := 0.0
 var _bread_tex: Texture2D = preload("res://assets/brand/splash.png")
 
@@ -47,6 +49,7 @@ func _ready() -> void:
 			info = "폐업한 가게"
 		_button(box, "이어하기  (%s)" % info, _on_continue)
 	_new_button = _button(box, "새로 시작", _on_new)
+	_button(box, "설정  (감도·소리)", func() -> void: _settings.visible = not _settings.visible)
 	_button(box, "조작법", _on_help)
 	if not OS.has_feature("web"):
 		_button(box, "끝내기", func() -> void: get_tree().quit())
@@ -56,10 +59,12 @@ func _ready() -> void:
 		"재료를 들고 볼을 보며 누른 채 아래로 끌기: 붓기",
 		"밀대를 들고 반죽을 누른 채 앞뒤로 끌기: 밀기 · 말기",
 		"C 앉기 (Ctrl 누르는 동안) · Esc 설정(감도·소리)·일시 정지",
-		"새벽에 빵을 만들어 진열하고, 영업 팻말을 OPEN 으로 돌리면 영업 시작",
+		"새벽에 빵을 만들어 진열하고, 영업 팻말을 '영업 중'으로 돌리면 영업 시작",
 		"20시 영업이 끝나면 주방 벽시계를 클릭해 하루를 정산해요",
 	]), 17, Color("#5a4a3a"))
 	_help.visible = false
+
+	_build_settings()
 
 	var foot := _label(self, "기본 도형으로 만든 1인칭 빵집 게임 · Godot", 14, Color("#8a7058"))
 	foot.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -111,6 +116,7 @@ func _money(v: int) -> String:
 
 
 func _on_continue() -> void:
+	Settings.save()
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 
@@ -119,6 +125,7 @@ func _on_new() -> void:
 		_new_armed = true
 		_new_button.text = "정말요? 한 번 더 누르면 저장이 지워져요"
 		return
+	Settings.save()
 	ShopScript.delete_save()
 	get_tree().change_scene_to_file(GAME_SCENE)
 
@@ -169,3 +176,45 @@ func _draw_bread(c: Vector2, w: float, tilt: float) -> void:
 	draw_set_transform(c, tilt, Vector2.ONE)
 	draw_texture_rect(_bread_tex, Rect2(Vector2(-size.x * 0.5, -size.y * 0.6), size), false)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+# ---------------------------------------------------------------- 설정 (게임 안 Esc 창과 같은 항목)
+
+func _build_settings() -> void:
+	_settings = PanelContainer.new()
+	_settings.set_anchors_preset(Control.PRESET_CENTER)
+	_settings.offset_left = -240
+	_settings.offset_right = 240
+	_settings.offset_top = -170
+	_settings.offset_bottom = 170
+	_settings.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_settings.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#fffaf0")
+	style.border_color = Color("#c89a5a")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(12)
+	style.set_content_margin_all(26)
+	style.shadow_color = Color(0, 0, 0, 0.25)
+	style.shadow_size = 16
+	_settings.add_theme_stylebox_override("panel", style)
+	add_child(_settings)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	_settings.add_child(box)
+	var t := _label(box, "설정", 30, Color("#4a2e16"))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	SettingsPanel.build(box, Color("#5a4a3a"), Color("#4a2e16"))
+	var close := _button(box, "닫기", func() -> void:
+		Settings.save()
+		_settings.visible = false)
+	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	close.custom_minimum_size = Vector2(200, 48)
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_settings.visible = false
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel") and _settings != null and _settings.visible:
+		Settings.save()
+		_settings.visible = false

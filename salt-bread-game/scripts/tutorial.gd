@@ -184,6 +184,9 @@ func _process(delta: float) -> void:
 	var ok := false
 	if done.begins_with("event:"):
 		ok = _seen.has(done.substr(6))
+		# 반죽기는 이미 돌고 있으면(반죽이 되기 시작했으면) 통과
+		if done == "event:mixer_on" and _best_bowl() != null and _best_bowl().knead > 0.05:
+			ok = true
 	elif done.begins_with("check:"):
 		ok = _check_state(done.substr(6))
 	elif done.begins_with("wait:"):
@@ -226,32 +229,22 @@ func _check_state(name: String) -> bool:
 					return true
 			return false
 		"measured":
-			var targets := GameData.recipe_targets()
-			for n in tree.get_nodes_in_group("items"):
-				var bowl := n as BowlScript
-				if bowl == null:
-					continue
-				if bowl.has_dough():
-					return true
-				var all := not targets.is_empty()
-				for id in targets:
-					if float(bowl.contents.get(id, 0.0)) < float(targets[id]) * 0.9:
-						all = false
-				if all:
-					return true
-			return false
+			# 반죽기를 돌렸으면(계량을 마쳤다고 보고) 통과
+			if _seen.has("mixer_on"):
+				return true
+			var short := _measure_short()
+			var base := str((_steps[_index] as Dictionary).get("text", ""))
+			_text.text = base if short == "" else base + "\n\n아직 부족: " + short
+			return short == ""
 		"kneaded":
-			for n in tree.get_nodes_in_group("items"):
-				var bowl := n as BowlScript
-				if bowl != null and bowl.knead >= 1.0 and bowl.holder == null:
-					return true
-			return _any_dough()
+			var kb := _best_bowl()
+			var kv := kb.knead if kb != null else 0.0
+			_set_extra("반죽 정도 %d%%" % roundi(clampf(kv, 0.0, 1.0) * 100.0))
+			return kv >= 1.0 or (_any_dough() and kb == null)
 		"proofed":
-			for n in tree.get_nodes_in_group("items"):
-				var bowl := n as BowlScript
-				if bowl != null and bowl.has_dough() and bowl.proof >= 0.85 and bowl.holder == null:
-					return true
-			return _any_dough()
+			var pb := _best_bowl()
+			var pv := pb.proof if pb != null else 0.0
+			return pv >= 0.85 or (_any_dough() and pb == null)
 		"dumped":
 			return _any_dough()
 		"flattened":
@@ -278,3 +271,49 @@ func _any_dough() -> bool:
 		if n is DoughScript:
 			return true
 	return false
+
+
+## 저울 위(또는 가장 많이 담긴) 볼에서 레시피보다 부족한 재료 ("버터 0/30 g, 이스트 5/8 g"). 다 됐으면 ""
+func _measure_short() -> String:
+	var targets := GameData.recipe_targets()
+	var names := GameData.section("ingredients")
+	var best: BowlScript = null
+	var best_sum := -1.0
+	for n in get_tree().get_nodes_in_group("items"):
+		var bowl := n as BowlScript
+		if bowl == null:
+			continue
+		if bowl.has_dough():
+			return ""
+		var sum := 0.0
+		for id in bowl.contents:
+			sum += float(bowl.contents[id])
+		if sum > best_sum:
+			best_sum = sum
+			best = bowl
+	if best == null:
+		return "볼이 없어요"
+	var parts := PackedStringArray()
+	for id in targets:
+		var have := float(best.contents.get(id, 0.0))
+		var need := float(targets[id])
+		# 허용 오차보다 조금 넉넉하게 (85% 이상이면 됨)
+		if have < need * 0.85:
+			parts.append("%s %d/%d g" % [str((names.get(id, {}) as Dictionary).get("name", id)), roundi(have), roundi(need)])
+	return ", ".join(parts)
+
+
+## 반죽이 든 볼 중 가장 많이 된 것 (없으면 null)
+func _best_bowl() -> BowlScript:
+	var best: BowlScript = null
+	for n in get_tree().get_nodes_in_group("items"):
+		var bowl := n as BowlScript
+		if bowl != null and bowl.has_dough() and (best == null or bowl.knead > best.knead):
+			best = bowl
+	return best
+
+
+## 단계 안내 아래에 진행 상황 한 줄
+func _set_extra(line: String) -> void:
+	var base := str((_steps[_index] as Dictionary).get("text", ""))
+	_text.text = base + "\n\n" + line

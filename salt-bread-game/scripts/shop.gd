@@ -155,11 +155,11 @@ func _advance_clock(delta: float) -> void:
 		return
 	match phase:
 		"prep":
-			# 새벽은 07:50 에서 멈춰 기다린다. 빵을 진열하고 팻말을 OPEN 으로 돌리면 08:00 판매 시작.
+			# 새벽은 07:50 에서 멈춰 기다린다. 빵을 진열하고 팻말을 "영업 중"으로 돌리면 08:00 판매 시작.
 			phase_time = phase_seconds("prep")
 			if not _prep_hint_shown:
 				_prep_hint_shown = true
-				_toast("07:50 · 준비가 끝나면 빵을 진열하고 영업 팻말을 OPEN 으로 돌리세요", 6.0)
+				_toast("07:50 · 준비가 끝나면 빵을 진열하고 영업 팻말을 '영업 중'으로 돌리세요", 6.0)
 			return
 		"sales":
 			phase = "cleanup"
@@ -390,7 +390,7 @@ func _load_or_new() -> void:
 		for id in supplies():
 			var sp: Dictionary = supplies()[id]
 			stock[id] = [{"g": float(sp.get("start_g", 0)), "exp": 1 + int(sp.get("shelf_days", 7))}]
-		morning_news = ["1일차 새벽 5시. 빵을 만들어 진열하고, 준비되면 영업 팻말을 OPEN 으로 돌리세요 (그때부터 영업 시간이 흘러요)"]
+		morning_news = ["1일차 새벽 5시. 빵을 만들어 진열하고, 준비되면 영업 팻말을 '영업 중'으로 돌리세요 (그때부터 영업 시간이 흘러요)"]
 		return
 	day = int(s.get("day", 1))
 	money = int(s.get("money", 0))
@@ -666,7 +666,7 @@ func _toast(text: String, seconds: float = 3.0) -> void:
 
 # ---------------------------------------------------------------- 열림·닫힘 모습
 
-## 열면: 출입문이 열리고, 네온 OPEN 이 켜지고, 홀 조명이 밝아지고, 문 종이 울린다.
+## 열면: 출입문이 열리고, 창문 간판에 "영업 중"이 켜지고, 홀 조명이 밝아지고, 문 종이 울린다.
 ## 닫으면: 문이 닫히고, 네온이 꺼지고, 홀이 어두워진다.
 func _apply_open_look(open: bool, animate: bool) -> void:
 	var t := 0.8 if animate else 0.0
@@ -694,7 +694,8 @@ func _apply_open_look(open: bool, animate: bool) -> void:
 		mat.emission_energy_multiplier = base if open else base * dim
 	for neon in get_tree().get_nodes_in_group("open_neon"):
 		var l := neon as Label3D
-		l.modulate = Color(3.2, 1.5, 0.55) if open else Color(0.16, 0.13, 0.12)
+		l.text = str(l.get_meta("open_text" if open else "closed_text", l.text))
+		l.modulate = Color(3.2, 1.5, 0.55) if open else Color(0.62, 0.58, 0.52)
 		l.outline_modulate = Color(1.0, 0.35, 0.1, 0.9) if open else Color(0, 0, 0, 0.6)
 	for glow in get_tree().get_nodes_in_group("open_neon_light"):
 		(glow as Light3D).light_energy = 1.2 if open else 0.0

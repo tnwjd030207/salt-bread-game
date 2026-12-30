@@ -54,7 +54,7 @@
     "height": 2.8,
     "wainscot_height": 1.0,
     "skip_walls": ["back"],
-    "neon": { "text": "OPEN", "position": [1.2, 2.1, 7.04], "color": "#ff8a3c" },
+    "neon": { "text": "영업 중", "closed_text": "준비 중", "position": [1.2, 2.1, 7.04], "color": "#ff8a3c" },
     "floor": { "color": "#8b6a4c", "grout": "#5a4330", "tile_size": [0.9, 0.15], "bond": true, "roughness": 0.55, "variation": 0.12, "grout_px": 3 },
     "wall_tile": { "color": "#b98f66", "grout": "#8a6646", "tile_size": [0.12, 1.0], "roughness": 0.5, "variation": 0.06, "grout_px": 3 },
     "wall_paint": "plaster",
@@ -160,7 +160,7 @@
     { "id": "clock", "name": "시계", "model": "clock", "logic": "clock",
       "size": [0.3, 0.3, 0.04], "position": [-2.98, 2.05, -0.8], "rotation_deg": [0, 90, 0] },
     { "id": "recipe_sheet", "name": "레시피", "model": "recipe_sheet", "logic": "recipe", "recipe": "plain_salt_bread",
-      "size": [0.5, 0.64, 0.003], "position": [-1.9, 1.42, -2.497] },
+      "size": [0.44, 0.52, 0.03], "position": [-0.95, 1.315, -2.46] },
     { "id": "floor_mat", "name": "", "model": "mat",
       "size": [1.6, 0.012, 0.6], "position": [-0.6, 0.006, -1.35] },
     { "id": "display_case", "name": "진열대", "model": "display_case", "logic": "display", "product": "plain_salt_bread",
@@ -249,7 +249,7 @@
   },
 
   "day": {
-    "_note": "현실 분. bake_minutes: 새벽 05:00→07:50 이 흐르는 시간 (그 뒤엔 07:50 에서 멈추고, 팻말을 OPEN 하면 08:00 판매 시작). sales_minutes: 08:00→20:00. cleanup_minutes: 20:00→21:00",
+    "_note": "현실 분. bake_minutes: 새벽 05:00→07:50 이 흐르는 시간 (그 뒤엔 07:50 에서 멈추고, 팻말을 영업 중으로 돌리면 08:00 판매 시작). sales_minutes: 08:00→20:00. cleanup_minutes: 20:00→21:00",
     "bake_minutes": 12,
     "sales_minutes": 8,
     "cleanup_minutes": 2,
@@ -283,10 +283,10 @@
       { "done": "event:recipe", "text": "벽에 붙은 레시피 종이를 클릭해 크게 보세요. + / − 로 오늘 만들 개수를 정하면 재료 양이 같이 바뀌어요." },
       { "done": "event:tare", "text": "반죽기 볼을 집어 저울 위에 올리고, 저울을 클릭해 0 g 으로 맞추세요 (영점)." },
       { "done": "check:jug_water", "text": "물 주전자는 비어 있어요. 주전자를 들고 싱크대를 클릭하면 수도꼭지 아래에서 물을 받아요. 가득 차면 주전자를 클릭해 꺼내요." },
-      { "done": "check:measured", "text": "재료를 들고 볼을 보며 마우스를 누른 채 아래로 끌면 부어져요. 저울 숫자를 보며 레시피 양만큼 넣으세요. 재료에 마우스를 올리면 남은 양이 보여요." },
+      { "done": "check:measured", "text": "재료를 들고 볼을 보며 마우스를 누른 채 아래로 끌면 부어져요. 저울 숫자를 보며 레시피의 재료를 버터까지 모두 넣으세요. 재료에 마우스를 올리면 남은 양이 보여요." },
       { "done": "event:mixer_on", "text": "볼을 들고 반죽기에 끼운 뒤, 반죽기 윗부분(머리)을 클릭해 작동하세요." },
-      { "done": "check:kneaded", "text": "반죽이 매끈해질 때까지 기다렸다가, 반죽기를 클릭해 멈추고 아랫부분(볼)을 클릭해 꺼내요." },
-      { "done": "event:proofer_in", "text": "볼을 들고 발효기를 클릭해 넣으세요." },
+      { "done": "check:kneaded", "text": "반죽기가 도는 동안 반죽이 매끈해질 때까지 기다려요." },
+      { "done": "event:proofer_in", "text": "반죽이 다 됐어요. 반죽기를 클릭해 멈추고 아랫부분(볼)을 클릭해 꺼낸 뒤, 볼을 들고 발효기를 클릭해 넣으세요." },
       { "done": "check:proofed", "text": "유리문으로 보다가 반죽이 볼 테두리까지 부풀면 발효기를 클릭해 꺼내요." },
       { "done": "check:dumped", "text": "볼을 들고 작업대 윗면을 클릭하면 반죽이 나와요." },
       { "done": "event:cut", "text": "스크래퍼를 들고 반죽을 클릭해 잘라요. 레시피 개수만큼 같은 크기로 나누면 좋아요." },
@@ -298,10 +298,18 @@
       { "done": "event:oven_out", "text": "오븐 문 창으로 보다가 황금색이 되면 문을 열고 철판을 꺼내요." },
       { "done": "event:salt", "text": "소금 통을 들고 철판(또는 빵)을 클릭하면 빵 가운데에 소금이 뿌려져요." },
       { "done": "check:displayed", "text": "철판을 들고 홀 진열대 뒤쪽을 클릭하면 빵이 진열돼요." },
-      { "done": "event:open", "text": "준비가 끝나면 영업 팻말을 클릭해 OPEN 으로 돌려요. 그때부터 영업 시간이 흘러요." },
+      { "done": "event:open", "text": "준비가 끝나면 영업 팻말을 클릭해 '영업 중'으로 돌려요. 그때부터 영업 시간이 흘러요." },
       { "done": "event:checkout", "text": "손님이 빵을 골라 계산대 앞에 서면 계산대를 클릭해 계산해요." },
       { "done": "wait:8", "text": "튜토리얼 끝! 영업이 끝나면 시계를 클릭해 하루를 마감하고, 정산 화면에서 재료를 주문해요." }
     ]
+  },
+
+  "item_physics": {
+    "_note": "물건끼리 부딪혀 날아가지 않게. anchor_by_default: 내려놓고 멈추면 그 자리에 고정(다시 집으면 풀림). held_mass: 든 물건의 무게(kg, 작을수록 다른 물건을 덜 밂). damp: 굴러가고 튀는 것을 줄임",
+    "anchor_by_default": true,
+    "held_mass": 0.05,
+    "linear_damp": 1.2,
+    "angular_damp": 4.0
   },
 
   "sounds": {

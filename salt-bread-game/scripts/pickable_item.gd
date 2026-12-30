@@ -33,6 +33,8 @@ var amount_g := 0.0
 var impact_sound := ""
 var _prev_speed := 0.0
 var _hit_cool := 0.0
+## 들고 있는 동안은 아주 가볍게 (다른 물건을 세게 밀어 날리지 않도록). 놓으면 원래 무게로
+var _rest_mass := -1.0
 
 var _rest_time := 0.0
 
@@ -60,8 +62,9 @@ func _physics_process(delta: float) -> void:
 func _ready() -> void:
 	add_to_group("items")
 	continuous_cd = true
-	linear_damp = 0.3
-	angular_damp = 1.5
+	var ph := GameData.section("item_physics")
+	linear_damp = float(ph.get("linear_damp", 0.3))
+	angular_damp = float(ph.get("angular_damp", 1.5))
 	var mat := PhysicsMaterial.new()
 	mat.bounce = 0.0
 	mat.friction = 0.9
@@ -79,10 +82,18 @@ func _ready() -> void:
 func set_held(held: bool) -> void:
 	is_held = held
 	_rest_time = 0.0
+	var ph := GameData.section("item_physics")
+	if held:
+		if _rest_mass < 0.0:
+			_rest_mass = mass
+		mass = minf(mass, float(ph.get("held_mass", mass)))
+	elif _rest_mass > 0.0:
+		mass = _rest_mass
+		_rest_mass = -1.0
 	if held:
 		freeze = false
 	gravity_scale = 0.0 if held else 1.0
-	angular_damp = 6.0 if held else 1.5
+	angular_damp = 6.0 if held else float(ph.get("angular_damp", 1.5))
 	# 둥근 물건은 놓은 동안 회전을 잠가서 굴러떨어지지 않게
 	var lock := no_roll and not held
 	axis_lock_angular_x = lock

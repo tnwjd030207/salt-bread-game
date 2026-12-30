@@ -177,14 +177,16 @@ func _build_room() -> void:
 		_build_neon(hall, hc)
 
 
-## 홀 앞 창문에 거는 네온 "OPEN" 간판. 가게를 열면 켜진다 (shop.gd).
+## 홀 앞 창문에 거는 네온 간판 ("준비 중" / 열면 "영업 중" 이 켜짐, shop.gd).
 func _build_neon(hall: Dictionary, hc: Vector3) -> void:
 	var neon_spec: Dictionary = hall.get("neon", {})
 	if neon_spec.is_empty():
 		return
 	var pos := GameData.vec3(neon_spec.get("position"), hc)
 	var neon := Label3D.new()
-	neon.text = str(neon_spec.get("text", "OPEN"))
+	neon.text = str(neon_spec.get("closed_text", "준비 중"))
+	neon.set_meta("open_text", str(neon_spec.get("text", "영업 중")))
+	neon.set_meta("closed_text", str(neon_spec.get("closed_text", "준비 중")))
 	if Props.font != null:
 		neon.font = Props.font
 	neon.font_size = 120
@@ -518,7 +520,7 @@ func _build_item(spec: Dictionary) -> void:
 	item.no_roll = bool(spec.get("no_roll", false))
 	item.capacity_g = float(spec.get("capacity_g", 0.0))
 	item.impact_sound = str((GameData.section("sounds").get("impact_by_model", {}) as Dictionary).get(str(spec.get("model", "")), ""))
-	if bool(spec.get("anchor", false)):
+	if bool(spec.get("anchor", GameData.section("item_physics").get("anchor_by_default", false))):
 		item.anchor_when_resting = true
 	item.add_child(Props.build_item(spec))
 

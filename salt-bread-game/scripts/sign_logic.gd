@@ -31,7 +31,8 @@ func _is_open() -> bool:
 
 
 func _refresh() -> void:
-	var text := "OPEN" if _is_open() else "CLOSED"
+	var neon: Dictionary = GameData.section("hall").get("neon", {})
+	var text := str(neon.get("text", "영업 중")) if _is_open() else str(neon.get("closed_text", "준비 중"))
 	var color := Color("#ffd27a") if _is_open() else Color("#f2efe6")
 	for path in ["Model/SignFront", "Model/SignBack"]:
 		var l := get_parent().get_node_or_null(path) as Label3D

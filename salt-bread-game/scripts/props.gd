@@ -542,31 +542,39 @@ static func recipe_note(recipe_id: String) -> String:
 
 
 static func _recipe_sheet(r: Node3D, s: Vector3, recipe_id: String) -> void:
-	var h := s * 0.5
-	var tilt := Vector3(0, 0, 1.5)
-	# 종이는 살짝 스스로 밝게 (새벽 어두운 조명에서도 글씨가 읽히도록)
-	var paper := m("paper", "#f6f1e4").duplicate() as StandardMaterial3D
+	# 벽 타일 띠(2.5cm 튀어나옴)에 걸쳐 붙인 나무 게시판 + 그 위에 핀으로 꽂은 종이
+	var margin := 0.02
+	box(r, s, Vector3.ZERO, m("wood_light"), 0.004)
+	var ps := Vector3(s.x - margin * 2.0, s.y - margin * 2.0, 0.0015)
+	var h := Vector3(ps.x * 0.5, ps.y * 0.5, s.z * 0.5 + 0.00075)
+	var tilt := Vector3(0, 0, 1.2)
+	# 글씨 배치는 종이 높이 0.5m 기준, 크기에 맞춰 비례로
+	var k := ps.y / 0.5
+	# 종이는 아주 살짝 스스로 밝게 (새벽 어두운 조명에서도 글씨가 읽히도록)
+	var paper := m("paper", "#f4efe2").duplicate() as StandardMaterial3D
 	paper.emission_enabled = true
-	paper.emission = Color("#f6f1e4")
-	paper.emission_energy_multiplier = 0.35
-	box(r, s, Vector3.ZERO, paper, 0.0008, tilt)
+	paper.emission = Color("#f4efe2")
+	paper.emission_energy_multiplier = 0.12
+	box(r, ps, Vector3(0, 0, s.z * 0.5 + 0.00075), paper, 0.0005, tilt)
+	# 위 두 귀퉁이 압정
 	for sx: float in [-1.0, 1.0]:
-		box(r, Vector3(0.07, 0.022, 0.001), Vector3(sx * (h.x - 0.04), h.y - 0.01, h.z + 0.0005), m("plastic_clear_white"), 0.0003, Vector3(0, 0, sx * 30.0))
-	var title := label(r, "", Vector3(0, h.y - 0.05, h.z + 0.001), 62, Color("#1e1915"), tilt, true)
+		cyl(r, 0.007, 0.006, Vector3(sx * (h.x - 0.02), h.y - 0.02, h.z + 0.003), m("plastic", "#c0392b"), Vector3(90, 0, 0), 12)
+	var z := h.z + 0.0012
+	var title := label(r, "", Vector3(0, h.y - 0.04 * k, z), roundi(50 * k), Color("#1e1915"), tilt, true)
 	title.name = "SheetTitle"
-	var ing := label(r, "", Vector3(-h.x + 0.04, h.y - 0.095, h.z + 0.001), 64, Color("#1e1915"), tilt, true)
+	var ing := label(r, "", Vector3(-h.x + 0.03, h.y - 0.075 * k, z), roundi(50 * k), Color("#1e1915"), tilt, true)
 	ing.name = "SheetIngredients"
 	ing.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	ing.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	ing.line_spacing = 8.0
-	var steps := label(r, "", Vector3(-h.x + 0.04, h.y - 0.335, h.z + 0.001), 46, Color("#3a332c"), tilt, true)
+	ing.line_spacing = 6.0
+	var steps := label(r, "", Vector3(-h.x + 0.03, h.y - 0.265 * k, z), roundi(34 * k), Color("#3a332c"), tilt, true)
 	steps.name = "SheetSteps"
 	steps.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	steps.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	steps.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	steps.width = (s.x - 0.08) / steps.pixel_size
-	steps.line_spacing = 3.0
-	var note := label(r, recipe_note(recipe_id), Vector3(0, -h.y + 0.035, h.z + 0.001), 40, Color("#8a3a2a"), tilt, true)
+	steps.width = (s.x - 0.06) / steps.pixel_size
+	steps.line_spacing = 2.0
+	var note := label(r, recipe_note(recipe_id), Vector3(0, -h.y + 0.025 * k, z), roundi(32 * k), Color("#8a3a2a"), tilt, true)
 	note.name = "SheetNote"
 	fill_recipe_sheet(r, recipe_id)
 
@@ -702,7 +710,7 @@ static func _open_sign(r: Node3D, s: Vector3) -> void:
 		r.add_child(board)
 		box(board, Vector3(s.x, s.y, 0.025), Vector3(0, s.y * 0.5, 0.02 * side), m("wood"), 0.006)
 		box(board, Vector3(s.x - 0.08, s.y * 0.55, 0.004), Vector3(0, s.y * 0.6, 0.034 * side), m("black_coat"), 0.002)
-		var text := label(board, "CLOSED", Vector3(0, s.y * 0.6, 0.0375 * side), 90, Color("#f2efe6"), Vector3(0, 0 if side > 0 else 180, 0), true)
+		var text := label(board, "준비 중", Vector3(0, s.y * 0.6, 0.0375 * side), 90, Color("#f2efe6"), Vector3(0, 0 if side > 0 else 180, 0), true)
 		text.name = "SignFront" if side > 0 else "SignBack"
 		text.pixel_size = 0.0011
 

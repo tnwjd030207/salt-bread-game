@@ -145,6 +145,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 			return
 		_on_click()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_released("interact"):
 		_stop_pour()
 		_stop_shape()

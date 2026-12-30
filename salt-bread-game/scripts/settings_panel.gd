@@ -1,0 +1,48 @@
+extends RefCounted
+## 설정 조절 줄들 (마우스 감도, 전체 소리, 효과음, 주변 소리).
+## 게임 안 Esc 창(hud.gd)과 메인 화면(title.gd)이 같이 쓴다. 값은 자동 로드 Settings 에 바로 반영.
+
+
+## box 안에 슬라이더 줄 4개를 만든다.
+static func build(box: Control, name_color: Color, value_color: Color) -> void:
+	var sens := _row(box, "마우스 감도", 0.2, 3.0, 0.05, Settings.sensitivity, name_color, value_color)
+	(sens[1] as Label).text = "%.2f배" % Settings.sensitivity
+	(sens[0] as HSlider).value_changed.connect(func(v: float) -> void:
+		Settings.sensitivity = v
+		(sens[1] as Label).text = "%.2f배" % v)
+	for pair in [["Master", "전체 소리"], ["SFX", "효과음"], ["Ambient", "주변 소리"]]:
+		var bus: String = pair[0]
+		var row := _row(box, pair[1], 0.0, 1.0, 0.01, float(Settings.volume[bus]), name_color, value_color)
+		(row[1] as Label).text = "%d%%" % roundi(float(Settings.volume[bus]) * 100.0)
+		(row[0] as HSlider).value_changed.connect(func(v: float) -> void:
+			Settings.set_volume(bus, v)
+			(row[1] as Label).text = "%d%%" % roundi(v * 100.0))
+
+
+## [슬라이더, 값 글씨] 를 돌려준다
+static func _row(parent: Control, title: String, lo: float, hi: float, step: float, value: float, name_color: Color, value_color: Color) -> Array:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	parent.add_child(row)
+	var name_l := Label.new()
+	name_l.text = title
+	name_l.custom_minimum_size.x = 110
+	name_l.add_theme_font_size_override("font_size", 18)
+	name_l.add_theme_color_override("font_color", name_color)
+	row.add_child(name_l)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = value
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	s.custom_minimum_size = Vector2(160, 28)
+	row.add_child(s)
+	var v := Label.new()
+	v.custom_minimum_size.x = 64
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	v.add_theme_font_size_override("font_size", 18)
+	v.add_theme_color_override("font_color", value_color)
+	row.add_child(v)
+	return [s, v]

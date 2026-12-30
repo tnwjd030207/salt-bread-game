@@ -5,6 +5,7 @@ extends CanvasLayer
 ## 창이 열려 있는 동안 게임은 멈추고 마우스가 풀린다.
 
 const Sfx := preload("res://scripts/sfx.gd")
+const SettingsPanel := preload("res://scripts/settings_panel.gd")
 
 var font: Font
 
@@ -24,8 +25,6 @@ var _free_time := 0.0
 
 # 설정 창
 var _menu: PanelContainer
-var _sens_value: Label
-var _vol_values: Dictionary = {}
 var _tutorial_button: Button
 
 # 레시피 크게 보기
@@ -124,7 +123,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	# 레시피 창 바깥을 클릭하면 닫기
 	var mb := event as InputEventMouseButton
-	if _overlay == "paper" and mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+	if _overlay == "paper" and _overlay_time > 0.25 and mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 		close_overlay()
 		get_viewport().set_input_as_handled()
 
@@ -285,17 +284,7 @@ func _build_menu(root: Control) -> void:
 	_text(box, "일시 정지 · 설정", 28, Color("#f6e8cc"), true)
 	box.add_child(HSeparator.new())
 
-	_sens_value = _slider_row(box, "마우스 감도", 0.2, 3.0, 0.05, Settings.sensitivity, func(v: float) -> void:
-		Settings.sensitivity = v
-		_sens_value.text = "%.2f배" % v)
-	_sens_value.text = "%.2f배" % Settings.sensitivity
-	for pair in [["Master", "전체 소리"], ["SFX", "효과음"], ["Ambient", "주변 소리"]]:
-		var bus: String = pair[0]
-		var value := _slider_row(box, pair[1], 0.0, 1.0, 0.01, float(Settings.volume[bus]), func(v: float) -> void:
-			Settings.set_volume(bus, v)
-			(_vol_values[bus] as Label).text = "%d%%" % roundi(v * 100.0))
-		value.text = "%d%%" % roundi(float(Settings.volume[bus]) * 100.0)
-		_vol_values[bus] = value
+	SettingsPanel.build(box, Color("#e8dcc4"), Color("#f6e8cc"))
 
 	box.add_child(HSeparator.new())
 	_button(box, "계속하기 (Esc)", close_overlay)
@@ -312,30 +301,6 @@ func open_menu() -> void:
 	_tutorial_button.visible = get_tree().get_first_node_in_group("tutorial") != null
 	_open("menu")
 
-
-## 이름 · 슬라이더 · 값 한 줄. 값 글씨 Label 을 돌려준다.
-func _slider_row(parent: Control, title: String, lo: float, hi: float, step: float, value: float, on_change: Callable) -> Label:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	parent.add_child(row)
-	var name_l := _text(row, title, 18, Color("#e8dcc4"))
-	name_l.custom_minimum_size.x = 110
-	name_l.autowrap_mode = TextServer.AUTOWRAP_OFF
-	var s := HSlider.new()
-	s.min_value = lo
-	s.max_value = hi
-	s.step = step
-	s.value = value
-	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	s.custom_minimum_size.y = 28
-	s.value_changed.connect(on_change)
-	row.add_child(s)
-	var v := _text(row, "", 18, Color("#f6e8cc"))
-	v.custom_minimum_size.x = 64
-	v.autowrap_mode = TextServer.AUTOWRAP_OFF
-	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	return v
 
 
 # ---------------------------------------------------------------- 레시피 크게 보기
