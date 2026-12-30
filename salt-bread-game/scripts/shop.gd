@@ -43,6 +43,8 @@ var ads: Array = []
 var freezer: Array = []
 ## 온라인 리뷰 기록 (모니터에서 봄) [{day, stars, text}], 최근 것만
 var review_log: Array = []
+## 남은 종이봉투 장수 (data service.bags)
+var bags := 0
 
 # ---- 오늘만
 var phase := "prep"
@@ -93,7 +95,7 @@ func econ() -> Dictionary:
 
 func set_open(open: bool) -> void:
 	if open and phase == "cleanup":
-		_toast("영업 시간이 끝났어요. 시계를 클릭하면 하루를 마감해요")
+		_toast("영업 시간이 끝났어요. 손님이 다 나가면 출입문을 클릭해 하루를 마감해요")
 		return
 	is_open = open
 	if open:
@@ -104,7 +106,7 @@ func set_open(open: bool) -> void:
 	if open and phase == "prep":
 		_start_sales()
 	else:
-		_toast("가게를 열었어요. 곧 손님이 와요" if open else "가게를 닫았어요. 안에 있는 손님만 받아요")
+		_toast("가게를 열었어요. 곧 손님이 와요" if open else "가게를 닫았어요. 안에 있는 손님만 받고, 다 나가면 출입문을 클릭해 마감할 수 있어요", 5.0)
 	_update_hud()
 
 
@@ -192,9 +194,11 @@ func _advance_clock(delta: float) -> void:
 			phase_time = 0.0
 			if is_open:
 				set_open(false)
-			_toast("20:00 · 영업 끝. 정리하고 주방 시계를 클릭하면 하루를 마감해요", 6.0)
+			_toast("20:00 · 영업 끝. 새 손님은 안 와요. 안에 있는 손님이 다 나가면 출입문을 클릭해 하루를 마감해요", 7.0)
 		"cleanup":
-			end_day()
+			# 시계는 21:00 에서 멈춘다. 하루 마감은 출입문을 닫아서 (door_logic.gd)
+			phase_time = phase_seconds("cleanup")
+			return
 	_update_hud()
 
 
@@ -205,7 +209,7 @@ func _start_sales() -> void:
 	_toast("08:00 · 영업 시작! 곧 손님이 와요", 5.0)
 
 
-## 마감 시간에 시계를 클릭하거나, 마감 시간이 다 지나면 정산 화면을 연다
+## 하루를 마치고 정산 화면을 연다 (영업이 끝나거나 가게를 닫은 뒤, 손님이 다 나가고 출입문을 클릭하면)
 func end_day() -> void:
 	if phase == "settle":
 		return
@@ -237,6 +241,9 @@ func end_day() -> void:
 func start_next_day(to_title: bool = false) -> void:
 	day += 1
 	morning_news.clear()
+	_unlock_news()
+	if bags < 5:
+		morning_news.append("종이봉투가 %d장 남았어요. 계산대 컴퓨터에서 주문해 두세요" % bags)
 	_pay_wages()
 	reservations.clear()
 	_expire_stock()
@@ -283,7 +290,7 @@ func consume(id: String, grams: float) -> float:
 	if used <= 0.0 and not _warned_empty.has(id):
 		_warned_empty[id] = true
 		var ing_name := str((GameData.section("ingredients").get(id, {}) as Dictionary).get("name", id))
-		_toast("%s이(가) 다 떨어졌어요. 하루를 마치고 정산 때 주문하세요" % ing_name, 4.0)
+		_toast("%s이(가) 다 떨어졌어요. 계산대 컴퓨터에서 주문하세요" % ing_name, 4.0)
 	return used
 
 
@@ -390,7 +397,7 @@ func save_game() -> void:
 		"days_to_rent": days_to_rent, "debt": debt, "notice_deadline": notice_deadline,
 		"revisit_day": revisit_day, "taken": taken, "stock": stock, "bankrupt": bankrupt,
 		"morning_news": morning_news, "recipe_pieces": GameData.recipe_pieces,
-		"owned": owned, "hired": hired, "ads": ads, "freezer": freezer, "review_log": review_log,
+		"owned": owned, "hired": hired, "ads": ads, "freezer": freezer, "review_log": review_log, "bags": bags,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f != null:
@@ -420,6 +427,7 @@ func _load_or_new() -> void:
 		for id in supplies():
 			var sp: Dictionary = supplies()[id]
 			stock[id] = [{"g": float(sp.get("start_g", 0)), "exp": 1 + int(sp.get("shelf_days", 7))}]
+		bags = int(_bag_spec().get("start", 0))
 		morning_news = ["1일차 새벽 5시. 빵을 만들어 진열하고, 준비되면 영업 팻말을 '영업 중'으로 돌리세요 (그때부터 영업 시간이 흘러요)"]
 		return
 	day = int(s.get("day", 1))
@@ -439,6 +447,7 @@ func _load_or_new() -> void:
 	ads = s.get("ads", [])
 	freezer = s.get("freezer", [])
 	review_log = s.get("review_log", [])
+	bags = int(s.get("bags", _bag_spec().get("start", 0)))
 	morning_news.push_front("%d일차 새벽 5시 (저장된 곳에서 이어서)" % day)
 
 
@@ -710,6 +719,7 @@ func _toast(text: String, seconds: float = 3.0) -> void:
 ## 열면: 출입문이 열리고, 창문 간판에 "영업 중"이 켜지고, 홀 조명이 밝아지고, 문 종이 울린다.
 ## 닫으면: 문이 닫히고, 네온이 꺼지고, 홀이 어두워진다.
 func _apply_open_look(open: bool, animate: bool) -> void:
+	get_tree().call_group("open_sign_logic", "_refresh")
 	var t := 0.8 if animate else 0.0
 	var tw: Tween = create_tween().set_parallel(true) if animate else null
 	if tw != null:
@@ -756,7 +766,7 @@ func _apply_open_look(open: bool, animate: bool) -> void:
 func ring_bell() -> void:
 	var door_node := get_tree().get_first_node_in_group("entrance_door") as Node3D
 	if door_node != null:
-		Sfx.play_at(door_node, Sfx.tone(1760.0, 0.2, 0.2), -10.0)
+		Sfx.play_at(door_node, Sfx.door_bell(), -12.0, randf_range(0.97, 1.03))
 
 
 # ---------------------------------------------------------------- 기구·도구 구매
@@ -774,6 +784,9 @@ func buy_equipment(id: String) -> bool:
 	for e in equipment_list():
 		if str(e.get("id", "")) != id or owns(id):
 			continue
+		var need := str(e.get("requires", ""))
+		if need != "" and not owns(need):
+			return false
 		var cost := int(e.get("price", 0))
 		if money < cost:
 			return false
@@ -821,6 +834,8 @@ func buy_ad(kind: String, next_day: bool = false) -> String:
 	var spec: Dictionary = ad_specs().get(kind, {})
 	if spec.is_empty():
 		return "없는 광고예요"
+	if not unlocked(spec):
+		return "%d일차부터 할 수 있어요" % int(spec.get("unlock_day", 1))
 	if bool(spec.get("needs_monitor", false)) and not owns("monitor"):
 		return "모니터가 있어야 해요"
 	var cost := int(spec.get("price", 0))
@@ -847,6 +862,8 @@ func has_staff(job: String) -> bool:
 
 
 func set_hired(job: String, on: bool) -> void:
+	if on and not unlocked(staff_jobs().get(job, {})):
+		return
 	if on and not hired.has(job) and staff_jobs().has(job):
 		hired.append(job)
 		new_hires.append(job)
@@ -1004,3 +1021,75 @@ func leave_pickup(c: Node) -> void:
 
 func pickup_index(c: Node) -> int:
 	return pickup_line.find(c)
+
+
+# ---------------------------------------------------------------- 해금
+
+## 알바·광고 spec 의 unlock_day 가 지났는지
+func unlocked(spec: Dictionary) -> bool:
+	return day >= int(spec.get("unlock_day", 1))
+
+
+## 오늘 새로 풀린 알바·광고 소식
+func _unlock_news() -> void:
+	var names: Array = []
+	for job in staff_jobs():
+		if int((staff_jobs()[job] as Dictionary).get("unlock_day", 1)) == day:
+			names.append("알바(%s)" % str((staff_jobs()[job] as Dictionary).get("name", job)))
+	for kind in ad_specs():
+		if int((ad_specs()[kind] as Dictionary).get("unlock_day", 1)) == day:
+			names.append("광고(%s)" % str((ad_specs()[kind] as Dictionary).get("name", kind)))
+	if not names.is_empty() and day > 1:
+		morning_news.append("새로 할 수 있어요: %s (계산대 위 모니터에서)" % ", ".join(names))
+
+
+# ---------------------------------------------------------------- 진열대·봉투
+
+## 진열대에서 쓸 수 있는 줄 수 (처음엔 display_rows_start, 2단·3단을 사면 늘어남)
+func display_rows_owned() -> int:
+	var p := GameData.section("process")
+	var n := int(p.get("display_rows_start", 1))
+	for i in range(2, int(p.get("display_rows", 3)) + 1):
+		if owns("display_row_%d" % i):
+			n = maxi(n, i)
+	return n
+
+
+func _bag_spec() -> Dictionary:
+	return GameData.section("service").get("bags", {})
+
+
+## 봉투 한 장을 쓴다. 없으면 false
+func use_bag() -> bool:
+	if bags <= 0:
+		return false
+	bags -= 1
+	return true
+
+
+func bag_pack_price() -> int:
+	return int(_bag_spec().get("price", 0))
+
+
+func buy_bags() -> bool:
+	var cost := bag_pack_price()
+	if money < cost:
+		return false
+	money -= cost
+	bags += int(_bag_spec().get("pack", 0))
+	return true
+
+
+## 출입문을 닫아 하루를 마감할 수 있는지. 안 되면 이유, 되면 ""
+func close_door_reason() -> String:
+	if phase == "prep":
+		return "아직 영업 전이에요. 영업 팻말을 클릭해 가게를 열어요"
+	if is_open:
+		return "영업 중이에요. 영업 팻말을 클릭해 닫거나 20:00 까지 기다려요"
+	var inside := 0
+	for c in customers:
+		if is_instance_valid(c):
+			inside += 1
+	if inside > 0:
+		return "손님이 아직 %d명 있어요. 다 나가면 문을 닫을 수 있어요" % inside
+	return ""

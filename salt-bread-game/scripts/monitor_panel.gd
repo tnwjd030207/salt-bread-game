@@ -1,5 +1,7 @@
 extends CanvasLayer
-## 모니터 화면. 게임을 멈추고 마우스로 누른다. 탭: 예약 주문 · 광고 · 리뷰 · 인터넷(PC 버전에서)
+## 모니터 화면. 게임을 멈추고 마우스로 누른다.
+##   mode "monitor" (산 모니터): 예약 주문 · 광고 · 알바 · 리뷰 · 인터넷(PC 버전에서)
+##   mode "pos" (계산대 컴퓨터, 처음부터 있음): 재료·봉투 발주 (언제든, 바로 들어옴)
 ## 닫기 버튼이나 Esc 로 닫는다.
 
 const Props := preload("res://scripts/props.gd")
@@ -9,6 +11,8 @@ const STATUS := {
 	"done": "완료", "declined": "거절함", "expired": "답을 안 해서 취소됨", "failed": "준비 못 함",
 }
 
+## "monitor" 또는 "pos"
+var mode := "monitor"
 var _shop: Node
 var _tab := "reserve"
 var _body: VBoxContainer
@@ -67,7 +71,8 @@ func _ready() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	outer.add_child(tabs)
-	for t in [["reserve", "예약 주문"], ["ads", "광고"], ["reviews", "리뷰"], ["internet", "인터넷"]]:
+	var tab_list := [["order", "재료·봉투 발주"]] if mode == "pos" else [["reserve", "예약 주문"], ["ads", "광고"], ["staff", "알바"], ["reviews", "리뷰"], ["internet", "인터넷"]]
+	for t in tab_list:
 		var key: String = t[0]
 		_button(tabs, "  %s  " % t[1], func() -> void: _show(key))
 	var spacer := Control.new()
@@ -85,7 +90,7 @@ func _ready() -> void:
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 10)
 	scroll.add_child(_body)
-	_show("reserve")
+	_show(str(tab_list[0][0]))
 
 
 func _input(event: InputEvent) -> void:
@@ -110,6 +115,8 @@ func _show(tab: String) -> void:
 		"reserve": _build_reserve()
 		"ads": _build_ads()
 		"reviews": _build_reviews()
+		"order": _build_order()
+		"staff": _build_staff()
 		"internet":
 			_label(_body, "인터넷 (구글 검색·유튜브)", 22, Color("#2a2420"))
 			_label(_body, "인터넷은 PC 버전에서 넣을 예정이에요. 웹 버전에서는 쓸 수 없어요.", 17, Color("#5a5f66"))
@@ -175,6 +182,9 @@ func _build_ads() -> void:
 			int(s.get("days", 1)), roundi(float(s.get("boost", 0)) * 100.0), now], 18)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if not bool(_shop.call("unlocked", s)):
+			_label(h, "%d일차부터" % int(s.get("unlock_day", 1)), 16, Color("#8a8070"))
+			continue
 		var key: String = kind
 		_button(h, " 광고하기 ", func() -> void:
 			var why := str(_shop.call("buy_ad", key))
@@ -221,3 +231,77 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
+
+
+# ---------------------------------------------------------------- 발주 (계산대 컴퓨터)
+
+func _build_order() -> void:
+	_label(_body, "재료·봉투 발주 · 가진 돈 %s원" % Props.money_text(int(_shop.get("money"))), 22, Color("#2a2420"))
+	_label(_body, "주문하면 바로 들어와요. 재료는 유통기한이 있으니 쓸 만큼만.", 16, Color("#5a5f66"))
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 8)
+	_body.add_child(grid)
+	for head in ["재료", "재고", "한 봉", ""]:
+		_label(grid, head, 15, Color("#8a8070"))
+	var names := GameData.section("ingredients")
+	var supplies: Dictionary = _shop.call("supplies")
+	for id in supplies:
+		var s: Dictionary = supplies[id]
+		var key: String = id
+		_label(grid, str((names.get(id, {}) as Dictionary).get("name", id)), 17)
+		var stock_text := "%sg" % Props.num(float(_shop.call("stock_g", id)))
+		var expiring := float(_shop.call("expiring_g", id))
+		if expiring > 0.0:
+			stock_text += " (오늘 지나면 %sg 버림)" % Props.num(expiring)
+		_label(grid, stock_text, 16, Color("#8a2a1e") if expiring > 0.0 else Color("#33302c"))
+		_label(grid, "%sg · %s원" % [Props.num(float(s.get("pack_g", 0))), Props.money_text(int(s.get("price", 0)))], 16)
+		var b := _button(grid, " 한 봉 주문 ", func() -> void:
+			if bool(_shop.call("buy", key, 1)):
+				_show("order")
+				_msg.text = "주문했어요"
+			else:
+				_msg.text = "돈이 모자라요")
+		b.disabled = int(_shop.get("money")) < int(s.get("price", 0))
+	# 종이봉투
+	var bspec: Dictionary = GameData.section("service").get("bags", {})
+	_label(grid, "종이봉투", 17)
+	_label(grid, "%d장" % int(_shop.get("bags")), 16, Color("#8a2a1e") if int(_shop.get("bags")) < 5 else Color("#33302c"))
+	_label(grid, "%d장 · %s원" % [int(bspec.get("pack", 0)), Props.money_text(int(bspec.get("price", 0)))], 16)
+	var bb := _button(grid, " 한 묶음 주문 ", func() -> void:
+		if bool(_shop.call("buy_bags")):
+			_show("order")
+			_msg.text = "봉투를 주문했어요"
+		else:
+			_msg.text = "돈이 모자라요")
+	bb.disabled = int(_shop.get("money")) < int(bspec.get("price", 0))
+
+
+# ---------------------------------------------------------------- 알바 (모니터)
+
+func _build_staff() -> void:
+	_label(_body, "알바 구하기 · 가진 돈 %s원" % Props.money_text(int(_shop.get("money"))), 22, Color("#2a2420"))
+	_label(_body, "한 명에 한 가지 일. 고용하면 다음 날 아침부터 출근하고, 일당은 일한 날 밤에 나가요. 가게가 자리를 잡을수록 구할 수 있는 알바가 늘어나요.", 16, Color("#5a5f66"))
+	var jobs: Dictionary = _shop.call("staff_jobs")
+	for job in jobs:
+		var j: Dictionary = jobs[job]
+		var key: String = job
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		_body.add_child(h)
+		var hired := bool(_shop.call("has_staff", key))
+		var fresh := (_shop.get("new_hires") as Array).has(key)
+		var state := " · 내일부터 출근" if fresh else (" · 일하는 중" if hired else "")
+		var l := _label(h, "%s · 일당 %s원%s" % [str(j.get("name", key)), Props.money_text(int(j.get("wage", 0))), state], 18)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not bool(_shop.call("unlocked", j)):
+			_label(h, "%d일차부터" % int(j.get("unlock_day", 1)), 16, Color("#8a8070"))
+			continue
+		if key == "barista" and not bool(_shop.call("owns", "coffee_machine")):
+			_label(h, "커피머신 필요", 16, Color("#8a8070"))
+			continue
+		_button(h, " 내보내기 " if hired else " 고용하기 ", func() -> void:
+			_shop.call("set_hired", key, not hired)
+			_show("staff")
+			_msg.text = "내보냈어요" if hired else "고용했어요. 내일 아침부터 와요")

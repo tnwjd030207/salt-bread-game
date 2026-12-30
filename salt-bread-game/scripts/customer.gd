@@ -217,6 +217,42 @@ func receive(item: Node) -> bool:
 	return true
 
 
+var _no_bag_t := 0.0
+
+
+## 봉투가 다 떨어져 줄 수 없으면 잠깐 보다가 빵을 그냥 들고 간다 (불만). 처리했으면 true
+func _no_bag_check(delta: float) -> bool:
+	if not needs("bag") or int(shop.get("bags")) > 0:
+		_no_bag_t = 0.0
+		return false
+	_no_bag_t += delta
+	if _no_bag_t < 2.5:
+		return false
+	_need.erase("bag")
+	_mood_goal = -0.8
+	# 빵을 맨손에 들고 간다
+	_carry_bare_bread()
+	say(str(shop.call("add_complaint", "no_bag")))
+	if _need.is_empty():
+		shop.call("leave_pickup", self)
+		if not reservation.is_empty():
+			reservation["status"] = "done"
+		_state = "leave_wait"
+		_timer = 1.8
+	return true
+
+
+func _carry_bare_bread() -> void:
+	if _arms.size() < 2:
+		return
+	var n := mini(breads.size(), 2)
+	for i in n:
+		var mi := preload("res://scripts/service.gd")._bread_mesh(breads[i])
+		mi.position = Vector3(0, -0.66 - i * 0.03, 0.05)
+		mi.scale = Vector3.ONE * 0.9
+		_arms[1].add_child(mi)
+
+
 ## 계산이 끝남. lines: 손님 반응 (한마디씩), seat: 잡힌 자리 (비었으면 포장)
 func paid(lines: Array, seat: Dictionary) -> void:
 	_review_lines = lines
@@ -227,13 +263,9 @@ func paid(lines: Array, seat: Dictionary) -> void:
 	_need = ["plate" if not seat.is_empty() else "bag"]
 	if _drink:
 		_need.append("drink")
-	var said: Array = []
+	# 말은 꼭 필요할 때만 (자리가 없어 포장할 때)
 	if eat_in and seat.is_empty():
-		said.append(str(shop.call("pick_line", "no_seat")))
-	elif not seat.is_empty():
-		said.append(str(shop.call("pick_line", "eat_in")))
-	if not said.is_empty():
-		say_lines(said)
+		say(str(shop.call("pick_line", "no_seat")))
 	_hand_timer = float(GameData.section("service").get("wait_hand_sec", 45.0)) * float(_type_spec.get("patience", 1.0))
 	shop.call("join_pickup", self)
 	_state = "to_pickup"
@@ -253,14 +285,13 @@ func _all_received() -> void:
 	if not reservation.is_empty():
 		reservation["status"] = "done"
 	if _seat.is_empty():
-		var said: Array = [str(shop.call("pick_line", "thanks"))]
-		said.append_array(_review_lines)
+		# 포장 손님: 반응 한마디만 (없으면 고맙다는 말)
+		var said: Array = _review_lines.slice(0, 1) if not _review_lines.is_empty() else [str(shop.call("pick_line", "thanks"))]
 		say_lines(said)
 		_set_mood_from_review()
 		_state = "leave_wait"
-		_timer = 1.4 + 2.4 * float(said.size() - 1)
+		_timer = 1.6
 		return
-	say(str(shop.call("pick_line", "thanks")))
 	_state = "to_seat_wait"
 	_timer = 0.9
 
@@ -361,6 +392,8 @@ func _physics_process(delta: float) -> void:
 		"wait_hand":
 			_face(Vector3(0, 0, -1), delta)
 			_hand_timer -= delta
+			if _no_bag_check(delta):
+				return
 			if _hand_timer <= 0.0:
 				shop.call("leave_pickup", self)
 				_mood_goal = -1.0
@@ -463,7 +496,7 @@ func _eat(delta: float) -> void:
 	if _review_wait > 0.0:
 		_review_wait -= delta
 		if _review_wait <= 0.0:
-			say_lines(_review_lines)
+			say_lines(_review_lines.slice(0, 1))
 			_set_mood_from_review()
 	# 앞에서부터 빵이 줄어든다
 	var eaten := clampf(1.0 - _timer / maxf(_eat_total, 0.01), 0.0, 1.0) * float(_plate_breads.size())

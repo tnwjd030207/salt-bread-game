@@ -334,6 +334,22 @@ func _build_opening(wall: Node3D, center: Vector3, size: Vector2, t: float, exte
 	door_col.position = Vector3(dw * 0.5, dh * 0.5, 0)
 	door_body.add_child(door_col)
 	hinge.add_child(door_body)
+	# 문 자리에 보이지 않는 벽: 플레이어가 밖(거리)으로 나가 떨어지지 않게. 손님은 물리로 걷지 않아 그냥 지나감.
+	# 문짝·이 벽을 클릭하면 하루 마감 (door_logic.gd)
+	var door_logic := preload("res://scripts/door_logic.gd").new()
+	door_logic.name = "DoorLogic"
+	wall.add_child(door_logic)
+	var block := StaticBody3D.new()
+	var block_shape := BoxShape3D.new()
+	block_shape.size = Vector3(size.x, size.y, 0.1)
+	var block_col := CollisionShape3D.new()
+	block_col.shape = block_shape
+	block_col.position = center
+	block.add_child(block_col)
+	wall.add_child(block)
+	for b: Node in [block, door_body]:
+		b.set_meta("logic", door_logic)
+		b.set_meta("fixture_name", "출입문")
 	# 바깥 보도 (손님이 걸어 들어오는 곳)
 	var walk := Props.box(wall, Vector3(size.x + 3.0, 0.1, 2.6), Vector3(center.x, -0.05, -t * 0.5 - 1.3), Kit.material("stone_deck"), 0.01)
 	walk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

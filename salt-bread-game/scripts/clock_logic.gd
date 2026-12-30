@@ -1,6 +1,6 @@
 extends "res://scripts/fixture_logic.gd"
 ## 주방 벽시계. 가게 시각(shop.gd)에 맞춰 바늘이 돈다.
-## 마감 시간(20:00 이후)에 클릭하면 하루를 마감하고 정산 화면을 연다.
+## 보기만 하는 장식 (하루 마감은 출입문에서).
 
 var _hour: Node3D
 var _minute: Node3D
@@ -15,16 +15,10 @@ func get_action(held: Object, _hit_pos: Vector3) -> String:
 	var shop := get_tree().get_first_node_in_group("shop")
 	if shop == null or held != null:
 		return ""
-	var time := str(shop.call("clock_text"))
-	if str(shop.get("phase")) == "cleanup":
-		return "%s · 클릭: 하루 마감하고 정산" % time
-	return time
+	return str(shop.call("clock_text"))
 
 
 func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
-	var shop := get_tree().get_first_node_in_group("shop")
-	if held == null and shop != null and str(shop.get("phase")) == "cleanup":
-		shop.call("end_day")
 	return {}
 
 

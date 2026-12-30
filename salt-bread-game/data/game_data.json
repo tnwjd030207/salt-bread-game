@@ -260,6 +260,8 @@
     "_display_note": "진열대 자리 (가로 × 세로 줄)",
     "display_columns": 7,
     "display_rows": 3,
+    "display_rows_start": 1,
+    "display_yaw_deg": 38,
     "display_spacing": 0.17,
     "display_row_gap": 0.18
   },
@@ -317,7 +319,7 @@
       { "done": "event:open", "text": "준비가 끝나면 영업 팻말을 클릭해 '영업 중'으로 돌려요. 그때부터 영업 시간이 흘러요." },
       { "done": "event:checkout", "text": "손님이 빵을 골라 계산대 앞에 서면 계산대(계산기)를 클릭해 계산해요." },
       { "done": "event:handed", "text": "계산한 손님은 옆에서 기다려요. 포장 손님이면 계산대 위 종이봉투 더미, 매장 손님이면 접시 더미를 클릭해 빵을 담고, 든 채로 손님을 클릭해 건네요." },
-      { "done": "wait:8", "text": "튜토리얼 끝! 영업이 끝나면 시계를 클릭해 하루를 마감하고, 정산 화면에서 재료를 주문해요." }
+      { "done": "wait:8", "text": "튜토리얼 끝! 영업이 끝나고 손님이 다 나가면 출입문을 클릭해 하루를 마감해요. 재료·봉투는 계산대 컴퓨터에서 언제든 주문해요." }
     ]
   },
 
@@ -339,6 +341,7 @@
     "impact_min_speed": 0.35,
     "step_length": 0.62,
     "step_db": -21.0,
+    "water_db": -18.0,
     "bird_spots": [[-4.2, 2.2, 0.2], [1.2, 2.6, 8.8], [-3.6, 2.4, 6.2]],
     "bird_interval_sec": [12.0, 30.0],
     "clock_tick": false,
@@ -367,7 +370,7 @@
     "eat_sec_per_bread": 7,
     "review_after_sec": 2.5,
     "table_top_y": 0.755,
-    "max_review_lines": 3,
+    "max_review_lines": 1,
     "walk_speed": 1.1,
     "spawn": [-1.8, 0.0, 8.6],
     "entrance": [-1.8, 0.0, 6.7],
@@ -420,6 +423,7 @@
     "thanks": ["감사합니다!", "잘 먹을게요", "고맙습니다~"],
     "wrong_item": ["어… 이건 제 게 아닌데요", "저는 다른 걸 시켰어요"],
     "want_bag": ["포장해 주세요"],
+    "no_bag": ["봉투가 없어요? 그냥 들고 갈게요…", "봉투도 없는 빵집이라니…"],
     "want_plate": ["여기서 먹고 갈 거예요, 접시에 주세요"],
     "no_hand": ["계산했는데 빵을 안 주시네요…"],
     "order_drink": ["아메리카노도 한 잔 주세요", "커피도 하나요"],
@@ -434,6 +438,8 @@
     "pickup_spot": [0.7, 0.0, 4.75],
     "pickup_step": [-0.05, 0.0, 0.55],
     "wrap_sec": 0.6,
+    "_bags_note": "종이봉투는 따로 사서 씀. start: 처음 장수, pack: 한 묶음 장수, price: 한 묶음 값. 없으면 포장 손님이 빵을 그냥 들고 가며 불만",
+    "bags": { "start": 12, "pack": 30, "price": 3000 },
     "_items_note": "건네는 물건 모양 (main._build_item 형식)",
     "items": {
       "bag": { "name": "포장 봉투", "model": "takeout_bag", "size": [0.2, 0.24, 0.11], "mass": 0.3 },
@@ -459,19 +465,22 @@
   },
   "ads": {
     "_note": "광고. price: 원, days: 효과가 가는 날 수(오늘 포함), boost: 손님이 오는 빈도 증가(0.5 = 1.5배), needs_monitor: 모니터가 있어야 할 수 있음",
-    "poster": { "name": "포스터", "price": 20000, "days": 3, "boost": 0.25, "needs_monitor": false },
-    "sns": { "name": "본인 SNS", "price": 40000, "days": 3, "boost": 0.5, "needs_monitor": true },
-    "influencer": { "name": "인플루언서", "price": 150000, "days": 2, "boost": 1.2, "needs_monitor": true },
+    "poster": { "name": "포스터", "price": 20000, "unlock_day": 2, "days": 3, "boost": 0.25, "needs_monitor": false },
+    "sns": { "name": "본인 SNS", "price": 40000, "unlock_day": 4, "days": 3, "boost": 0.5, "needs_monitor": true },
+    "influencer": { "name": "인플루언서", "price": 150000, "unlock_day": 7, "days": 2, "boost": 1.2, "needs_monitor": true },
     "poster_position": [-2.95, 1.55, 5.6]
   },
   "staff": {
     "_note": "알바. 한 명에게 한 가지 일. wage: 하루 일당(원, 다음 날 아침에 냄). spot: 서 있는 곳, yaw_deg: 보는 방향. delay_sec: 일을 시작하기 전 기다리는 시간",
+    "_unlock_note": "unlock_day: 이 날(일차)부터 고용할 수 있음. 광고(ads)도 같은 방식",
+    "stations": { "shelf": [-2.2, 0.0, -0.8], "trash": [-2.35, 0.0, 1.85], "door_in": [1.2, 0.0, 2.1], "door_out": [1.2, 0.0, 2.9], "hall_gap": [0.3, 0.0, 3.3], "hall_front": [0.3, 0.0, 4.6], "coffee": [2.15, 0.0, 3.12], "hand_over": [1.0, 0.0, 3.4], "bag_stack": [1.25, 0.0, 3.4] },
+    "walk_speed": 1.3,
     "jobs": {
-      "cashier": { "name": "계산·포장", "wage": 30000, "spot": [1.0, 0.0, 3.35], "yaw_deg": 0, "delay_sec": 3.0 },
-      "barista": { "name": "음료", "wage": 30000, "spot": [2.15, 0.0, 3.0], "yaw_deg": 90, "delay_sec": 2.0 },
-      "measure": { "name": "계량", "wage": 25000, "spot": [-1.6, 0.0, -1.5], "yaw_deg": 180, "delay_sec": 15.0 },
-      "divide": { "name": "분할", "wage": 25000, "spot": [-0.2, 0.0, -1.35], "yaw_deg": 180, "delay_sec": 4.0 },
-      "clean": { "name": "청소", "wage": 20000, "spot": [-2.2, 0.0, 1.6], "yaw_deg": 90, "delay_sec": 5.0 }
+      "cashier": { "name": "계산·포장", "wage": 30000, "unlock_day": 4, "spot": [1.0, 0.0, 3.35], "yaw_deg": 0, "delay_sec": 3.0 },
+      "barista": { "name": "음료", "wage": 30000, "unlock_day": 5, "spot": [2.15, 0.0, 3.0], "yaw_deg": 90, "delay_sec": 2.0 },
+      "measure": { "name": "계량", "wage": 25000, "unlock_day": 6, "spot": [-1.6, 0.0, -1.5], "yaw_deg": 180, "delay_sec": 15.0 },
+      "divide": { "name": "분할", "wage": 25000, "unlock_day": 6, "spot": [-0.2, 0.0, -1.35], "yaw_deg": 180, "delay_sec": 4.0 },
+      "clean": { "name": "청소", "wage": 20000, "unlock_day": 3, "spot": [-2.2, 0.0, 1.6], "yaw_deg": 90, "delay_sec": 5.0 }
     },
     "apron_color": "#2f4a3a"
   },
@@ -487,6 +496,8 @@
   "equipment": {
     "_note": "정산 화면에서 사는 기구·도구. id 는 fixtures / items 의 id (purchase: true 인 것). 다음 날 아침부터 놓인다",
     "list": [
+      { "id": "display_row_2", "name": "진열대 2단", "price": 120000, "desc": "진열대에 빵을 한 줄 더 놓을 수 있게" },
+      { "id": "display_row_3", "name": "진열대 3단", "price": 180000, "desc": "진열대 맨 뒷줄까지 쓰기", "requires": "display_row_2" },
       { "id": "monitor", "name": "모니터", "price": 150000, "desc": "예약 주문·온라인 광고·리뷰 확인" },
       { "id": "coffee_machine", "name": "커피머신", "price": 400000, "desc": "카운터 뒤 음료 바. 아메리카노 판매" },
       { "id": "freezer", "name": "냉동실", "price": 250000, "desc": "성형한 반죽을 넣어 두고 다음 날 굽기" },

@@ -397,6 +397,10 @@ func _stop_pour() -> void:
 # ---------------------------------------------------------------- 매 프레임
 
 func _physics_process(delta: float) -> void:
+	# 어디로든 떨어지면 주방으로 돌아온다 (갇혀서 못 움직이는 일 없게)
+	if global_position.y < -1.5:
+		global_position = GameData.vec3(GameData.section("player").get("spawn"), Vector3(0, 0, 1.4))
+		velocity = Vector3.ZERO
 	if not is_on_floor():
 		velocity.y -= _gravity * delta
 

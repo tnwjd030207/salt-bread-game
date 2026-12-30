@@ -13,12 +13,28 @@ const Sfx := preload("res://scripts/sfx.gd")
 ## 자리마다 놓인 빵 (없으면 null)
 var slots: Array = []
 var _slot_pos: Array[Vector3] = []
+## 쓸 수 있는 자리 수 (산 줄 수 × 한 줄 칸 수)
+var _usable := 0
 
 
 func _ready() -> void:
 	for pos in Props.display_slots(size):
 		_slot_pos.append(pos)
 		slots.append(null)
+	_refresh_rows.call_deferred()
+
+
+## 산 줄만 쟁반이 보이고 빵을 놓을 수 있다
+func _refresh_rows() -> void:
+	var shop := get_tree().get_first_node_in_group("shop")
+	var rows := Props.display_rows().size()
+	var owned := int(shop.call("display_rows_owned")) if shop != null else rows
+	var cols := int(GameData.section("process").get("display_columns", 7))
+	_usable = mini(owned, rows) * cols
+	for i in rows:
+		var n := get_parent().find_child("Row%d" % i, true, false) as Node3D
+		if n != null:
+			n.visible = i < owned
 
 
 func get_action(held: Object, hit_pos: Vector3) -> String:
@@ -30,7 +46,7 @@ func get_action(held: Object, hit_pos: Vector3) -> String:
 		var n := _pan_breads(held as PanScript).size()
 		if n == 0:
 			return ""
-		return "클릭: 철판의 빵 진열하기 (%d개)" % n if _free_slot() >= 0 else "진열대가 꽉 찼어요"
+		return "클릭: 철판의 빵 진열하기 (%d개)" % n if _free_slot() >= 0 else _full_text()
 	if held == null and _nearest_filled(hit_pos) >= 0:
 		return "클릭: 빵 꺼내기"
 	return ""
@@ -70,12 +86,14 @@ func _place(bread: RigidBody3D) -> bool:
 		return false
 	slots[i] = bread
 	var pos := _slot_pos[i] + Vector3.UP * float(bread.get("half_extents").y)
-	hold_item(bread, Transform3D(Basis.IDENTITY, pos))
+	# 사선으로 나란히 (줄마다 같은 방향이라 가지런해 보임)
+	var yaw := deg_to_rad(float(GameData.section("process").get("display_yaw_deg", 0.0)))
+	hold_item(bread, Transform3D(Basis(Vector3.UP, yaw), pos))
 	return true
 
 
 func _free_slot() -> int:
-	for i in slots.size():
+	for i in mini(_usable, slots.size()):
 		if slots[i] == null or not is_instance_valid(slots[i]):
 			slots[i] = null
 			return i
@@ -131,3 +149,9 @@ func take_for_customer(count: int) -> Array:
 
 func _sellable(b: DoughScript) -> bool:
 	return str(DoughScript.bake_result(b.baked_sec).get("result", "")) != "burnt"
+
+
+func _full_text() -> String:
+	if _usable < slots.size():
+		return "진열대가 꽉 찼어요 (정산 화면에서 진열대 단을 늘릴 수 있어요)"
+	return "진열대가 꽉 찼어요"

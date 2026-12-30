@@ -362,7 +362,7 @@ func _fill_paper() -> void:
 	_paper_steps.text = str(t["steps"])
 	_paper_note.text = str(t["note"])
 	var short: PackedStringArray = _recipe_logic.call("short_items")
-	_paper_warn.text = "" if short.is_empty() else "재고가 모자라요: %s (정산 때 주문)" % ", ".join(short)
+	_paper_warn.text = "" if short.is_empty() else "재고가 모자라요: %s (계산대 컴퓨터로 주문)" % ", ".join(short)
 	_paper_warn.visible = not short.is_empty()
 
 

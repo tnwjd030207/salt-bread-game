@@ -1,5 +1,5 @@
 extends "res://scripts/fixture_logic.gd"
-## 계산대 위 모니터 (사야 놓임). 클릭하면 모니터 화면(예약 주문·광고·리뷰)을 연다.
+## 계산대 위 모니터 (사야 놓임). 클릭하면 모니터 화면(예약 주문·광고·알바·리뷰)을 연다.
 
 const PanelScript := preload("res://scripts/monitor_panel.gd")
 
@@ -11,7 +11,7 @@ func _ready() -> void:
 
 
 func get_action(held: Object, _hit_pos: Vector3) -> String:
-	return "클릭: 모니터 보기 (예약·광고·리뷰)" if held == null else ""
+	return "클릭: 모니터 보기 (예약·광고·알바·리뷰)" if held == null else ""
 
 
 func interact(held: Object, _hit_pos: Vector3) -> Dictionary:

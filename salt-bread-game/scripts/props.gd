@@ -402,15 +402,37 @@ static func _cabinet(r: Node3D, s: Vector3) -> void:
 		box(r, Vector3(0.012, 0.12, 0.02), Vector3(x + dw * 0.5 - 0.05, body_y + body_h * 0.3, h.z + 0.03), m("steel_dark"), 0.004)
 
 
+## 개수대 깊이 (sink_logic.gd 가 주전자를 통 바닥에 놓을 때 씀)
+const SINK_DEPTH := 0.17
+
+
 static func _sink(r: Node3D, s: Vector3) -> void:
 	var h := s * 0.5
 	var steel := m("steel")
-	box(r, Vector3(s.x, s.y - 0.06, s.z), Vector3(0, -0.03, 0), steel, 0.006)
+	# 개수대: 위판에 구멍을 내고 그 아래로 오목하게 판 통 (깊이 SINK_DEPTH)
+	var bw := s.x - 0.3
+	var bd := s.z - 0.2
+	var bz := 0.02
+	var floor_y := h.y - SINK_DEPTH
+	var bottom_top := floor_y - 0.005
+	box(r, Vector3(s.x, bottom_top + h.y, s.z), Vector3(0, (bottom_top - h.y) * 0.5, 0), steel, 0.006)
 	box(r, Vector3(s.x - 0.04, 0.06, s.z - 0.06), Vector3(0, -h.y + 0.03, -0.03), m("rubber"), 0.004)
-	box(r, Vector3(s.x + 0.01, 0.04, s.z + 0.01), Vector3(0, h.y - 0.02, 0), steel, 0.005)
-	# 개수대 (움푹한 느낌: 어두운 안쪽 + 테두리)
-	box(r, Vector3(s.x - 0.3, 0.004, s.z - 0.2), Vector3(0, h.y + 0.001, 0.02), m("steel_dark"), 0.001)
-	cyl(r, 0.03, 0.004, Vector3(0, h.y + 0.003, 0.02), m("rubber"), Vector3.ZERO, 20)
+	var wall_h := (h.y - 0.04) - bottom_top
+	var wall_y := bottom_top + wall_h * 0.5
+	var side_w := (s.x - bw) * 0.5
+	var front_d := h.z - (bz + bd * 0.5)
+	var back_d := (bz - bd * 0.5) + h.z
+	for sx: float in [-1.0, 1.0]:
+		box(r, Vector3(side_w, wall_h, s.z), Vector3(sx * (bw * 0.5 + side_w * 0.5), wall_y, 0), steel, 0.002)
+		box(r, Vector3(side_w + 0.005, 0.04, s.z + 0.01), Vector3(sx * (bw * 0.5 + side_w * 0.5 + 0.0025), h.y - 0.02, 0), steel, 0.004)
+	box(r, Vector3(bw, wall_h, front_d), Vector3(0, wall_y, h.z - front_d * 0.5), steel, 0.002)
+	box(r, Vector3(bw, wall_h, back_d), Vector3(0, wall_y, -h.z + back_d * 0.5), steel, 0.002)
+	box(r, Vector3(bw, 0.04, front_d + 0.005), Vector3(0, h.y - 0.02, h.z - front_d * 0.5 + 0.0025), steel, 0.004)
+	box(r, Vector3(bw, 0.04, back_d + 0.005), Vector3(0, h.y - 0.02, -h.z + back_d * 0.5 - 0.0025), steel, 0.004)
+	# 통 안쪽: 조금 어두운 바닥 + 배수구
+	box(r, Vector3(bw, 0.004, bd), Vector3(0, floor_y - 0.002, bz), m("steel_dark"), 0.001)
+	cyl(r, 0.032, 0.004, Vector3(0, floor_y + 0.001, bz), m("steel"), Vector3.ZERO, 24)
+	cyl(r, 0.022, 0.005, Vector3(0, floor_y + 0.0015, bz), m("rubber"), Vector3.ZERO, 20)
 	box(r, Vector3(s.x, 0.15, 0.02), Vector3(0, h.y + 0.075, -h.z + 0.01), steel, 0.004)
 	# 수도꼭지
 	cyl(r, 0.022, 0.03, Vector3(0, h.y + 0.015, -h.z + 0.06), steel, Vector3.ZERO, 24)
@@ -565,20 +587,28 @@ static func _recipe_sheet(r: Node3D, s: Vector3, recipe_id: String) -> void:
 	var z := h.z + 0.0012
 	var title := label(r, "", Vector3(0, h.y - 0.04 * k, z), roundi(50 * k), Color("#1e1915"), tilt, true)
 	title.name = "SheetTitle"
-	var ing := label(r, "", Vector3(-h.x + 0.03, h.y - 0.075 * k, z), roundi(50 * k), Color("#1e1915"), tilt, true)
+	var ing := label(r, "", Vector3(-h.x + 0.03, h.y - 0.075 * k, z), roundi(44 * k), Color("#1e1915"), tilt, true)
 	ing.name = "SheetIngredients"
 	ing.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	ing.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	ing.line_spacing = 6.0
-	var steps := label(r, "", Vector3(-h.x + 0.03, h.y - 0.265 * k, z), roundi(34 * k), Color("#3a332c"), tilt, true)
+	var steps := label(r, "", Vector3(-h.x + 0.03, h.y - 0.3 * k, z), roundi(36 * k), Color("#3a332c"), tilt, true)
 	steps.name = "SheetSteps"
 	steps.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	steps.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	steps.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	steps.width = (s.x - 0.06) / steps.pixel_size
-	steps.line_spacing = 2.0
+	steps.line_spacing = 1.0
+	steps.set_meta("ing_top", h.y - 0.075 * k)
 	var note := label(r, recipe_note(recipe_id), Vector3(0, -h.y + 0.025 * k, z), roundi(32 * k), Color("#8a3a2a"), tilt, true)
 	note.name = "SheetNote"
+	# 글자가 깨져 보이지 않게: 같은 크기로 보이되 글자를 2배 해상도로 그린다
+	for l: Label3D in [title, ing, steps, note]:
+		l.font_size *= 2
+		l.pixel_size *= 0.5
+		l.line_spacing *= 2.0
+		l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	steps.width = (s.x - 0.06) / steps.pixel_size
 	fill_recipe_sheet(r, recipe_id)
 
 
@@ -597,6 +627,10 @@ static func fill_recipe_sheet(r: Node, recipe_id: String) -> void:
 		ing.text = "\n".join(ing_lines)
 	if steps != null:
 		steps.text = "\n".join(step_lines)
+	# 설명 글은 재료 목록 바로 아래부터 (재료 줄 수가 바뀌어도 겹치지 않게)
+	if steps != null and ing != null and steps.has_meta("ing_top"):
+		var line_h := float(ing.font_size + ing.line_spacing) * ing.pixel_size * 1.2
+		steps.position.y = float(steps.get_meta("ing_top")) - line_h * float(ing_lines.size()) - 0.012
 
 
 # ---------------------------------------------------------------- 홀 (6단계)
@@ -647,10 +681,14 @@ static func _display_case(r: Node3D, s: Vector3, product: String) -> void:
 	for row in rows.size():
 		var z: float = rows[row]
 		var tw := display_row_width(s)
-		box(r, Vector3(tw, 0.012, 0.15), Vector3(0, top + 0.006, z), m("wood"), 0.003)
+		# 줄마다 묶어 둔다 (안 산 줄은 display_logic 이 숨김)
+		var row_node := Node3D.new()
+		row_node.name = "Row%d" % row
+		r.add_child(row_node)
+		box(row_node, Vector3(tw, 0.012, 0.15), Vector3(0, top + 0.006, z), m("wood"), 0.003)
 		for sz: float in [-1.0, 1.0]:
-			box(r, Vector3(tw, 0.018, 0.01), Vector3(0, top + 0.012, z + sz * 0.07), m("wood"), 0.003)
-		box(r, Vector3(tw - 0.03, 0.002, 0.125), Vector3(0, top + 0.013, z), m("parchment"), 0.0005)
+			box(row_node, Vector3(tw, 0.018, 0.01), Vector3(0, top + 0.012, z + sz * 0.07), m("wood"), 0.003)
+		box(row_node, Vector3(tw - 0.03, 0.002, 0.125), Vector3(0, top + 0.013, z), m("parchment"), 0.0005)
 	var gh := h.y - top
 	var glass := m("glass_clear")
 	box(r, Vector3(s.x, gh, 0.008), Vector3(0, top + gh * 0.5, h.z - 0.004), glass, 0.002)
@@ -700,7 +738,10 @@ static func _counter(r: Node3D, s: Vector3) -> void:
 	screen.pixel_size = 0.0006
 	# 종이봉투 더미
 	for i in 4:
-		box(r, Vector3(0.22, 0.004, 0.3), Vector3(-0.38, h.y + 0.002 + i * 0.0045, -0.05), m("kraft"), 0.001, Vector3(0, i * 4.0, 0))
+		var layer := Node3D.new()
+		layer.name = "BagStack%d" % i
+		r.add_child(layer)
+		box(layer, Vector3(0.22, 0.004, 0.3), Vector3(-0.38, h.y + 0.002 + i * 0.0045, -0.05), m("kraft"), 0.001, Vector3(0, i * 4.0, 0))
 	# 접시 더미 (매장 손님용)
 	for i in 5:
 		cyl(r, 0.1, 0.008, Vector3(-0.08, h.y + 0.004 + i * 0.009, -0.05), m("plastic_white"), Vector3.ZERO, 32)
@@ -710,16 +751,63 @@ static func _counter(r: Node3D, s: Vector3) -> void:
 ## 영업 팻말 (A자 입간판). 글씨 노드 "SignFront"·"SignBack" 을 sign_logic.gd 가 바꾼다.
 static func _open_sign(r: Node3D, s: Vector3) -> void:
 	var h := s * 0.5
+	var chalk := m("paper", "#ece8dc")
+	var chalk_mat := chalk.duplicate() as StandardMaterial3D
+	chalk_mat.roughness = 1.0
+	var price := int((GameData.section("economy").get("default_prices", {}) as Dictionary).get("plain_salt_bread", 3000))
 	for side: float in [1.0, -1.0]:
+		# A자: 아래는 벌어지고 위에서 만난다
+		var spread := h.z - 0.02
 		var board := Node3D.new()
-		board.position = Vector3(0, -h.y, 0)
-		board.rotation_degrees = Vector3(-12.0 * side, 0, 0)
+		board.position = Vector3(0, -h.y, side * spread)
+		board.rotation_degrees = Vector3(-rad_to_deg(atan2(spread, s.y)) * side, 0, 0)
 		r.add_child(board)
-		box(board, Vector3(s.x, s.y, 0.025), Vector3(0, s.y * 0.5, 0.02 * side), m("wood"), 0.006)
-		box(board, Vector3(s.x - 0.08, s.y * 0.55, 0.004), Vector3(0, s.y * 0.6, 0.034 * side), m("black_coat"), 0.002)
-		var text := label(board, "준비 중", Vector3(0, s.y * 0.6, 0.0375 * side), 90, Color("#f2efe6"), Vector3(0, 0 if side > 0 else 180, 0), true)
+		var z := 0.0
+		var face := Vector3(0, 0 if side > 0 else 180, 0)
+		# 다리 두 개 + 위·아래 가로대 (나무 틀)
+		for sx: float in [-1.0, 1.0]:
+			box(board, Vector3(0.045, s.y, 0.03), Vector3(sx * (h.x - 0.0225), s.y * 0.5, z), m("wood"), 0.008)
+			cyl(board, 0.014, 0.02, Vector3(sx * (h.x - 0.0225), 0.01, z), m("rubber"), Vector3.ZERO, 10)  # 고무 발
+		box(board, Vector3(s.x, 0.05, 0.03), Vector3(0, s.y - 0.025, z), m("wood"), 0.008)
+		box(board, Vector3(s.x - 0.09, 0.04, 0.025), Vector3(0, s.y * 0.2, z), m("wood"), 0.006)
+		# 위 간판 (밝은 나무에 가게 이름)
+		box(board, Vector3(s.x - 0.09, 0.09, 0.02), Vector3(0, s.y - 0.1, z + 0.004 * side), m("wood_light"), 0.006)
+		var shop_name := label(board, "소금빵 가게", Vector3(0, s.y - 0.1, z + 0.0155 * side), 44, Color("#4a3020"), face, false)
+		shop_name.pixel_size = 0.0007
+		# 칠판
+		var bh := s.y * 0.5
+		var by := s.y * 0.2 + 0.02 + bh * 0.5
+		box(board, Vector3(s.x - 0.09, bh, 0.012), Vector3(0, by, z), m("black_coat", "#20262a"), 0.002)
+		var zf := z + 0.0075 * side
+		# 지금 상태 (영업 중 / 준비 중)
+		var text := label(board, "준비 중", Vector3(0, by + bh * 0.3, zf + 0.0005 * side), 90, Color("#f2efe6"), face, true)
 		text.name = "SignFront" if side > 0 else "SignBack"
-		text.pixel_size = 0.0011
+		text.pixel_size = 0.0009
+		# 분필 밑줄
+		box(board, Vector3(s.x * 0.5, 0.004, 0.001), Vector3(0, by + bh * 0.3 - 0.05, zf), chalk_mat, 0.0005)
+		# 분필로 그린 소금빵 (둥근 반달) + 소금 점
+		var bread := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.05
+		sm.height = 0.1
+		sm.radial_segments = 16
+		sm.rings = 8
+		bread.mesh = sm
+		bread.material_override = m("paper", "#e7c48a")
+		bread.scale = Vector3(1.4, 0.7, 0.06)
+		bread.position = Vector3(0, by - bh * 0.02, zf)
+		board.add_child(bread)
+		for i in 3:
+			box(board, Vector3(0.01, 0.004, 0.001), Vector3(-0.03 + i * 0.03, by - bh * 0.02 + 0.006 + (i % 2) * 0.008, zf + 0.004 * side), chalk_mat, 0.0005, Vector3(0, 0, 25 * i))
+		var menu := label(board, "소금빵 %s원\n아메리카노" % money_text(price), Vector3(0, by - bh * 0.22, zf + 0.0005 * side), 38, Color("#f6e7b0"), face, true)
+		menu.pixel_size = 0.0007
+		var sub := label(board, "", Vector3(0, by - bh * 0.41, zf + 0.0005 * side), 30, Color("#a8d8c8"), face, true)
+		sub.name = "SignSubFront" if side > 0 else "SignSubBack"
+		sub.pixel_size = 0.0007
+	# 위 경첩 + 두 판을 잇는 고리줄
+	cyl(r, 0.012, s.x - 0.1, Vector3(0, h.y - 0.02, 0), m("steel_dark"), Vector3(0, 0, 90), 10)
+	for sx: float in [-1.0, 1.0]:
+		box(r, Vector3(0.006, 0.006, s.z * 0.55), Vector3(sx * (h.x - 0.05), -h.y + s.y * 0.35, 0), m("steel_dark"), 0.002)
 
 
 static func _hall_table(r: Node3D, s: Vector3) -> void:
