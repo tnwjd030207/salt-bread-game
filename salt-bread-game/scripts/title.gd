@@ -154,7 +154,7 @@ func _money(v: int) -> String:
 func _on_continue() -> void:
 	ShopScript.use_solo()
 	Settings.save()
-	get_tree().change_scene_to_file(GAME_SCENE)
+	preload("res://scripts/loading_cover.gd").go(get_tree(), GAME_SCENE)
 
 
 func _on_new() -> void:
@@ -165,7 +165,7 @@ func _on_new() -> void:
 	Settings.save()
 	ShopScript.use_solo()
 	ShopScript.delete_save()
-	get_tree().change_scene_to_file(GAME_SCENE)
+	preload("res://scripts/loading_cover.gd").go(get_tree(), GAME_SCENE)
 
 
 func _on_help() -> void:
@@ -528,7 +528,7 @@ func _on_join() -> void:
 func _on_hosted(_code: String) -> void:
 	# 방장은 고른 같이 하기 가게 저장으로 (없으면 새 가게)
 	Settings.save()
-	get_tree().change_scene_to_file(GAME_SCENE)
+	preload("res://scripts/loading_cover.gd").go(get_tree(), GAME_SCENE)
 
 
 func _on_net_message(_from: int, d: Dictionary) -> void:
@@ -537,7 +537,7 @@ func _on_net_message(_from: int, d: Dictionary) -> void:
 	var net := NetScript.get_net(get_tree())
 	net.set("guest_save", d.get("save", {}))
 	Settings.save()
-	get_tree().change_scene_to_file(GAME_SCENE)
+	preload("res://scripts/loading_cover.gd").go(get_tree(), GAME_SCENE)
 
 
 func _unhandled_input(event: InputEvent) -> void:

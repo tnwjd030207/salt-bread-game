@@ -630,10 +630,12 @@ func _pause_tick() -> void:
 			if int(e[0]) != my_id:
 				others.append(str(e[1]))
 	var settling := get_tree().get_first_node_in_group("settlement") != null
-	var want := settling or mine or not others.is_empty()
+	# 같이 있으면 Esc 창을 연 사람만 창을 보고 시간은 그대로 흐름. 방에 나 혼자(방장만)면 혼자 할 때처럼 멈춤
+	var alone := is_host() and (net.get("peers") as Dictionary).is_empty()
+	var want := settling or (mine and alone)
 	if get_tree().paused != want:
 		get_tree().paused = want
 	if _pause_label != null:
-		_pause_label.visible = not mine and not others.is_empty() and not settling
+		_pause_label.visible = false
 		if _pause_label.visible:
 			_pause_label.text = "%s 님이 일시정지했어요 · 그 창을 닫으면 같이 다시 시작해요" % ", ".join(others)

@@ -294,7 +294,7 @@ func _on_reset() -> void:
 		return
 	shop.call("delete_save")
 	get_tree().paused = false
-	get_tree().reload_current_scene()
+	preload("res://scripts/loading_cover.gd").go(get_tree())
 
 
 # ---------------------------------------------------------------- 기구·알바·광고

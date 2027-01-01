@@ -290,7 +290,23 @@
       "position": [-0.15, 1.027, -1.76], "rotation_deg": [0.0, 0.0, 90.0], "mass": 0.35 },
     { "id": "scraper_2", "name": "스크래퍼", "model": "scraper", "tool": "scraper", "hold_rotation_deg": [90, 0, 0], "lay_on_drop": true, "purchase": true,
       "size": [0.12, 0.02, 0.1],
-      "position": [0.25, 1.012, -2.2], "mass": 0.08 }
+      "position": [0.25, 1.012, -2.2], "mass": 0.08 },
+    { "id": "rolling_pin_3", "name": "밀대", "model": "rolling_pin", "tool": "rolling_pin", "no_roll": true, "purchase": true,
+      "radius_top": 0.025, "height": 0.45,
+      "collision": "cylinder",
+      "position": [-0.2, 1.027, -1.94], "rotation_deg": [0.0, 0.0, 90.0], "mass": 0.35 },
+    { "id": "scrubber_2", "name": "수세미", "model": "scrubber", "tool": "scrubber", "purchase": true,
+      "size": [0.1, 0.035, 0.07],
+      "position": [-2.42, 0.96, 1.36], "rotation_deg": [0, 90, 0], "mass": 0.03 },
+    { "id": "scrubber_3", "name": "수세미", "model": "scrubber", "tool": "scrubber", "purchase": true,
+      "size": [0.1, 0.035, 0.07],
+      "position": [-2.42, 1.0, 1.36], "rotation_deg": [0, 90, 0], "mass": 0.03 },
+    { "id": "cloth_2", "name": "행주", "model": "cloth", "tool": "cloth", "purchase": true,
+      "size": [0.16, 0.014, 0.12],
+      "position": [0.15, 1.025, -2.3], "mass": 0.05 },
+    { "id": "cloth_3", "name": "행주", "model": "cloth", "tool": "cloth", "purchase": true,
+      "size": [0.16, 0.014, 0.12],
+      "position": [0.15, 1.042, -2.3], "mass": 0.05 }
   ],
 
   "process": {
@@ -332,7 +348,7 @@
   "day": {
     "_note": "현실 분. bake_minutes: 새벽 05:00→07:50 이 흐르는 시간 (그 뒤엔 07:50 에서 멈추고, 팻말을 영업 중으로 돌리면 08:00 판매 시작). sales_minutes: 08:00→20:00. cleanup_minutes: 20:00→21:00",
     "bake_minutes": 12,
-    "sales_minutes": 6,
+    "sales_minutes": 10,
     "cleanup_minutes": 2,
     "days_per_month": 7
   },
@@ -506,6 +522,7 @@
     "default_pc": "medium",
     "_perf_note": "prewarm_font_sizes: 시작할 때 미리 그려 둘 화면 글씨 크기 (처음 나오는 글자에서 멈칫하지 않게). auto_lower_fps: 설정에서 품질을 직접 고르지 않았으면, 플레이 중 평균 fps 가 이보다 낮을 때 품질을 한 단계 낮춤 (auto_check_sec 동안 재서)",
     "prewarm_font_sizes": [16, 18, 20, 24, 28],
+    "prewarm_ms_per_frame": 4,
     "auto_lower_fps": 40,
     "auto_check_sec": 6,
     "fsr_sharpness": 0.3,
@@ -824,7 +841,12 @@
       { "id": "baking_pan_5", "name": "철판", "price": 20000, "desc": "철판 1개", "stack": "pan" },
       { "id": "baking_pan_6", "name": "철판", "price": 20000, "desc": "철판 1개", "stack": "pan" },
       { "id": "baking_pan_7", "name": "철판", "price": 20000, "desc": "철판 1개", "stack": "pan" },
-      { "id": "rolling_pin_2", "name": "밀대", "price": 15000, "desc": "밀대 하나 더" },
+      { "id": "rolling_pin_2", "name": "밀대", "price": 15000, "desc": "밀대 하나 더", "stack": "rolling_pin" },
+      { "id": "rolling_pin_3", "name": "밀대", "price": 15000, "desc": "밀대 하나 더", "stack": "rolling_pin" },
+      { "id": "scrubber_2", "name": "수세미", "price": 3000, "desc": "수세미 하나 더 (싱크대 옆)", "stack": "scrubber" },
+      { "id": "scrubber_3", "name": "수세미", "price": 3000, "desc": "수세미 하나 더", "stack": "scrubber" },
+      { "id": "cloth_2", "name": "행주", "price": 3000, "desc": "행주 하나 더 (작업대 위)", "stack": "cloth" },
+      { "id": "cloth_3", "name": "행주", "price": 3000, "desc": "행주 하나 더", "stack": "cloth" },
       { "id": "scraper_2", "name": "스크래퍼", "price": 8000, "desc": "스크래퍼 하나 더" }
     ]
   },

@@ -775,9 +775,10 @@ func _prewarm_glyphs(font: Font) -> void:
 	var parsed: Variant = JSON.parse_string(f.get_as_text())
 	var text := str((parsed as Dictionary).get("glyphs", "")) if parsed is Dictionary else ""
 	var sizes: Array = GameData.section("graphics").get("prewarm_font_sizes", [16, 18, 22])
+	# 글자는 한 번에 다 그리면 웹에서 가게에 들어갈 때 10초 넘게 멈춰서, 아래에서 프레임마다 조금씩 준비한다
 	var l3 := Label3D.new()
 	l3.font = Props.font
-	l3.text = text
+	l3.text = text.substr(0, 40)
 	l3.position = Vector3(0, -50, 0)
 	add_child(l3)
 	var holder := Control.new()
@@ -789,7 +790,7 @@ func _prewarm_glyphs(font: Font) -> void:
 		var l := Label.new()
 		l.add_theme_font_override("font", font)
 		l.add_theme_font_size_override("font_size", int(sz))
-		l.text = text
+		l.text = text.substr(0, 40)
 		holder.add_child(l)
 	# 손님 주문 카드(2D 화면을 그려 3D 에 띄움)도 한 번 미리: 처음 뜰 때 0.15초쯤 멈칫하던 것
 	var vp := SubViewport.new()
@@ -859,3 +860,31 @@ func _prewarm_glyphs(font: Font) -> void:
 	tb.queue_free()
 	d.queue_free()
 	host.queue_free()
+	_prewarm_glyph_chunks(font, text, sizes)
+
+
+## 글자 모양을 프레임마다 몇 ms 씩만 미리 만들어 둔다 (처음 나오는 글자에서 멈칫하지 않게, 그렇다고 시작할 때 멈추지도 않게)
+func _prewarm_glyph_chunks(font: Font, text: String, sizes: Array) -> void:
+	var budget_us := int(GameData.section("graphics").get("prewarm_ms_per_frame", 4)) * 1000
+	# (글자, 크기) 하나씩 — 웹에서는 글자 하나를 한 크기로 만드는 데도 몇 ms 걸려서 잘게 나눔
+	var all_sizes: Array = [-1]
+	all_sizes.append_array(sizes)
+	var i := 0
+	var k := 0
+	while i < text.length():
+		var t0 := Time.get_ticks_usec()
+		while i < text.length() and Time.get_ticks_usec() - t0 < budget_us:
+			var ch := text.substr(i, 1)
+			var sz := int(all_sizes[k])
+			if sz < 0:
+				if Props.font != null:
+					Props.font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 32)
+			else:
+				font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, sz)
+			k += 1
+			if k >= all_sizes.size():
+				k = 0
+				i += 1
+		if not is_inside_tree():
+			return
+		await get_tree().process_frame

@@ -243,7 +243,7 @@ func phase_seconds(p: String) -> float:
 	var d := GameData.section("day")
 	match p:
 		"prep": return float(d.get("bake_minutes", 4)) * 60.0
-		"sales": return float(d.get("sales_minutes", 6)) * 60.0
+		"sales": return float(d.get("sales_minutes", 10)) * 60.0
 		"cleanup": return float(d.get("cleanup_minutes", 2)) * 60.0
 	return 60.0
 
@@ -343,7 +343,7 @@ func start_next_day(to_title: bool = false) -> void:
 	if to_title:
 		get_tree().change_scene_to_file("res://scenes/title.tscn")
 	else:
-		get_tree().reload_current_scene()
+		preload("res://scripts/loading_cover.gd").go(get_tree(), "", "다음 날 아침 준비 중…")
 
 
 # ---------------------------------------------------------------- 평판·가격
