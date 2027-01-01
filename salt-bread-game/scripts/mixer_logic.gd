@@ -85,6 +85,16 @@ func _set_running(on: bool) -> void:
 			hud_toast("밀가루와 물이 알맞게 있어야 반죽이 돼요")
 
 
+func net_state() -> Dictionary:
+	return {"running": running, "bowl": bowl}
+
+
+func apply_net(d: Dictionary) -> void:
+	running = bool(d.get("running", false))
+	var b: Variant = d.get("bowl")
+	bowl = b if b is BowlScript else null
+
+
 ## 가장 많이 틀린 재료 하나를 알려준다 ("물이 많아요" 처럼 고칠 방향)
 func _measure_hint(result: Dictionary) -> String:
 	var details: Dictionary = result.get("details", {})
@@ -127,6 +137,6 @@ func _physics_process(delta: float) -> void:
 		var contents := bowl.get_node_or_null("Contents") as Node3D
 		if contents != null:
 			contents.rotate_y(-delta * 2.0)
-		if bowl.is_doughable():
+		if bowl.is_doughable() and not net_view_only():
 			var seconds := float(GameData.section("process").get("knead_seconds", 30.0))
 			bowl.add_knead(delta / maxf(seconds, 1.0))

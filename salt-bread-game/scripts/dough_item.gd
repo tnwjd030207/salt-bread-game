@@ -1101,3 +1101,39 @@ func _process(delta: float) -> void:
 		var ph := _fly_t * (3.0 + float(i) * 0.7) + float(i) * 2.1
 		var rr := 0.05 + 0.02 * sin(_fly_t * 1.3 + float(i))
 		_flies[i].global_position = global_position + Vector3(cos(ph) * rr, 0.07 + 0.03 * sin(ph * 1.7), sin(ph) * rr)
+
+
+
+# ---------------------------------------------------------------- 멀티 2단계
+
+func net_state() -> Dictionary:
+	return {"n": display_name, "h": is_held, "grams": snappedf(grams, 0.1), "proof": snappedf(proof, 0.01), "knead": snappedf(knead, 0.01),
+		"contents": contents, "recipe_id": recipe_id, "quality": quality, "res_info": res_info, "butter_g": butter_g, "cheese_g": cheese_g,
+		"flatten": snappedf(flatten, 0.02), "roll": snappedf(roll, 0.02), "rolled": rolled, "baked": snappedf(baked_sec, 0.25),
+		"salted": salted, "age": age_days}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	grams = float(d.get("grams", grams))
+	proof = float(d.get("proof", proof))
+	knead = float(d.get("knead", knead))
+	contents = (d.get("contents", contents) as Dictionary).duplicate()
+	recipe_id = str(d.get("recipe_id", recipe_id))
+	quality = (d.get("quality", quality) as Dictionary).duplicate()
+	res_info = (d.get("res_info", res_info) as Dictionary).duplicate(true)
+	butter_g = float(d.get("butter_g", butter_g))
+	cheese_g = float(d.get("cheese_g", cheese_g))
+	flatten = float(d.get("flatten", flatten))
+	roll = float(d.get("roll", roll))
+	rolled = bool(d.get("rolled", rolled))
+	_rebuild()
+	var b := float(d.get("baked", 0.0))
+	if b > baked_sec + 0.001:
+		bake(b - baked_sec)
+	if bool(d.get("salted", false)) and not salted:
+		add_salt_topping()
+	var age := int(d.get("age", 0))
+	if age != age_days:
+		set_age(age)
+	is_held = bool(d.get("h", false))
+	display_name = str(d.get("n", display_name))

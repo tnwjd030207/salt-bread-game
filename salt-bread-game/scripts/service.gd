@@ -6,7 +6,7 @@ const DoughScript := preload("res://scripts/dough_item.gd")
 
 
 ## kind: "bag" / "plate" / "cup". at: 놓을 위치. 손님 customer 몫이면 그 손님에게 표시.
-static func spawn(tree: SceneTree, kind: String, at: Vector3, customer: Node = null) -> RigidBody3D:
+static func spawn(tree: SceneTree, kind: String, at: Vector3, customer: Node = null, net_breads: Array = []) -> RigidBody3D:
 	var items: Dictionary = GameData.section("service").get("items", {})
 	var spec: Dictionary = (items.get(kind, {}) as Dictionary).duplicate(true)
 	spec["id"] = "%s_%d" % [kind, Time.get_ticks_usec()]
@@ -15,12 +15,16 @@ static func spawn(tree: SceneTree, kind: String, at: Vector3, customer: Node = n
 	var main := tree.current_scene
 	var item: RigidBody3D = main.call("_build_item", spec)
 	item.set("has_home", false)
+	item.set_meta("svc", kind)  # 멀티: 친구 화면에서 같은 걸 만들 때
 	if kind != "cup":
 		item.set_meta("service_kind", kind)
-	if customer != null:
-		item.set_meta("for_customer", customer)
-		customer.call("assign", kind, item)
-		var breads: Array = customer.get("breads")
+	if customer != null or not net_breads.is_empty():
+		var breads: Array = net_breads
+		if customer != null:
+			item.set_meta("for_customer", customer)
+			customer.call("assign", kind, item)
+			breads = customer.get("breads")
+		item.set_meta("svc_breads", breads.duplicate(true))
 		var n := breads.size()
 		item.set("display_name", "%s (%s)" % [str(spec.get("name", "")), kinds_text(breads)])
 		var model := item.get_node_or_null("Model") as Node3D

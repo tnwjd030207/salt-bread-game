@@ -647,3 +647,28 @@ func _roughen(mesh: ArrayMesh, amp: float) -> ArrayMesh:
 	var out := ArrayMesh.new()
 	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return out
+
+
+
+# ---------------------------------------------------------------- 멀티 2단계
+
+func net_state() -> Dictionary:
+	var c := {}
+	for k in contents:
+		c[k] = snappedf(float(contents[k]), 0.1)
+	return {"n": display_name, "h": is_held, "contents": c, "knead": snappedf(knead, 0.01), "proof": snappedf(proof, 0.01),
+		"mr": measure_result, "recipe_id": recipe_id, "pieces": recipe_pieces, "res": res_info}
+
+
+func apply_net_state(d: Dictionary) -> void:
+	contents = (d.get("contents", {}) as Dictionary).duplicate()
+	knead = float(d.get("knead", 0.0))
+	proof = float(d.get("proof", 0.0))
+	measure_result = (d.get("mr", {}) as Dictionary).duplicate(true)
+	recipe_id = str(d.get("recipe_id", ""))
+	recipe_pieces = int(d.get("pieces", 0))
+	res_info = (d.get("res", {}) as Dictionary).duplicate(true)
+	is_held = bool(d.get("h", false))
+	display_name = str(d.get("n", display_name))
+	_update_tag()
+	_refresh()

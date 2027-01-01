@@ -66,6 +66,14 @@ var _roll_audio: Node
 var _roll_drive := 0.0
 
 
+## 멀티 2단계: "" = 보통, "guest" = 들어온 사람 (걷기·둘러보기만 여기서, 클릭·끌기는 방장에게 보냄),
+## "proxy" = 방장 화면의 보이지 않는 친구 손 (친구가 보낸 자세·클릭대로 방장 세상에서 그대로 함, net_sync.gd)
+var net_mode := ""
+var net_sync: Node = null  ## guest: 보낼 곳
+var net_drag := false  ## guest: 방장 쪽에서 붓기·밀기·닦기 중 (마우스 움직임을 시선 대신 보냄)
+var net_held := false  ## guest: 방장 쪽에서 뭔가 들고 있음 (손 모양)
+
+
 func _ready() -> void:
 	cfg = GameData.section("player")
 	_setup_input()
@@ -83,7 +91,7 @@ func _ready() -> void:
 	camera.position.y = _f("eye_height", 1.62)
 	camera.fov = _f("fov", 72.0)
 	camera.near = 0.03
-	camera.current = true
+	camera.current = net_mode != "proxy"
 	add_child(camera)
 
 	hold_point = Marker3D.new()
@@ -100,6 +108,12 @@ func _ready() -> void:
 
 	position = GameData.vec3(cfg.get("spawn"), Vector3(0, 0, 1.4))
 	rotation_degrees.y = _f("spawn_yaw_deg", 0.0)
+	if net_mode == "proxy":
+		# 보이지 않는 손: 몸은 부딪히지 않고, 손 모형도 안 보임 (친구 모습은 아바타가 보여 줌)
+		collision_layer = 0
+		collision_mask = 0
+		_hands.visible = false
+		return
 	# 튜토리얼 질문 같은 창이 먼저 뜨면 마우스를 잠그지 않는다 (웹에서 잠금이 늦게 걸려 커서가 사라지는 문제)
 	_capture_at_start.call_deferred()
 
@@ -134,6 +148,11 @@ func _add_key_action(action: String, keys: Array) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if net_mode == "proxy":
+		return
+	if net_mode == "guest":
+		_guest_input(event)
+		return
 	var motion := event as InputEventMouseMotion
 	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if _pour_bowl != null:
@@ -491,6 +510,9 @@ func _stop_pour() -> void:
 # ---------------------------------------------------------------- 매 프레임
 
 func _physics_process(delta: float) -> void:
+	if net_mode == "proxy":
+		_proxy_physics(delta)
+		return
 	# 어디로든 떨어지면 주방으로 돌아온다 (갇혀서 못 움직이는 일 없게)
 	if global_position.y < -1.5:
 		global_position = GameData.vec3(GameData.section("player").get("spawn"), Vector3(0, 0, 1.4))
@@ -511,6 +533,9 @@ func _physics_process(delta: float) -> void:
 	velocity.z = move_toward(velocity.z, dir.z * speed, step)
 	move_and_slide()
 	_footsteps(delta)
+	if net_mode == "guest":
+		_update_hands(delta)
+		return  # 든 물건·붓기·안내 글은 방장 쪽 (net_sync 가 보여 줌)
 
 	if _pour_bowl != null:
 		var too_far := global_position.distance_to(_pour_bowl.global_position) > _f("reach", 2.0) + 0.5
@@ -837,6 +862,11 @@ static func _pan_cells(n: int, w: float, h: float, long: float, short: float, an
 
 
 func _try_pick(item: ItemScript) -> void:
+	if item.is_held:
+		# 멀티: 다른 사람이 먼저 잡았으면 못 가져감
+		if hud != null:
+			hud.toast("다른 사람이 들고 있어요", 2.0)
+		return
 	held = item
 	_released.erase(item)
 	add_collision_exception_with(item)
@@ -1187,7 +1217,7 @@ func _update_hands(delta: float) -> void:
 		_bob_time += delta * horizontal * 4.0
 	var bob := _f("head_bob_amount", 0.012)
 	var bob_offset := Vector3(sin(_bob_time) * bob, -absf(cos(_bob_time)) * bob, 0)
-	var target := (_hand_hold if held != null else _hand_rest) + bob_offset
+	var target := (_hand_hold if (held != null or net_held) else _hand_rest) + bob_offset
 	if _pour_bowl != null:
 		# 붓는 동안 손을 앞으로 내밀고 기울기만큼 손목을 돌린다
 		target += Vector3(0, 0.04, -0.08)
@@ -1479,3 +1509,123 @@ func _push_neighbors(d: Node3D) -> void:
 		o.angular_velocity = Vector3.ZERO
 		o.global_position = op + move
 		_keep_on_surface(o)
+
+
+# ---------------------------------------------------------------- 멀티 2단계
+
+## guest: 시선·앉기는 여기서, 클릭·떼기·끌기·R 은 방장에게
+func _guest_input(event: InputEvent) -> void:
+	var motion := event as InputEventMouseMotion
+	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if net_drag:
+			if net_sync != null:
+				net_sync.call("queue_motion", motion.relative)
+			return
+		var sens := _f("mouse_sensitivity", 0.0022) * Settings.sensitivity
+		rotate_y(-motion.relative.x * sens)
+		camera.rotate_x(-motion.relative.y * sens)
+		camera.rotation.x = clampf(camera.rotation.x, deg_to_rad(-85.0), deg_to_rad(85.0))
+		return
+	if event.is_action_pressed("crouch_toggle"):
+		_crouch_toggle = not _crouch_toggle
+	elif event.is_action_pressed("turn_held"):
+		_send_act({"e": "turn"})
+	elif event.is_action_pressed("interact"):
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			return
+		if hud != null and hud.is_paper_open():
+			hud.hide_paper()
+			return
+		_send_act({"e": "click"})
+		get_viewport().set_input_as_handled()
+	elif event.is_action_released("interact"):
+		_send_act({"e": "release"})
+
+
+func _send_act(ev: Dictionary) -> void:
+	if net_sync != null:
+		net_sync.call("send_action", ev)
+
+
+## guest → 방장: 지금 자세
+func net_pose() -> Dictionary:
+	var p := global_position
+	return {"p": [snappedf(p.x, 0.001), snappedf(p.y, 0.001), snappedf(p.z, 0.001)], "y": snappedf(rotation.y, 0.0001),
+		"pitch": snappedf(camera.rotation.x, 0.0001), "eye": snappedf(camera.position.y, 0.001)}
+
+
+var _net_goal := Vector3.INF  ## proxy: 따라갈 친구 위치
+var _net_goal_yaw := 0.0
+var _net_goal_pitch := 0.0
+
+## proxy: 친구 자세. now = 클릭할 때처럼 바로 그 자세로 (아니면 부드럽게 따라감: 든 물건이 튀지 않게)
+func net_set_pose(d: Dictionary, now: bool = false) -> void:
+	var pa: Array = d.get("p", [])
+	if pa.size() == 3:
+		_net_goal = Vector3(float(pa[0]), float(pa[1]), float(pa[2]))
+	_net_goal_yaw = float(d.get("y", rotation.y))
+	_net_goal_pitch = float(d.get("pitch", camera.rotation.x))
+	camera.position.y = float(d.get("eye", camera.position.y))
+	if now or global_position.distance_to(_net_goal) > 2.5:
+		if _net_goal != Vector3.INF:
+			global_position = _net_goal
+		rotation.y = _net_goal_yaw
+		camera.rotation.x = _net_goal_pitch
+
+
+## proxy: 친구가 보낸 동작
+func net_act(ev: Dictionary) -> void:
+	match str(ev.get("e", "")):
+		"click":
+			_on_click()
+		"release":
+			_stop_pour()
+			_stop_shape()
+			_wipe = null
+		"turn":
+			_turn_held()
+		"motion":
+			var rel := Vector2(float(ev.get("dx", 0.0)), float(ev.get("dy", 0.0)))
+			if _pour_bowl != null:
+				var sens := maxf(_f("pour_drag_sensitivity", 0.004), 0.0001)
+				_pour_drag = clampf(_pour_drag + rel.y, -_pour_base / sens, (1.0 - _pour_base) / sens)
+				_pour_amount = clampf(_pour_base + _pour_drag * sens, 0.0, 1.0)
+			elif _shape_dough != null:
+				_shape_drag(rel.y, rel.x)
+			elif _wipe != null:
+				_wipe_drag(rel)
+
+
+## proxy: 붓기·밀기·닦기 중인지 (친구 화면에서 마우스를 시선 대신 보내게)
+func net_dragging() -> bool:
+	return _pour_bowl != null or _shape_dough != null or _wipe != null
+
+
+func _proxy_physics(delta: float) -> void:
+	velocity = Vector3.ZERO
+	if _net_goal != Vector3.INF:
+		var k := clampf(delta * 12.0, 0.0, 1.0)
+		global_position = global_position.lerp(_net_goal, k)
+		rotation.y = lerp_angle(rotation.y, _net_goal_yaw, k)
+		camera.rotation.x = lerpf(camera.rotation.x, _net_goal_pitch, k)
+	if _pour_bowl != null:
+		var too_far := global_position.distance_to(_pour_bowl.global_position) > _f("reach", 2.0) + 0.5
+		if held == null or not is_instance_valid(_pour_bowl) or _pour_bowl.is_held or too_far:
+			_stop_pour()
+	if held != null:
+		_update_held(delta)
+		_update_stack()
+		if _pour_bowl != null and held != null:
+			var ratio := _pour_tilt_ratio()
+			_flowing = _pouring.update_pour(held, _pour_bowl, held.ingredient, held.pour_offset, ratio, delta) > 0.0
+	elif not _stack.is_empty():
+		_stack_release()
+	else:
+		_pour_tilt = 0.0
+	if _shape_dough != null:
+		var lost := not is_instance_valid(_shape_dough) or (_shape_kind == "flatten" and held == null)
+		if lost or global_position.distance_to(_shape_dough.global_position) > _f("reach", 2.0) + 0.5:
+			_stop_shape()
+	_update_released()
+	_update_aim()

@@ -77,6 +77,20 @@ func _process(delta: float) -> void:
 			_text.visible = true
 
 
+func net_state() -> Dictionary:
+	return {"remaining": snappedf(remaining, 0.5), "running": running}
+
+
+func apply_net(d: Dictionary) -> void:
+	var was := running
+	running = bool(d.get("running", false))
+	remaining = float(d.get("remaining", 0.0))
+	if was and not running and remaining <= 0.0:
+		_ring_t = float(_spec().get("ring_sec", 8.0))
+		_beep_t = 0.0
+	_refresh()
+
+
 func _refresh() -> void:
 	if _text != null:
 		_text.text = clock_text(remaining)

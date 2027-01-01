@@ -82,7 +82,7 @@ func apply_player(d: Dictionary) -> void:
 	var held := str(d.get("held", ""))
 	_held_tag.visible = held != ""
 	_held_tag.text = held
-	_held_box.visible = held != ""
+	_held_box.visible = false  # 2단계: 든 물건은 진짜 물건이 손을 따라 보임
 	var nm := str(d.get("name", ""))
 	if nm != "" and nm != nick:
 		nick = nm

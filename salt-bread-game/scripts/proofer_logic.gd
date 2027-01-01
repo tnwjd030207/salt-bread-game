@@ -44,6 +44,18 @@ func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 	return {"give": b}
 
 
+func net_state() -> Dictionary:
+	return {"bowl": bowl}
+
+
+func apply_net(d: Dictionary) -> void:
+	var b: Variant = d.get("bowl")
+	var nb: BowlScript = b if b is BowlScript else null
+	if nb != bowl:
+		bowl = nb
+		_swing_door()
+
+
 ## 문을 열었다 닫는 연출
 func _swing_door() -> void:
 	Sfx.play_at(self, Sfx.noise_burst(0.15, 0.25), -10.0)
@@ -60,6 +72,6 @@ func _swing_door() -> void:
 
 func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
-	if bowl != null and bowl.has_dough():
+	if bowl != null and bowl.has_dough() and not net_view_only():
 		var seconds := float(GameData.section("process").get("proof_seconds", 45.0))
 		bowl.add_proof(delta / maxf(seconds, 1.0))

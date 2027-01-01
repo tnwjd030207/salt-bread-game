@@ -71,6 +71,20 @@ func _physics_process(delta: float) -> void:
 			_leaving.remove_at(i)
 
 
+## 멀티 2단계: 친구 화면에 보여 줄 상태 (문·스위치 등). 물건은 Node 그대로 두면 net_sync 가 번호로 바꿈
+func net_state() -> Dictionary:
+	return {}
+
+
+func apply_net(_d: Dictionary) -> void:
+	pass
+
+
+## 멀티로 들어온 사람 화면인지 (여기선 굽기·반죽·물 채우기 같은 일을 직접 하지 않고 보여 주기만)
+func net_view_only() -> bool:
+	return is_inside_tree() and preload("res://scripts/net.gd").is_guest(get_tree())
+
+
 func hud_toast(text: String) -> void:
 	var hud := get_tree().get_first_node_in_group("hud")
 	if hud != null:

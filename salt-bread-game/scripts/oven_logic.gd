@@ -176,11 +176,28 @@ func _physics_process(delta: float) -> void:
 			_set_sizzle(st, 0.0)
 			continue
 		for dough in (pan as PanScript).carried_items():
-			if dough.has_method("bake"):
+			if dough.has_method("bake") and not net_view_only():
 				dough.call("bake", delta * rate)
 				if float(dough.get("butter_g")) > 0.0 and bool(dough.get("rolled")):
 					hot = maxf(hot, sizzle_amount(float(dough.get("baked_sec"))))
 		_set_sizzle(st, hot * (1.0 if bool(st["open"]) else 0.5))
+
+
+func net_state() -> Dictionary:
+	var decks: Array = []
+	for st in _state:
+		decks.append({"open": bool(st["open"]), "pan": st["pan"] if st["pan"] != null and is_instance_valid(st["pan"]) else null, "closed_once": bool(st.get("closed_once", false))})
+	return {"decks": decks}
+
+
+func apply_net(d: Dictionary) -> void:
+	var decks: Array = d.get("decks", [])
+	for i in mini(decks.size(), _state.size()):
+		var dd: Dictionary = decks[i]
+		_state[i]["pan"] = dd.get("pan")
+		_state[i]["closed_once"] = bool(dd.get("closed_once", false))
+		if bool(dd.get("open", false)) != bool(_state[i]["open"]):
+			_set_door(i, bool(dd.get("open", false)))
 
 
 ## 이 철판을 오븐 칸에 넣어 두었는지

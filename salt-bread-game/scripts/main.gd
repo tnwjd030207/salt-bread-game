@@ -830,6 +830,7 @@ func _prewarm_glyphs(font: Font) -> void:
 	# 굽는 빵 재질(오븐에서 처음 구울 때)·얼룩 재질(처음 더러워질 때)도 미리 만들어 계속 들고 있는다
 	var d: Node = preload("res://scripts/dough_item.gd").spawn(self, {"grams": 75.0, "contents": {"flour": 40.0}, "knead": 1.0, "proof": 1.0, "quality": {}}, spr.position)
 	d.set("freeze", true)
+	d.set_meta("net_local", true)  # 멀티: 준비용이라 주고받지 않음
 	d.call("add_flatten", 1.0)
 	d.call("add_butter", 8.0)
 	d.call("add_roll", 1.0)

@@ -234,7 +234,19 @@ func _watch_fps(delta: float) -> void:
 			toast("렉을 줄이려고 그래픽 품질을 '%s'(으)로 낮췄어요 · Esc 설정에서 바꿀 수 있어요" % nm, 5.0)
 
 
+## 멀티: 친구 동작을 대신 하는 중이면 알림은 친구에게 (net_sync.gd)
+func _net_redirect() -> Node:
+	if not is_inside_tree() or not get_tree().has_meta("net_acting_hud"):
+		return null
+	var h: Variant = get_tree().get_meta("net_acting_hud")
+	return h if h is Node and is_instance_valid(h) and h != self else null
+
+
 func toast(text: String, seconds: float = 4.0) -> void:
+	var r := _net_redirect()
+	if r != null:
+		r.call("toast", text, seconds)
+		return
 	_toast_label.text = text
 	_toast_time = seconds
 	_toast_label.modulate.a = 1.0
@@ -242,6 +254,10 @@ func toast(text: String, seconds: float = 4.0) -> void:
 
 ## 화면 위쪽 가운데에 크게 내려오는 알림 띠 (주황 바탕). toast 보다 눈에 띄게.
 func alert(text: String, seconds: float = 6.0) -> void:
+	var r := _net_redirect()
+	if r != null:
+		r.call("alert", text, seconds)
+		return
 	_alert_label.text = text
 	_alert.visible = true
 	_alert.reset_size()
@@ -459,6 +475,10 @@ func _build_paper(root: Control) -> void:
 
 
 func show_recipe(_recipe_id: String = "") -> void:
+	var r := _net_redirect()
+	if r != null:
+		r.call("show_recipe", _recipe_id)
+		return
 	_recipe_logic = get_tree().get_first_node_in_group("recipe_sheet")
 	_fill_paper()
 	_open("paper")

@@ -2,11 +2,13 @@ extends Node
 ## 멀티 1단계: 게임 장면 안에서 방장 ↔ 들어온 사람 화면을 맞춘다 (main.gd 가 멀티일 때만 붙임)
 ## 방장: 내 모습·가게 상태(시각·돈·평판·판 개수)·손님·알바를 초당 몇 번 보냄. 들어온 사람의 모습을 받아 아바타로 보여 줌
 ## 들어온 사람: 내 모습을 보내고, 받은 손님·알바는 따라 움직이는 인형(net_puppet)으로 보여 줌. 저장·손님 계산은 안 함
-## 반죽·철판 같은 물건은 아직 각자 화면에만 있다 (2단계)
+## 2단계: 물건·기구·얼룩과 들어온 사람의 손은 net_world.gd (방장 화면이 계산, 들어온 사람은 클릭·끌기를 보냄)
 
 const NetScript := preload("res://scripts/net.gd")
 const CustomerScript := preload("res://scripts/customer.gd")
 const RemoteScript := preload("res://scripts/remote_player.gd")
+const WorldScript := preload("res://scripts/net_world.gd")
+const PickerScript := preload("res://scripts/freezer_picker.gd")
 
 var net: Node
 var shop: Node
@@ -22,6 +24,7 @@ var _line: Label
 var _overlay: Control
 var _overlay_text: Label
 var _last_open := false
+var world: Node  ## net_world.gd
 
 
 func _ready() -> void:
@@ -34,11 +37,19 @@ func _ready() -> void:
 	net.message.connect(_on_message)
 	net.closed.connect(_on_closed)
 	_build_ui()
+	world = WorldScript.new()
+	world.name = "NetWorld"
+	add_child(world)
+	world.call("setup", self, is_host())
+	if not is_host() and player != null:
+		player.set("net_mode", "guest")
+		player.set("net_sync", self)
 	if is_host():
 		# 날이 바뀌어 장면을 새로 만들었으면, 들어와 있는 사람들도 새 날로
 		for id in net.get("peers"):
 			net.call("send", {"k": "day", "save": shop.call("save_dict")}, int(id))
 			_add_avatar(int(id), str(net.get("peers")[id]))
+			world.call("add_peer", int(id))
 	else:
 		_last_open = bool(shop.get("is_open"))
 		if str(net.get("host_name")) != "":
@@ -109,7 +120,7 @@ func _refresh_line() -> void:
 			names.append(str(net.get("peers")[id]))
 		_line.text = "멀티 · 방 코드 %s · %s" % [str(net.get("code")), ("같이 하는 사람: " + ", ".join(names)) if names.size() > 0 else "친구를 기다리는 중 (시작 화면 '같이 하기'에서 이 코드를 넣어요)"]
 	else:
-		_line.text = "멀티 · %s 님의 가게 (방 %s) · 손님·돈·시간은 방장 화면 기준, 반죽 같은 물건은 아직 각자 화면에만 있어요" % [str(net.get("host_name")), str(net.get("code"))]
+		_line.text = "멀티 · %s 님의 가게 (방 %s) · 같은 물건을 동시에 잡으면 먼저 잡은 사람이 가져가요" % [str(net.get("host_name")), str(net.get("code"))]
 
 
 func _toast(text: String, sec: float = 4.0) -> void:
@@ -129,8 +140,25 @@ func _process(delta: float) -> void:
 	_tick = 1.0 / maxf(float(spec().get("tick_hz", 10)), 1.0)
 	if is_host():
 		_send_host_state()
+		world.call("host_tick")
 	else:
-		net.call("send", {"k": "pl", "pl": _player_state()}, 1)
+		var st := _player_state()
+		if player != null and is_instance_valid(player):
+			st["pose"] = player.call("net_pose")
+		net.call("send", {"k": "pl", "pl": st}, 1)
+
+
+## 들어온 사람: 클릭·떼기·끌기·R 을 방장에게 (방장 화면의 보이지 않는 손이 그대로 함)
+func send_action(ev: Dictionary) -> void:
+	if is_host() or not bool(net.call("is_open")):
+		return
+	if player != null and is_instance_valid(player):
+		ev["pose"] = player.call("net_pose")
+	net.call("send", {"k": "act", "ev": ev}, 1)
+
+
+func queue_motion(rel: Vector2) -> void:
+	world.call("queue_motion", rel)
 
 
 func _player_state() -> Dictionary:
@@ -184,11 +212,15 @@ func _on_peer_joined(id: int, nick: String, ver: String) -> void:
 	net.call("send", {"k": "welcome", "save": shop.call("save_dict")}, id)
 	_sent_looks.clear()  # 새로 온 사람에게 손님 겉모습을 다시 보냄
 	_add_avatar(id, nick)
+	world.call("add_peer", id)
+	world.call("resend_all")
 	_toast("%s 님이 들어왔어요" % nick)
 	_refresh_line()
 
 
 func _on_peer_left(id: int) -> void:
+	if is_host():
+		world.call("remove_peer", id)
 	if _avatars.has(id):
 		var a: Node = _avatars[id]
 		if is_instance_valid(a):
@@ -218,9 +250,43 @@ func _on_message(from: int, d: Dictionary) -> void:
 		"ready":
 			if is_host():
 				_sent_looks.clear()
+				world.call("resend_all")
 		"pl":
 			if is_host() and _avatars.has(from):
-				_avatars[from].call("apply_player", d.get("pl", {}))
+				var pl: Dictionary = d.get("pl", {})
+				world.call("host_pose", from, pl.get("pose", {}))
+				# 든 물건 이름은 방장 화면의 보이지 않는 손 기준
+				var hand: Variant = (world.get("proxies") as Dictionary).get(from)
+				if hand is Node and is_instance_valid(hand):
+					var h: Variant = (hand as Node).get("held")
+					pl["held"] = str(h.get("display_name")) if h != null and is_instance_valid(h) else ""
+				_avatars[from].call("apply_player", pl)
+		"act":
+			if is_host():
+				world.call("host_act", from, d.get("ev", {}))
+		"w":
+			if not is_host():
+				world.call("guest_world", d)
+		"me":
+			if not is_host():
+				world.call("guest_me", d)
+		"toast":
+			if not is_host():
+				var hud := get_tree().get_first_node_in_group("hud")
+				if hud != null:
+					hud.call("alert" if bool(d.get("alert", false)) else "toast", str(d.get("t", "")), float(d.get("s", 4.0)))
+		"recipe":
+			if not is_host():
+				var hud2 := get_tree().get_first_node_in_group("hud")
+				if hud2 != null:
+					hud2.call("show_recipe", str(d.get("id", "")))
+		"freezer_picker":
+			if not is_host():
+				var fz := get_parent().get_node_or_null("freezer/Logic")
+				if fz != null:
+					var picker := PickerScript.new()
+					picker.set("freezer_logic", fz)
+					get_parent().add_child(picker)
 		"st":
 			if not is_host():
 				_apply_host_state(d)

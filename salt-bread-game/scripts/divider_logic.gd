@@ -114,7 +114,21 @@ func _physics_process(delta: float) -> void:
 		_lamp.material_override = Props.m("button_green") if _running else Props.m("plastic_dark")
 
 
+func net_state() -> Dictionary:
+	return {"running": _running, "time": snappedf(_time, 0.05), "total": _total, "dough": _dough}
+
+
+func apply_net(d: Dictionary) -> void:
+	_running = bool(d.get("running", false))
+	_time = float(d.get("time", 0.0))
+	_total = float(d.get("total", 1.0))
+	var dd: Variant = d.get("dough")
+	_dough = dd if dd is DoughScript else null
+
+
 func _finish() -> void:
+	if net_view_only():
+		return  # 나누기는 방장 화면에서 (조각이 두 번 생기지 않게)
 	_running = false
 	if not has_dough():
 		return

@@ -76,6 +76,9 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 	var shop := _shop()
 	match _task(held, hit_pos):
 		"pos":
+			if preload("res://scripts/net.gd").acting_remote(get_tree()):
+				shop.call("_toast", "가격·주문 화면은 방장 화면에서 해요")
+				return {}
 			var p := PanelScript.new()
 			p.mode = "pos"
 			get_tree().current_scene.add_child(p)

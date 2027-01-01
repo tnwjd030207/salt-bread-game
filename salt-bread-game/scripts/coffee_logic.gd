@@ -79,6 +79,17 @@ func start_brew() -> void:
 	_hum.play()
 
 
+func net_state() -> Dictionary:
+	return {"cup": cup, "brew": snappedf(brew_left, 0.1), "done": done}
+
+
+func apply_net(d: Dictionary) -> void:
+	var c: Variant = d.get("cup")
+	cup = c if c is RigidBody3D else null
+	brew_left = float(d.get("brew", 0.0))
+	done = bool(d.get("done", false))
+
+
 func take_cup() -> RigidBody3D:
 	var c := cup
 	cup = null

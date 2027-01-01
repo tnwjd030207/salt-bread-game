@@ -124,6 +124,21 @@ func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 	return {"give": out}
 
 
+func net_state() -> Dictionary:
+	return {"running": _running, "jug": jug, "pan": pan}
+
+
+func apply_net(d: Dictionary) -> void:
+	var j: Variant = d.get("jug")
+	jug = j if j is ItemScript else null
+	var pn: Variant = d.get("pan")
+	pan = pn if pn is PanScript else null
+	var on := bool(d.get("running", false))
+	if on != _running:
+		_running = on
+		_stream.visible = on
+
+
 func _set_running(on: bool) -> void:
 	if _running == on:
 		return
@@ -140,7 +155,8 @@ func _process(delta: float) -> void:
 	var fill_goal := -60.0
 	if _running and jug != null and is_instance_valid(jug):
 		var rate := float(GameData.section("process").get("water_fill_rate", 150.0))
-		jug.set_amount(jug.amount_g + rate * delta)
+		if not net_view_only():
+			jug.set_amount(jug.amount_g + rate * delta)
 		var frac := jug.amount_g / maxf(jug.capacity_g, 1.0)
 		# 물줄기: 꼭지에서 주전자 물 위까지
 		var top := body().to_global(_outlet)
@@ -152,10 +168,10 @@ func _process(delta: float) -> void:
 		goal = float(wd.get("water_db", -18.0))
 		fill_goal = goal - 6.0
 		_fill_sound.pitch_scale = lerpf(0.7, 1.8, frac)
-		if jug.amount_g >= jug.capacity_g - 0.5:
+		if jug.amount_g >= jug.capacity_g - 0.5 and not net_view_only():
 			_set_running(false)
 			hud_toast("주전자에 물이 가득 찼어요")
-	elif _running:
+	elif _running and not net_view_only():
 		_set_running(false)
 	# 틀고 잠글 때 부드럽게 커지고 작아지게
 	_sound.volume_db = move_toward(_sound.volume_db, goal, delta * 60.0)

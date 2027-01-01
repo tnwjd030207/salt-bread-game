@@ -7,6 +7,7 @@ const DoughScript := preload("res://scripts/dough_item.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const PanScript := preload("res://scripts/pan_item.gd")
 const PickerScript := preload("res://scripts/freezer_picker.gd")
+const NetScript := preload("res://scripts/net.gd")
 const Service := preload("res://scripts/service.gd")
 
 var _count_label: Label3D
@@ -69,7 +70,7 @@ func get_action(held: Object, _hit_pos: Vector3) -> String:
 	if not on_pan.is_empty():
 		return "클릭: 철판의 성형 반죽 %d개 냉동실에 넣기 (내일 구워서 팔아요)" % on_pan.size()
 	if _can_store(held):
-		var player := get_tree().current_scene.get_node_or_null("Player")
+		var player := NetScript.acting_player(get_tree())
 		var n := 1 + ((player.get("_stack") as Array).size() if player != null and player.get("_stack") is Array else 0)
 		return "클릭: 냉동실에 넣기" if n <= 1 else "클릭: 냉동실에 %d개 넣기 (내일 구워서 팔아요)" % n
 	if held == null and _shop() != null and not (_shop().get("freezer") as Array).is_empty():
@@ -105,7 +106,7 @@ func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 		shop.call("freeze_dough", (held as DoughScript).freeze_data())
 		(held as Node).queue_free()
 		# 같이 든 성형 반죽(최대 12개)도 한 번에
-		var player := get_tree().current_scene.get_node_or_null("Player")
+		var player := NetScript.acting_player(get_tree())
 		if player != null and player.get("_stack") is Array:
 			for d in (player.get("_stack") as Array):
 				if is_instance_valid(d) and _can_store(d):
@@ -121,6 +122,12 @@ func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 			Sfx.play_at(self, Sfx.noise_burst(0.12, 0.05, 0.5), -12.0)
 			return {"give": _spawn(data)}
 		# 여러 개: 종류마다 몇 개 꺼낼지 고르는 창
+		if NetScript.acting_remote(get_tree()):
+			# 친구 동작: 고르는 창은 친구 화면에 (고른 걸 받아서 take_selected)
+			var h: Variant = get_tree().get_meta("net_acting_hud")
+			if h is Node and is_instance_valid(h):
+				(h as Node).get("sync").call("send_to_guest", int((h as Node).get("peer_id")), {"k": "freezer_picker"})
+			return {}
 		var picker := PickerScript.new()
 		picker.freezer_logic = self
 		get_tree().current_scene.add_child(picker)
@@ -137,8 +144,14 @@ func _spawn(data: Dictionary) -> RigidBody3D:
 
 ## 꺼내기 창에서 고른 대로 꺼내서 한꺼번에 손에 든다 {종류 id: 개수}
 func take_selected(pick: Dictionary) -> void:
+	if net_view_only():
+		# 들어온 사람: 방장 화면에서 꺼내서 내 (보이지 않는) 손에
+		var sync := get_tree().current_scene.get_node_or_null("NetSync")
+		if sync != null:
+			sync.call("send_action", {"e": "freezer_pick", "pick": pick})
+		return
 	var shop := _shop()
-	var player := get_tree().current_scene.get_node_or_null("Player")
+	var player := NetScript.acting_player(get_tree())
 	if shop == null or player == null or player.get("held") != null:
 		return
 	var fz: Array = shop.get("freezer")
@@ -160,6 +173,15 @@ func take_selected(pick: Dictionary) -> void:
 		player.call("_stack_add", _spawn(taken[k]))
 	Sfx.play_at(self, Sfx.noise_burst(0.15, 0.05, 0.5), -12.0)
 	hud_toast("냉동 반죽 %d개 꺼냈어요 (%s) · 철판을 클릭해 한 번에 놓아요" % [taken.size(), Service.kinds_text(taken)])
+
+
+func net_state() -> Dictionary:
+	return {"open": _open}
+
+
+func apply_net(d: Dictionary) -> void:
+	if bool(d.get("open", false)) != _open:
+		_set_open(bool(d.get("open", false)))
 
 
 func _door_sound() -> void:

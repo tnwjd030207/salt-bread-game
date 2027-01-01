@@ -53,6 +53,20 @@ static func active(tree: SceneTree) -> bool:
 	return n != null and str(n.get("role")) != "" and bool(n.call("is_open"))
 
 
+## 지금 동작하는 사람 (친구 동작을 대신 하는 중이면 그 보이지 않는 손, 아니면 내 Player)
+static func acting_player(tree: SceneTree) -> Node:
+	if tree.has_meta("net_acting_player"):
+		var p: Variant = tree.get_meta("net_acting_player")
+		if p is Node and is_instance_valid(p):
+			return p
+	return tree.current_scene.get_node_or_null("Player") if tree.current_scene != null else null
+
+
+## 친구 동작을 대신 하는 중인지 (창을 방장 화면에 띄우면 안 될 때)
+static func acting_remote(tree: SceneTree) -> bool:
+	return tree.has_meta("net_acting_player")
+
+
 static func is_guest(tree: SceneTree) -> bool:
 	var n := tree.root.get_node_or_null("Net")
 	return n != null and str(n.get("role")) == "guest"

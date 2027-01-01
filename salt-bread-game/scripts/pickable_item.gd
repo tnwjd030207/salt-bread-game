@@ -152,3 +152,26 @@ func _on_body_entered(_other: Node) -> void:
 	var a: Array = p
 	var loud := clampf((_prev_speed - min_speed) / 2.0, 0.0, 1.0)
 	Sfx.play_at(self, Sfx.knock(float(a[0]), float(a[1]), float(a[2]), float(a[3])), lerpf(-16.0, -2.0, loud), randf_range(0.92, 1.08))
+
+
+# ---------------------------------------------------------------- 멀티 2단계 (net_world.gd)
+
+## 친구 화면에 보여 줄 상태 (바뀔 때만 보냄)
+func net_state() -> Dictionary:
+	var d := {"n": display_name, "h": is_held}
+	if capacity_g > 0.0 or amount_g > 0.0:
+		d["a"] = snappedf(amount_g, 0.5)
+	if has_meta("svc"):
+		d["svc"] = str(get_meta("svc"))
+		d["breads"] = get_meta("svc_breads", [])
+		d["drink"] = str(get_meta("service_kind", "")) == "drink"
+	return d
+
+
+func apply_net_state(d: Dictionary) -> void:
+	display_name = str(d.get("n", display_name))
+	is_held = bool(d.get("h", false))
+	if d.has("a") and absf(float(d["a"]) - amount_g) > 0.01:
+		set_amount(float(d["a"]))
+	if bool(d.get("drink", false)) and str(get_meta("service_kind", "")) != "drink":
+		preload("res://scripts/service.gd").fill_cup(self)
