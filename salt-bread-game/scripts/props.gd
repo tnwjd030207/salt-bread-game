@@ -97,6 +97,7 @@ static func build_fixture(model: String, s: Vector3, spec: Dictionary) -> Node3D
 		"coffee_bar": _coffee_bar(root, s)
 		"freezer": _freezer(root, s)
 		"monitor": _monitor(root, s)
+		"timer": _kitchen_timer(root, s)
 		_:
 			box(root, s, Vector3.ZERO, m(str(spec.get("material", "steel")), spec.get("color")), 0.005)
 	return root
@@ -1060,8 +1061,17 @@ static func _coffee_bar(r: Node3D, s: Vector3) -> void:
 static func _freezer(r: Node3D, s: Vector3) -> void:
 	var h := s * 0.5
 	box(r, Vector3(s.x, s.y - 0.06, s.z), Vector3(0, -0.03, 0), m("enamel"), 0.02)
-	box(r, Vector3(s.x + 0.01, 0.06, s.z + 0.01), Vector3(0, h.y - 0.03, 0), m("plastic_white"), 0.015)
-	box(r, Vector3(s.x * 0.6, 0.03, 0.03), Vector3(0, h.y - 0.08, h.z + 0.012), m("plastic_dark"), 0.01)  # 손잡이
+	# 안쪽 (뚜껑을 열면 보이는 어두운 냉동칸 + 성에)
+	# 몸통 윗면 바로 위 (뚜껑을 닫으면 뚜껑 안에 가려짐): 테두리 안쪽 어두운 칸 + 바닥 성에
+	box(r, Vector3(s.x - 0.07, 0.006, s.z - 0.07), Vector3(0, h.y - 0.056, 0), m("plastic_dark", "#1d2a33"), 0.002)
+	box(r, Vector3(s.x - 0.16, 0.003, s.z - 0.16), Vector3(0, h.y - 0.052, 0), m("plastic_white", "#cfe9f7"), 0.002)
+	# 뚜껑: 뒤쪽 경첩(FreezerLid 노드)을 축으로 열린다. 손잡이는 뚜껑 앞에
+	var lid := Node3D.new()
+	lid.name = "FreezerLid"
+	lid.position = Vector3(0, h.y - 0.06, -h.z - 0.005)
+	r.add_child(lid)
+	box(lid, Vector3(s.x + 0.01, 0.06, s.z + 0.01), Vector3(0, 0.03, h.z + 0.005), m("plastic_white"), 0.015)
+	box(lid, Vector3(s.x * 0.6, 0.03, 0.03), Vector3(0, -0.02, s.z + 0.017), m("plastic_dark"), 0.01)  # 손잡이
 	box(r, Vector3(s.x - 0.02, 0.05, 0.01), Vector3(0, -h.y + 0.04, h.z), m("rubber"), 0.003)
 	box(r, Vector3(0.24, 0.1, 0.004), Vector3(-0.2, 0.1, h.z + 0.002), m("screen"), 0.002)
 	var lab := label(r, "냉동실", Vector3(-0.2, 0.12, h.z + 0.005), 40, Color("#bfe3ff"), Vector3.ZERO, true)
@@ -1070,6 +1080,19 @@ static func _freezer(r: Node3D, s: Vector3) -> void:
 	cnt.name = "FreezerCount"
 	cnt.pixel_size = 0.0008
 	cyl(r, 0.012, 0.006, Vector3(0.25, 0.1, h.z + 0.003), m("led_orange", "#3cff7a"), Vector3(90, 0, 0), 12)
+
+
+## 주방 타이머: 작은 흰 몸통 + 빨간 테두리 + 숫자 창. 글씨 노드 "TimerText".
+static func _kitchen_timer(r: Node3D, s: Vector3) -> void:
+	var h := s * 0.5
+	box(r, s, Vector3.ZERO, m("plastic_white"), 0.012)
+	box(r, Vector3(s.x + 0.004, 0.012, s.z + 0.004), Vector3(0, -h.y + 0.006, 0), m("plastic_dark", "#c8312a"), 0.004)
+	box(r, Vector3(s.x - 0.02, s.y * 0.45, 0.004), Vector3(0, 0.008, h.z + 0.001), m("screen"), 0.002)
+	var t := label(r, "0:00", Vector3(0, 0.008, h.z + 0.004), 48, Color("#ff9a5a"), Vector3.ZERO, true)
+	t.name = "TimerText"
+	t.pixel_size = 0.0008
+	for sx: float in [-1.0, 1.0]:
+		cyl(r, 0.009, 0.008, Vector3(sx * s.x * 0.25, h.y + 0.004, 0), m("plastic_dark", "#c8312a"), Vector3.ZERO, 12)
 
 
 ## 계산대 위 모니터. 글씨 노드 "MonitorText".

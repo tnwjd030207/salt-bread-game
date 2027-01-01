@@ -17,6 +17,9 @@ var pour_offset := Vector3.ZERO
 var half_extents := Vector3(0.05, 0.05, 0.05)
 ## 들었을 때의 자세 (나를 기준으로). 떨어뜨려 뒤집혀도 집으면 이 자세로 돌아온다.
 var upright_basis := Basis.IDENTITY
+## 내려놓을 때 자세 (hold_rotation_deg 로 든 자세를 따로 정한 물건만: 스크래퍼는 들 땐 세우고 놓을 땐 눕힘)
+var rest_basis := Basis.IDENTITY
+var lay_on_drop := false
 ## true 면 내려놓고 멈춘 뒤 그 자리에 고정된다 (다른 물건에 부딪혀도 안 움직임). 다시 집으면 풀림.
 var anchor_when_resting := false
 ## true 면 내려놓았을 때 굴러가지 않는다 (밀대처럼 둥근 물건). 미끄러지기만 하고 멈춘다.

@@ -1,15 +1,37 @@
 extends "res://scripts/fixture_logic.gd"
 ## 냉동실 (사야 놓임). 성형을 마친(끝까지 만) 굽기 전 반죽을 든 채 클릭하면 넣어 두고,
 ## 빈손으로 클릭하면 하나씩 꺼낸다. 넣어 둔 반죽은 저장돼서 다음 날에도 꺼낼 수 있다.
+## 뚜껑은 비었든 찼든 클릭해서 여닫는다. 열려 있을 때 윗면(안쪽)을 클릭하면 넣기/꺼내기, 앞면을 클릭하면 닫기.
 
 const DoughScript := preload("res://scripts/dough_item.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const PanScript := preload("res://scripts/pan_item.gd")
 
 var _count_label: Label3D
+var _lid: Node3D
+var _open := false
+var _tween: Tween
 
 
 func _ready() -> void:
 	_count_label = get_parent().find_child("FreezerCount", true, false) as Label3D
+	_lid = get_parent().find_child("FreezerLid", true, false) as Node3D
+
+
+## 윗면(안쪽)을 겨눴는지 (아니면 앞면·옆면)
+func _aim_top(hit_pos: Vector3) -> bool:
+	return body().to_local(hit_pos).y > size.y * 0.5 - 0.03
+
+
+func _set_open(open: bool) -> void:
+	_open = open
+	_door_sound()
+	if _lid == null:
+		return
+	if _tween != null and _tween.is_valid():
+		_tween.kill()
+	_tween = create_tween()
+	_tween.tween_property(_lid, "rotation:x", deg_to_rad(-100.0) if open else 0.0, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _shop() -> Node:
@@ -20,19 +42,62 @@ func _can_store(held: Object) -> bool:
 	return held is DoughScript and (held as DoughScript).rolled and (held as DoughScript).baked_sec <= 0.0
 
 
+## 든 철판 위의 성형 반죽 (굽기 전, 끝까지 만 것)
+func _pan_doughs(held: Object) -> Array:
+	var out: Array = []
+	if not (held is PanScript):
+		return out
+	var pool: Array = (held as PanScript).carried_items() + (held as PanScript).items_on_top()
+	for o in pool:
+		if is_instance_valid(o) and _can_store(o) and not out.has(o):
+			out.append(o)
+	return out
+
+
+func _usable(held: Object) -> bool:
+	return held == null or _can_store(held) or not _pan_doughs(held).is_empty()
+
+
 func get_action(held: Object, _hit_pos: Vector3) -> String:
+	if not _open:
+		return "클릭: 냉동실 열기" if _usable(held) else ""
+	if not _aim_top(_hit_pos):
+		return "클릭: 냉동실 닫기" if _usable(held) else ""
+	var on_pan := _pan_doughs(held)
+	if not on_pan.is_empty():
+		return "클릭: 철판의 성형 반죽 %d개 냉동실에 넣기 (내일 구워서 팔아요)" % on_pan.size()
 	if _can_store(held):
 		var player := get_tree().current_scene.get_node_or_null("Player")
 		var n := 1 + ((player.get("_stack") as Array).size() if player != null and player.get("_stack") is Array else 0)
 		return "클릭: 냉동실에 넣기" if n <= 1 else "클릭: 냉동실에 %d개 넣기 (내일 구워서 팔아요)" % n
 	if held == null and _shop() != null and not (_shop().get("freezer") as Array).is_empty():
-		return "클릭: 냉동 반죽 꺼내기 (%d개 남음)" % (_shop().get("freezer") as Array).size()
+		return "클릭: 냉동 반죽 꺼내기 (%d개 남음) · 앞면 클릭: 닫기" % (_shop().get("freezer") as Array).size()
+	if held == null:
+		return "비어 있어요 · 클릭: 냉동실 닫기"
 	return ""
 
 
 func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 	var shop := _shop()
 	if shop == null:
+		return {}
+	if not _usable(held):
+		return {}
+	if not _open:
+		_set_open(true)
+		return {}
+	if not _aim_top(_hit_pos) or (held == null and (shop.get("freezer") as Array).is_empty()):
+		_set_open(false)
+		return {}
+	var on_pan := _pan_doughs(held)
+	if not on_pan.is_empty():
+		# 철판째: 위에 올린 성형 반죽을 한 번에 넣는다 (철판은 손에 그대로)
+		for d in on_pan:
+			(held as PanScript).release_carried(d)
+			shop.call("freeze_dough", (d as DoughScript).freeze_data())
+			(d as Node).queue_free()
+		Sfx.play_at(self, Sfx.noise_burst(0.2, 0.05, 0.5), -10.0)
+		hud_toast("냉동실에 %d개 넣었어요" % on_pan.size())
 		return {}
 	if _can_store(held):
 		shop.call("freeze_dough", (held as DoughScript).freeze_data())
@@ -45,7 +110,7 @@ func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 					shop.call("freeze_dough", (d as DoughScript).freeze_data())
 					(d as Node).queue_free()
 			(player.get("_stack") as Array).clear()
-		_door_sound()
+		Sfx.play_at(self, Sfx.noise_burst(0.12, 0.05, 0.5), -12.0)
 		return {"take": true}
 	if held == null:
 		var data: Dictionary = shop.call("take_frozen")
@@ -54,7 +119,7 @@ func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 		var at := body().to_global(Vector3(0, size.y * 0.5 + 0.08, 0))
 		var d: RigidBody3D = DoughScript.spawn(get_tree().current_scene, data, at)
 		d.call("thaw", data)
-		_door_sound()
+		Sfx.play_at(self, Sfx.noise_burst(0.12, 0.05, 0.5), -12.0)
 		return {"give": d}
 	return {}
 

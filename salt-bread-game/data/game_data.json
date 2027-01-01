@@ -189,6 +189,8 @@
       "size": [0.8, 0.9, 0.5], "position": [2.72, 0.45, 3.12], "rotation_deg": [0, -90, 0] },
     { "id": "freezer", "name": "냉동실", "model": "freezer", "logic": "freezer", "purchase": true,
       "size": [0.8, 0.9, 0.6], "position": [-1.0, 0.45, 2.08], "rotation_deg": [0, 180, 0] },
+    { "id": "timer", "name": "주방 타이머", "model": "timer", "logic": "timer", "purchase": true,
+      "size": [0.15, 0.1, 0.06], "position": [2.17, 0.95, 1.55], "rotation_deg": [0, -90, 0] },
     { "id": "monitor", "name": "모니터", "model": "monitor", "logic": "monitor", "purchase": true,
       "size": [0.3, 0.26, 0.14], "position": [2.2, 1.13, 3.92], "rotation_deg": [0, 180, 0] },
     { "id": "reserve_shelf", "name": "예약 선반", "model": "reserve_shelf", "logic": "reserve_shelf", "requires_owned": "monitor",
@@ -239,7 +241,7 @@
       "radius_top": 0.025, "height": 0.45,
       "collision": "cylinder",
       "position": [-0.15, 1.027, -1.85], "rotation_deg": [0.0, 0.0, 90.0], "mass": 0.35 },
-    { "id": "scraper", "name": "스크래퍼", "model": "scraper", "tool": "scraper", "hold_rotation_deg": [90, 90, 0],
+    { "id": "scraper", "name": "스크래퍼", "model": "scraper", "tool": "scraper", "hold_rotation_deg": [90, 90, 0], "lay_on_drop": true,
       "size": [0.12, 0.02, 0.1],
       "position": [0.25, 1.012, -1.95], "mass": 0.08 },
     { "id": "scrubber", "name": "수세미", "model": "scrubber", "tool": "scrubber",
@@ -276,7 +278,7 @@
       "radius_top": 0.025, "height": 0.45,
       "collision": "cylinder",
       "position": [-0.15, 1.027, -1.76], "rotation_deg": [0.0, 0.0, 90.0], "mass": 0.35 },
-    { "id": "scraper_2", "name": "스크래퍼", "model": "scraper", "tool": "scraper", "hold_rotation_deg": [90, 0, 0], "purchase": true,
+    { "id": "scraper_2", "name": "스크래퍼", "model": "scraper", "tool": "scraper", "hold_rotation_deg": [90, 0, 0], "lay_on_drop": true, "purchase": true,
       "size": [0.12, 0.02, 0.1],
       "position": [0.25, 1.012, -2.2], "mass": 0.08 }
   ],
@@ -291,7 +293,7 @@
     "min_piece_g": 20,
     "dump_min_proof": 0.3,
     "_tag_note": "볼 옆면 이름표: 레시피 재료가 모두 정해진 양의 tag_min_ratio 이상 담기면 빵 이름이 적힘",
-    "carry_shaped_max": 12, "tag_min_ratio": 0.9,
+    "carry_shaped_max": 12, "pan_angle_deg": 35, "tag_min_ratio": 0.9,
     "_shaping_note": "성형: 다 밀었을 때 삼각형 크기(m), 마우스 1픽셀당 밀리는/말리는 정도, 덜 말았을 때 풀리는 속도(초당)",
     "sheet_length": 0.26,
     "sheet_width": 0.13,
@@ -753,6 +755,7 @@
     "_age_note": "나이대 확률과 겉모습",
     "ages": { "student": 0.3, "adult": 0.5, "elder": 0.2 }
   },
+  "timer": { "_note": "주방 타이머 (현실 초). 누르면 start_sec 시작, 누를 때마다 step_sec 더 (최대 max_sec), 다 되면 ring_sec 동안 울림", "start_sec": 60, "step_sec": 30, "max_sec": 600, "ring_sec": 8, "beep_hz": 2600, "beep_db": -4 },
   "equipment": {
     "_note": "정산 화면에서 사는 기구·도구. id 는 fixtures / items 의 id (purchase: true 인 것). 다음 날 아침부터 놓인다. stack 이 같은 것들은 한 줄로 보이고 하나씩 차례로 산다 (철판)",
     "list": [
@@ -763,6 +766,7 @@
       { "id": "monitor", "name": "모니터", "price": 150000, "desc": "예약 주문·온라인 광고·리뷰 확인" },
       { "id": "coffee_machine", "name": "커피머신", "price": 400000, "desc": "카운터 뒤 음료 바. 아메리카노 판매" },
       { "id": "freezer", "name": "냉동실", "price": 250000, "desc": "성형한 반죽을 넣어 두고 다음 날 굽기" },
+      { "id": "timer", "name": "주방 타이머", "price": 15000, "desc": "팬 랙 위 타이머. 누르면 1분, 누를 때마다 30초씩 더. 다 되면 울려요 (발효·굽기 시간 재기)" },
       { "id": "hall_table_3", "name": "홀 테이블", "price": 150000, "desc": "매장 손님 자리 하나 더" },
       { "id": "bowl_2", "name": "반죽기 볼", "price": 30000, "desc": "볼 하나 더 (반죽 두 개를 같이 만들 때)" },
       { "id": "divider", "name": "분할기", "price": 900000, "desc": "큰 반죽을 올리고 누르면 5초 만에 똑같은 무게로 나눔. 분할 알바가 쓰면 내 손이 필요 없음" },

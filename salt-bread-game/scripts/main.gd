@@ -32,6 +32,7 @@ const LOGIC_SCRIPTS := {
 	"pan_rack": preload("res://scripts/pan_rack_logic.gd"),
 	"divider": preload("res://scripts/divider_logic.gd"),
 	"reserve_shelf": preload("res://scripts/reserve_shelf_logic.gd"),
+	"timer": preload("res://scripts/timer_logic.gd"),
 }
 
 const WALL_THICKNESS := 0.2
@@ -620,6 +621,8 @@ func _build_item(spec: Dictionary) -> ItemScript:
 	if spec.has("hold_rotation_deg"):
 		var hr := GameData.vec3(spec.get("hold_rotation_deg"))
 		item.upright_basis = Basis.from_euler(Vector3(deg_to_rad(hr.x), deg_to_rad(hr.y), deg_to_rad(hr.z)))
+		item.rest_basis = Basis.from_euler(Vector3(deg_to_rad(rot.x), 0.0, deg_to_rad(rot.z)))
+		item.lay_on_drop = bool(spec.get("lay_on_drop", false))
 	add_child(item)
 	item.home_transform = item.global_transform
 	if item.capacity_g > 0.0:

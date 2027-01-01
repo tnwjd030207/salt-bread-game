@@ -18,7 +18,11 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 		return {}
 	var d := (held as BowlScript).take_dough()
 	var top := body().to_global(Vector3(0, size.y * 0.5, 0)).y
-	DoughScript.spawn(get_tree().current_scene, d, Vector3(hit_pos.x, top, hit_pos.z))
+	var dough: Node3D = DoughScript.spawn(get_tree().current_scene, d, Vector3(hit_pos.x, top, hit_pos.z))
+	# 저울 같은 기구나 다른 물건과 겹치지 않는 빈자리로 (겹치면 기구 밑으로 빠져 사라짐)
+	var player := get_tree().current_scene.get_node_or_null("Player")
+	if player != null and dough != null:
+		player.call_deferred("place_free", dough)
 	Sfx.play_at(self, Sfx.noise_burst(0.2, 0.04, 0.8), -4.0)
 	return {}
 

@@ -684,47 +684,45 @@ func _place_on_pan(pan: PanScript) -> int:
 	var all: Array = [held] + _stack
 	var ph: Vector3 = pan.half_extents
 	var yaw := Basis(Vector3.UP, pan.global_rotation.y)
-	# 반죽 크기 (철판 기준, 길쭉한 쪽을 철판 긴 쪽에 맞춤)
-	var dh: Vector3 = (held as DoughScript).half_extents
-	var long_x := ph.x >= ph.z
-	var ex := maxf(dh.x, dh.z) if long_x else minf(dh.x, dh.z)
-	var ez := minf(dh.x, dh.z) if long_x else maxf(dh.x, dh.z)
-	var gap := 0.012
-	var nx := maxi(int((ph.x * 2.0 - gap) / (ex * 2.0 + gap)), 1)
-	var nz := maxi(int((ph.z * 2.0 - gap) / (ez * 2.0 + gap)), 1)
 	var inv := pan.global_transform.affine_inverse()
 	var taken: Array = []
 	for o in pan.items_on_top():
 		if not all.has(o):
 			taken.append(inv * (o as Node3D).global_position)
-	# 빈 철판이면 줄을 고르게 띄워 쓴다 (12개면 한 줄 건너 한 줄)
-	var rows: Array = range(nz)
-	if taken.is_empty():
-		var need := mini(ceili(float(all.size()) / float(nx)), nz)
-		rows = []
-		for r in need:
-			rows.append(roundi((float(r) + 0.5) * float(nz) / float(need) - 0.5))
-	var cells: Array = []
-	for iz in rows:
-		for ix in nx:
-			var c := Vector3((float(ix) - float(nx - 1) * 0.5) * (ph.x * 2.0 / float(nx)), 0.0, (float(iz) - float(nz - 1) * 0.5) * (ph.z * 2.0 / float(nz)))
-			var free := true
-			for t in taken:
-				if absf((t as Vector3).x - c.x) < ex * 1.6 and absf((t as Vector3).z - c.z) < ez * 1.6:
-					free = false
-					break
-			if free:
-				cells.append(c)
+	# 실제 팬닝처럼: 빵을 비스듬히 눕혀 줄마다 반 칸씩 엇갈리게, 개수에 맞춰 철판 전체에 고르게
+	var dh: Vector3 = (held as DoughScript).half_extents
+	var long := maxf(dh.x, dh.z) * 2.0
+	var short := minf(dh.x, dh.z) * 2.0
+	var ang := deg_to_rad(float(GameData.section("process").get("pan_angle_deg", 35.0)))
+	var n_total := taken.size() + all.size()
+	var cells := _pan_cells(n_total, maxf(ph.x, ph.z) * 2.0, minf(ph.x, ph.z) * 2.0, long, short, ang)
+	var long_x := ph.x >= ph.z
+	if not long_x:
+		for i in cells.size():
+			var c0: Vector3 = cells[i]
+			cells[i] = Vector3(c0.z, 0.0, c0.x)
+	# 이미 놓인 빵 자리는 건너뜀
+	var free_cells: Array = []
+	for c in cells:
+		var ok := true
+		for t in taken:
+			if Vector2((t as Vector3).x - (c as Vector3).x, (t as Vector3).z - (c as Vector3).z).length() < long * 0.75:
+				ok = false
+				break
+		if ok:
+			free_cells.append(c)
+	cells = free_cells
 	var placed := 0
 	for d0 in all:
 		if cells.is_empty():
 			break
 		var d := d0 as DoughScript
 		var c: Vector3 = cells.pop_front()
+		# 반죽의 긴 쪽을 철판 긴 쪽에 맞춘 뒤 비스듬히 (ang)
 		var b := yaw * d.upright_basis
-		# 반죽의 긴 쪽을 철판 긴 쪽(x)에 맞춰 돌림
 		if (long_x and d.half_extents.x < d.half_extents.z) or (not long_x and d.half_extents.x > d.half_extents.z):
 			b = yaw * Basis(Vector3.UP, PI * 0.5) * d.upright_basis
+		b = yaw * Basis(Vector3.UP, ang) * yaw.inverse() * b
 		var top := pan.global_position.y + ph.y
 		var pos := pan.global_transform * Vector3(c.x, 0.0, c.z)
 		pos.y = top + d.half_extents.y + 0.004
@@ -752,6 +750,49 @@ func _place_on_pan(pan: PanScript) -> int:
 	if not _stack.is_empty() or held != null:
 		hud.call("toast", "철판에 빈 칸이 없어요 · 남은 반죽은 다른 철판에", 3.0)
 	return placed
+
+
+## 철판 위 빵 자리 (철판 기준 x = 긴 쪽). n 개를 w×h 안에 엇갈린 줄로 고르게.
+## 빵은 길이 long·폭 short 을 ang 만큼 비스듬히 놓는다고 보고 겹치지 않는 줄·칸 수를 고른다.
+static func _pan_cells(n: int, w: float, h: float, long: float, short: float, ang: float) -> Array:
+	var margin := 0.025
+	var fx := long * cos(ang) + short * sin(ang)  # 비스듬히 놓은 빵이 차지하는 가로
+	var fz := long * sin(ang) + short * cos(ang)  # 세로
+	var uw := maxf(w - margin * 2.0 - fx, 0.0)    # 빵 가운데가 움직일 수 있는 넓이
+	var uh := maxf(h - margin * 2.0 - fz, 0.0)
+	var min_cw := short / maxf(sin(ang), 0.2) + 0.012  # 같은 줄에서 옆 빵과 안 겹치는 간격
+	var best_rows := 1
+	var best_score := 1e9
+	for rows in range(1, 6):
+		var cols := ceili(float(n) / float(rows))
+		var stagger := rows > 1 and cols > 1
+		var cw := uw / maxf(float(cols) - (0.5 if stagger else 1.0), 0.5) if cols > 1 else 1.0
+		var rh := uh / float(rows - 1) if rows > 1 else 1.0
+		if cols > 1 and cw < min_cw:
+			continue
+		if rows > 1 and rh < fz * 0.92:
+			continue
+		var score := absf(minf(cw, 0.2) - minf(rh, 0.2)) + float(rows * cols - n) * 0.02
+		if score < best_score:
+			best_score = score
+			best_rows = rows
+	var rows := best_rows
+	var cols := ceili(float(n) / float(rows))
+	var stagger := rows > 1 and cols > 1
+	# 너무 벌어지지 않게 (몇 개 안 되면 가운데로 모음)
+	var cw := minf(uw / maxf(float(cols) - (0.5 if stagger else 1.0), 0.5), 0.19) if cols > 1 else 0.0
+	var rh := minf(uh / float(rows - 1), 0.15) if rows > 1 else 0.0
+	var out: Array = []
+	var left := n
+	for r in rows:
+		var in_row := mini(cols, left)
+		left -= in_row
+		var shift := (0.25 if r % 2 == 0 else -0.25) * cw if stagger else 0.0
+		var z := (float(r) - float(rows - 1) * 0.5) * rh
+		for i in in_row:
+			var x := (float(i) - float(in_row - 1) * 0.5) * cw + shift
+			out.append(Vector3(x, 0.0, z))
+	return out
 
 
 func _try_pick(item: ItemScript) -> void:
@@ -783,6 +824,11 @@ func _drop() -> void:
 		return
 	item.linear_velocity = Vector3.ZERO
 	item.angular_velocity = Vector3.ZERO
+	if item.lay_on_drop:
+		# 세워서 들던 물건(스크래퍼)은 놓을 때 바닥 면 높이를 지키며 눕힌다
+		var bottom := item.global_position.y - item.vertical_half_extent()
+		item.global_basis = _yaw_basis() * item.rest_basis
+		item.global_position.y = bottom + item.vertical_half_extent() + 0.004
 	item.set_held(false)
 	if not _released.has(item):
 		_released.append(item)
@@ -1282,7 +1328,10 @@ func place_free(d: Node3D, prefer: Vector3 = Vector3.ZERO) -> void:
 	var my_r := maxf(me.x, me.y)
 	var start := d.global_position
 	var others: Array = []
-	# 피할 것: 같은 윗면의 다른 반죽과 물건 (볼·버터·저울·밀대 …)
+	# 피할 것: 같은 윗면에 붙박인 기구 (저울 등) — 겹치면 물리가 반죽을 그 밑으로 밀어 넣는다
+	for fr in _fixtures_on(start.y - float(d.get("half_extents").y)):
+		others.append([(fr as Rect2).get_center(), 0.0, (fr as Rect2).grow(0.01)])
+	# 피할 것: 같은 윗면의 다른 반죽과 물건 (볼·버터·밀대 …)
 	for n in get_tree().get_nodes_in_group("items"):
 		var o := n as RigidBody3D
 		if o == null or o == d or bool(o.get("is_held")) or (o.freeze and o.collision_layer == 2):
