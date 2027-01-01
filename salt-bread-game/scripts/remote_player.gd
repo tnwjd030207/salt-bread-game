@@ -10,6 +10,7 @@ var _pitch := 0.0
 
 
 func _ready() -> void:
+	add_to_group("remote_player")
 	net_puppet = true
 	seed_value = hash(nick) & 0x7fffffff
 	net_ctype = "normal"

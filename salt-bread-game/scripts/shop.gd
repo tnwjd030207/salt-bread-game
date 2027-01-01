@@ -15,7 +15,11 @@ const DirtScript := preload("res://scripts/dirt.gd")
 const NetScript := preload("res://scripts/net.gd")
 
 const PRODUCT := "plain_salt_bread"
-const SAVE_PATH := "user://save.json"
+const SAVE_PATH := "user://save.json"  ## 혼자 하기 저장
+const MULTI_DIR := "user://multi_saves/"  ## 같이 하기(방장) 가게마다 따로: multi_saves/shop_N.json
+## 지금 쓰는 저장 파일 (메인 화면에서 고름: 혼자 하기 = save.json, 방 만들기 = 고른 멀티 가게)
+static var save_path := SAVE_PATH
+static var multi_friends_now: Array = []  ## 이번에 같이 한 사람 이름 (멀티 가게 저장에 남김)
 const PHASES := ["prep", "sales", "cleanup"]
 const PHASE_NAMES := {"prep": "새벽 제작", "sales": "판매", "cleanup": "마감", "settle": "정산"}
 ## 단계별 게임 속 시각 (분): 새벽 05:00 → 07:50 에서 멈춰 기다림 → 가게를 열면 08:00 판매 → 20:00 → 21:00
@@ -567,7 +571,17 @@ func save_game() -> void:
 	if net_guest:
 		return  # 들어온 사람은 저장하지 않음 (방장 저장에만 남음)
 	var data := save_dict()
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if is_multi_slot():
+		var names: Array = (read_save().get("multi_friends", []) as Array).duplicate()
+		for n in get_tree().get_nodes_in_group("remote_player"):
+			multi_friends_now.append(str(n.get("nick")))
+		for nm in multi_friends_now:
+			if nm != "" and not names.has(nm):
+				names.append(nm)
+		data["multi_friends"] = names.slice(maxi(0, names.size() - 6))
+		data["multi_played"] = Time.get_datetime_string_from_system(false, true)
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(MULTI_DIR))
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(data, "  "))
 
@@ -587,15 +601,68 @@ static func read_save() -> Dictionary:
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree != null and NetScript.is_guest(tree):
 		return (tree.root.get_node("Net").get("guest_save") as Dictionary).duplicate(true)
-	if not FileAccess.file_exists(SAVE_PATH):
+	return read_save_at(save_path)
+
+
+static func read_save_at(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
 		return {}
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	return parsed if parsed is Dictionary else {}
 
 
 static func delete_save() -> void:
-	if FileAccess.file_exists(SAVE_PATH):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+
+
+# ---------------------------------------------------------------- 저장 칸 (혼자 / 멀티 가게마다)
+
+static func use_solo() -> void:
+	save_path = SAVE_PATH
+	multi_friends_now = []
+
+
+static func use_multi_slot(id: String) -> void:
+	save_path = MULTI_DIR + id + ".json"
+	multi_friends_now = []
+
+
+static func is_multi_slot() -> bool:
+	return save_path != SAVE_PATH
+
+
+## 저장된 멀티 가게들 (최근에 한 것부터): [{id, n, save}]
+static func multi_slots() -> Array:
+	var out: Array = []
+	var dir := DirAccess.open(MULTI_DIR)
+	if dir == null:
+		return out
+	for fn in dir.get_files():
+		if not fn.begins_with("shop_") or not fn.ends_with(".json"):
+			continue
+		var id := fn.get_basename()
+		var sv := read_save_at(MULTI_DIR + fn)
+		if sv.is_empty():
+			continue
+		out.append({"id": id, "n": int(id.trim_prefix("shop_")), "save": sv})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return str(a.save.get("multi_played", "")) > str(b.save.get("multi_played", "")))
+	return out
+
+
+## 새 멀티 가게 번호 (지금 있는 것 중 가장 큰 번호 + 1)
+static func new_multi_slot_id() -> String:
+	var hi := 0
+	for e in multi_slots():
+		hi = maxi(hi, int(e.n))
+	return "shop_%d" % (hi + 1)
+
+
+static func delete_multi_slot(id: String) -> void:
+	var p := MULTI_DIR + id + ".json"
+	if FileAccess.file_exists(p):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 
 
 func _load_or_new() -> void:
@@ -621,6 +688,9 @@ func _load_or_new() -> void:
 			stock[id] = [{"g": float(sp.get("start_g", 0)), "exp": 1 + int(sp.get("shelf_days", 7))}]
 		bags = int(_bag_spec().get("start", 0))
 		morning_news = ["1일차 새벽 5시. 빵을 만들어 진열하고, 준비되면 영업 팻말을 '영업 중'으로 돌리세요 (그때부터 영업 시간이 흘러요)"]
+		if is_multi_slot():
+			# 새 멀티 가게: 혼자 하기에서 이미 끝낸 안내(튜토리얼)는 다시 안 띄움
+			tut_done = (read_save_at(SAVE_PATH).get("tut_done", []) as Array).duplicate()
 		return
 	day = int(s.get("day", 1))
 	money = int(s.get("money", 0))

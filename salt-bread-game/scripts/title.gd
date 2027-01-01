@@ -21,6 +21,8 @@ var _nick_edit: LineEdit
 var _code_edit: LineEdit
 var _multi_status: Label
 var _multi_busy := false
+var _slot_box: VBoxContainer  ## 방 만들기: 저장된 멀티 가게 목록
+var _del_armed := ""  ## 지우기를 한 번 누른 멀티 가게 id
 var _t := 0.0
 var _dirt_warm := 0
 var _bread_tex: Texture2D = preload("res://assets/brand/title_bread.png")  # 게임 속 3D 빵을 찍은 그림 (tools/render_bread.gd), 둘레 여백 40px
@@ -30,6 +32,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	set_process(true)
 	get_tree().paused = false
+	ShopScript.use_solo()  # 메인 화면의 이어하기·새로 시작은 혼자 하기 저장
 	# 시작 화면으로 오면 멀티는 끝 (방장이면 방이 닫힘)
 	var net := NetScript.get_net(get_tree())
 	var why := str(net.get("last_close_reason"))
@@ -146,6 +149,7 @@ func _money(v: int) -> String:
 
 
 func _on_continue() -> void:
+	ShopScript.use_solo()
 	Settings.save()
 	get_tree().change_scene_to_file(GAME_SCENE)
 
@@ -156,6 +160,7 @@ func _on_new() -> void:
 		_new_button.text = "정말요? 한 번 더 누르면 저장이 지워져요"
 		return
 	Settings.save()
+	ShopScript.use_solo()
 	ShopScript.delete_save()
 	get_tree().change_scene_to_file(GAME_SCENE)
 
@@ -357,8 +362,8 @@ func _build_multi() -> void:
 	_multi.set_anchors_preset(Control.PRESET_CENTER)
 	_multi.offset_left = -300
 	_multi.offset_right = 300
-	_multi.offset_top = -250
-	_multi.offset_bottom = 250
+	_multi.offset_top = -330
+	_multi.offset_bottom = 330
 	_multi.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_multi.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var style := StyleBoxFlat.new()
@@ -376,14 +381,21 @@ func _build_multi() -> void:
 	_multi.add_child(box)
 	var t := _label(box, "같이 하기", 30, Color("#4a2e16"))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var note := _label(box, "방장의 가게에서 두 명이 같이 일해요. 손님·돈·시간은 방장 화면 기준이고, 저장도 방장 가게에만 남아요. (반죽·빵 같은 물건은 아직 각자 화면에만 있어요)", 16, Color("#6b5a4c"))
+	var note := _label(box, "방장의 가게에서 같이 일해요. 같이 하기 가게는 혼자 하기 저장과 따로, 가게마다 방장 컴퓨터에 저장돼요.", 16, Color("#6b5a4c"))
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(540, 0)
 	_label(box, "닉네임", 18, Color("#5a4a3a"))
 	_nick_edit = _edit(box, "머리 위에 보일 이름", 12)
 	_nick_edit.text = _load_nick()
-	var host := _button(box, "방 만들기  (내 가게로 · 친구에게 코드 알려 주기)", _on_host)
-	host.custom_minimum_size = Vector2(540, 50)
+	_label(box, "방 만들기 (어느 가게로 할지 골라요 · 친구에게 코드 알려 주기)", 18, Color("#5a4a3a"))
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(560, 150)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	_slot_box = VBoxContainer.new()
+	_slot_box.add_theme_constant_override("separation", 6)
+	scroll.add_child(_slot_box)
+	_fill_slots()
 	_label(box, "친구가 알려 준 방 코드 (6자리)", 18, Color("#5a4a3a"))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -411,6 +423,7 @@ func _build_multi() -> void:
 	net.message.connect(_on_net_message)
 	net.closed.connect(func(why: String) -> void:
 		_multi_busy = false
+		ShopScript.use_solo()
 		_multi_status.text = why)
 
 
@@ -455,9 +468,43 @@ func _nick() -> String:
 	return n
 
 
-func _on_host() -> void:
+## 저장된 멀티 가게마다 "이 가게로 방 만들기" + 지우기, 맨 아래 "새 가게로 방 만들기"
+func _fill_slots() -> void:
+	for c in _slot_box.get_children():
+		c.queue_free()
+	for e in ShopScript.multi_slots():
+		var sv: Dictionary = e.save
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		_slot_box.add_child(row)
+		var info := "같이 하기 가게 %d · %d일차 · %s원" % [int(e.n), int(sv.get("day", 1)), _money(int(sv.get("money", 0)))]
+		if bool(sv.get("bankrupt", false)):
+			info = "같이 하기 가게 %d · 폐업한 가게" % int(e.n)
+		var fr: Array = sv.get("multi_friends", [])
+		if not fr.is_empty():
+			info += " · 같이: " + ", ".join(PackedStringArray(fr.slice(maxi(0, fr.size() - 2))))
+		var id := str(e.id)
+		var b := _button(row, info, func() -> void: _on_host(id))
+		b.custom_minimum_size = Vector2(430, 46)
+		b.add_theme_font_size_override("font_size", 17)
+		b.clip_text = true
+		var del := _button(row, "정말 지울까요?" if _del_armed == id else "지우기", func() -> void:
+			if _del_armed != id:
+				_del_armed = id
+			else:
+				_del_armed = ""
+				ShopScript.delete_multi_slot(id)
+			_fill_slots.call_deferred())
+		del.custom_minimum_size = Vector2(110, 46)
+		del.add_theme_font_size_override("font_size", 16)
+	var nb := _button(_slot_box, "+ 새 가게로 방 만들기", func() -> void: _on_host(ShopScript.new_multi_slot_id()))
+	nb.custom_minimum_size = Vector2(548, 46)
+
+
+func _on_host(slot_id: String) -> void:
 	if _multi_busy:
 		return
+	ShopScript.use_multi_slot(slot_id)
 	_multi_busy = true
 	_multi_status.text = "방을 만드는 중…"
 	NetScript.get_net(get_tree()).call("host_room", _nick())
@@ -476,7 +523,7 @@ func _on_join() -> void:
 
 
 func _on_hosted(_code: String) -> void:
-	# 방장은 자기 저장으로 (없으면 새 가게)
+	# 방장은 고른 같이 하기 가게 저장으로 (없으면 새 가게)
 	Settings.save()
 	get_tree().change_scene_to_file(GAME_SCENE)
 
