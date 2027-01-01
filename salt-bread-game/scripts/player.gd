@@ -317,11 +317,11 @@ func _held_action(collider: Variant, hit_pos: Vector3) -> String:
 		return "cut"
 	if held is DoughScript and (held as DoughScript).is_piece() and collider is BowlScript:
 		return "put"
+	if _is_shaped(held) and _pan_target(collider) != null:
+		return "pan_place"
 	if _is_shaped(held) and _is_shaped(collider) and _same_stage(held, collider) and collider != held and (collider as DoughScript).can_pick() \
 			and not _stack.has(collider) and _stack.size() + 1 < _stack_max():
 		return "stack"
-	if _is_shaped(held) and _pan_target(collider) != null:
-		return "pan_place"
 	var logic := _logic_of(collider)
 	if logic != null and str(logic.call("get_action", held, hit_pos)) != "":
 		return "logic"
@@ -579,8 +579,14 @@ func _is_shaped(o: Variant) -> bool:
 
 
 ## 굽기 전 반죽끼리, 구운 빵끼리만 같이 든다
+## 같이 들기: 굽기 전끼리, 구운 것끼리 (종류는 섞여도 됨 · 철판에 놓을 때 종류별로 나눔)
 static func _same_stage(a: Variant, b: Variant) -> bool:
 	return ((a as DoughScript).baked_sec > 0.0) == ((b as DoughScript).baked_sec > 0.0)
+
+
+## 굽기 전 / 구운 빵 (한 철판엔 같은 단계끼리만. 종류는 섞여도 됨)
+static func _stage_key(d: Variant) -> String:
+	return "baked" if (d as DoughScript).baked_sec > 0.0 else "raw"
 
 
 func _stack_max() -> int:
@@ -681,50 +687,67 @@ func _lay_out(at: Vector3) -> void:
 func _place_on_pan(pan: PanScript) -> int:
 	if pan == null or not is_instance_valid(held):
 		return 0
-	var all: Array = [held] + _stack
 	var ph: Vector3 = pan.half_extents
 	var yaw := Basis(Vector3.UP, pan.global_rotation.y)
 	var inv := pan.global_transform.affine_inverse()
+	var key := _stage_key(held)
 	# 이미 올라 있는 빵: 철판에 붙은 것 + 그냥 놓여 있는 것 모두
-	var taken: Array = []
-	var seen: Array = pan.carried_items()
+	var on_pan: Array = pan.carried_items()
 	for node in get_tree().get_nodes_in_group("items"):
-		if node is DoughScript and not seen.has(node) and not bool(node.get("is_held")):
+		if node is DoughScript and not on_pan.has(node) and not bool(node.get("is_held")) and not _stack.has(node):
 			var lp: Vector3 = inv * (node as Node3D).global_position
 			if absf(lp.x) <= ph.x + 0.01 and absf(lp.z) <= ph.z + 0.01 and lp.y >= -ph.y and lp.y <= ph.y + 0.09:
-				seen.append(node)
-	for o in seen:
-		if not all.has(o):
-			taken.append(inv * (o as Node3D).global_position)
-	# 실제 팬닝처럼: 빵을 비스듬히 눕혀 줄마다 반 칸씩 엇갈리게, 개수에 맞춰 철판 전체에 고르게
+				on_pan.append(node)
+	on_pan = on_pan.filter(func(o: Variant) -> bool: return o is DoughScript)
+	# 종류(플레인·치즈)는 섞여도 같이 굽는다. 굽기 전 반죽과 구운 빵만 섞지 않음
+	for o in on_pan:
+		if _stage_key(o) != key:
+			hud.call("toast", "이 철판엔 %s이 있어요 · 굽기 전 반죽과 구운 빵은 다른 철판에" % ("구운 빵" if key == "raw" else "굽기 전 반죽"), 3.0)
+			return 0
+	var new_ones: Array = []
+	for d0 in [held] + _stack:
+		if _stage_key(d0) == key:
+			new_ones.append(d0)
+	var room := maxi(_stack_max() - on_pan.size(), 0)
+	if room <= 0:
+		hud.call("toast", "철판이 꽉 찼어요 (최대 %d개) · 남은 반죽은 다른 철판에" % _stack_max(), 3.0)
+		return 0
+	new_ones = new_ones.slice(0, room)
+	# 올라 있던 빵까지 모두 다시 줄 맞춤: 개수에 맞춘 자리를 새로 잡고, 올라 있던 빵은 가까운 자리로
+	var group: Array = on_pan + new_ones
 	var dh: Vector3 = (held as DoughScript).half_extents
 	var long := maxf(dh.x, dh.z) * 2.0
 	var short := minf(dh.x, dh.z) * 2.0
 	var ang := deg_to_rad(float(GameData.section("process").get("pan_angle_deg", 35.0)))
-	var n_total := taken.size() + all.size()
-	var cells := _pan_cells(n_total, maxf(ph.x, ph.z) * 2.0, minf(ph.x, ph.z) * 2.0, long, short, ang)
+	var cells := _pan_cells(group.size(), maxf(ph.x, ph.z) * 2.0, minf(ph.x, ph.z) * 2.0, long, short, ang)
 	var long_x := ph.x >= ph.z
 	if not long_x:
 		for i in cells.size():
 			var c0: Vector3 = cells[i]
 			cells[i] = Vector3(c0.z, 0.0, c0.x)
-	# 이미 놓인 빵 자리는 건너뜀
-	var free_cells: Array = []
-	for c in cells:
-		var ok := true
-		for t in taken:
-			if Vector2((t as Vector3).x - (c as Vector3).x, (t as Vector3).z - (c as Vector3).z).length() < long * 0.75:
-				ok = false
-				break
-		if ok:
-			free_cells.append(c)
-	cells = free_cells
+	var assign := {}
+	for o in on_pan:
+		var lp: Vector3 = inv * (o as Node3D).global_position
+		var best := -1
+		var best_d := 1e9
+		for i in cells.size():
+			if assign.values().has(i):
+				continue
+			var dist := Vector2(lp.x - (cells[i] as Vector3).x, lp.z - (cells[i] as Vector3).z).length()
+			if dist < best_d:
+				best_d = dist
+				best = i
+		assign[o] = best
+	var free_i: Array = []
+	for i in cells.size():
+		if not assign.values().has(i):
+			free_i.append(i)
+	for o in new_ones:
+		assign[o] = free_i.pop_front()
 	var placed := 0
-	for d0 in all:
-		if cells.is_empty():
-			break
+	for d0 in group:
 		var d := d0 as DoughScript
-		var c: Vector3 = cells.pop_front()
+		var c: Vector3 = cells[int(assign[d])]
 		# 반죽의 긴 쪽을 철판 긴 쪽에 맞춘 뒤 비스듬히 (ang)
 		var b := yaw * d.upright_basis
 		if (long_x and d.half_extents.x < d.half_extents.z) or (not long_x and d.half_extents.x > d.half_extents.z):
@@ -737,21 +760,29 @@ func _place_on_pan(pan: PanScript) -> int:
 			held = null
 			d.set_held(false)
 			remove_collision_exception_with(d)
-		else:
+		elif _stack.has(d):
 			_stack.erase(d)
 			_unstack_layers(d)
+		else:
+			pan.release_carried(d)  # 올라 있던 빵: 떼었다가 새 자리로 다시 붙임
 		d.global_transform = Transform3D(b, pos)
 		d.linear_velocity = Vector3.ZERO
 		d.angular_velocity = Vector3.ZERO
 		# 놓은 자리 그대로 철판에 붙여 둔다 (물리에 맡기면 비스듬히 놓인 빵끼리·테두리에 밀려 줄이 흐트러짐).
 		# 철판을 들면 같이 따라오고, 빵을 직접 집으면 떨어진다.
 		pan.carry(d)
-		placed += 1
+		if new_ones.has(d):
+			placed += 1
+	# 남은 것(다른 종류, 자리 없음)이 손에 있으면: 맨 앞 것을 손에
+	if held == null and not _stack.is_empty():
+		var first: Variant = _stack.pop_front()
+		_unstack_layers(first)
+		_try_pick(first)
 	if placed > 0:
 		Sfx.play_at(pan, Sfx.noise_burst(0.12, 0.04, 0.6), -8.0)
 		get_tree().call_group("tutorial", "on_event", "on_pan")
-	if not _stack.is_empty() or held != null:
-		hud.call("toast", "철판에 빈 칸이 없어요 · 남은 반죽은 다른 철판에", 3.0)
+	if held != null:
+		hud.call("toast", "철판이 꽉 찼어요 · 남은 반죽은 다른 철판에 (최대 %d개)" % _stack_max(), 3.0)
 	return placed
 
 

@@ -46,9 +46,16 @@ var _col: CollisionShape3D
 var _arms: Array[Node3D] = []
 var _bag: Node3D
 var _speech: Label3D
-var _order_tag: Label3D  ## 계산할 때·받을 때 머리 위 "포장" / "매장에서 먹기"
-var _order_bg: MeshInstance3D  ## 이름표 뒤 색 배경판
-var _order_bg_mat: StandardMaterial3D
+## 계산할 때·받을 때 머리 위 주문 카드 (아이콘 · 포장/매장 · 산 빵 · 지금 할 일). 2D 화면을 그려 3D 에 띄움
+var _order_tag: Sprite3D
+var _order_vp: SubViewport
+var _order_panel: PanelContainer
+var _order_strip: PanelContainer
+var _order_icon: OrderIcon
+var _order_title: Label
+var _order_detail: Label
+var _order_step: Label
+var _order_sig := ""
 var _speech_time := 0.0
 var _retry := 1.0
 var _body: Node3D
@@ -428,22 +435,44 @@ func order_kind_text() -> String:
 func _update_order_tag() -> void:
 	if _order_tag == null or not is_instance_valid(shop):
 		return
-	var show: bool = reservation.is_empty() and (_need.has("bag") or _need.has("plate") \
+	var handing := _need.has("bag") or _need.has("plate") or _need.has("drink")
+	var show: bool = reservation.is_empty() and (handing \
 		or (_state == "queue" and shop.call("front_customer_ready") == self))
 	_order_tag.visible = show
-	_order_bg.visible = show
-	# 이름표가 있으면 말풍선은 그 위로
-	_speech.position.y = 2.2 if show else 2.05
-	if show:
-		var ot: Dictionary = GameData.section("customers").get("order_tag", {})
-		var eat := eat_in if not (_need.has("bag") or _need.has("plate")) else _need.has("plate")
-		var txt := str(ot.get("eat_in", "매장에서 먹기")) if eat else str(ot.get("takeout", "포장"))
-		if _order_tag.text != txt:
-			_order_tag.text = txt
-			var h := float(_order_tag.font_size) * _order_tag.pixel_size
-			(_order_bg.mesh as QuadMesh).size = Vector2(h * 0.95 * float(txt.length()) + h * 0.9, h * 1.45)
-		var col := GameData.color(ot.get("eat_in_color" if eat else "takeout_color"), Color("#2f7a4a") if eat else Color("#c0601f"))
-		_order_bg_mat.albedo_color = Color(col, 0.92)
+	# 카드가 있으면 말풍선은 그 위로
+	_speech.position.y = 2.32 if show else 2.05
+	if not show:
+		return
+	var ot: Dictionary = GameData.section("customers").get("order_tag", {})
+	var eat := _need.has("plate") if (_need.has("bag") or _need.has("plate")) else eat_in
+	var title := str(ot.get("eat_in", "매장에서 먹기")) if eat else str(ot.get("takeout", "포장"))
+	var detail := preload("res://scripts/service.gd").kinds_text(breads)
+	if wants_drink():
+		detail += (" · " if detail != "" else "") + str(ot.get("drink", "아메리카노 1잔"))
+	var step := str(ot.get("step_queue", "계산 차례예요 · 계산대를 클릭"))
+	if _need.has("bag"):
+		step = str(ot.get("step_bag", "봉투에 담아 건네 주세요"))
+	elif _need.has("plate"):
+		step = str(ot.get("step_plate", "접시에 담아 건네 주세요"))
+	if _need.has("drink"):
+		step = (step + " + 아메리카노") if (_need.has("bag") or _need.has("plate")) else str(ot.get("step_drink", "아메리카노 건네기"))
+	var sig := "%s|%s|%s" % [title, detail, step]
+	if sig == _order_sig:
+		return
+	_order_sig = sig
+	var col := GameData.color(ot.get("eat_in_color" if eat else "takeout_color"), Color("#2f7a4a") if eat else Color("#c0601f"))
+	_order_title.text = title
+	_order_title.add_theme_color_override("font_color", col.darkened(0.15))
+	_order_detail.text = detail
+	_order_step.text = step
+	_order_step.add_theme_color_override("font_color", col.darkened(0.3) if handing else Color("#6b5a4c"))
+	(_order_strip.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = col
+	(_order_panel.get_theme_stylebox("panel") as StyleBoxFlat).border_color = col
+	_order_icon.eat = eat
+	_order_icon.queue_redraw()
+	_order_panel.reset_size()
+	_order_vp.size = Vector2i(ceili(_order_panel.get_combined_minimum_size().x) + 8, ceili(_order_panel.get_combined_minimum_size().y) + 8)
+	_order_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func _physics_process(delta: float) -> void:
@@ -1190,35 +1219,57 @@ func _build_body(c: Dictionary) -> void:
 	add_child(_speech)
 
 	var ot: Dictionary = GameData.section("customers").get("order_tag", {})
-	_order_tag = Label3D.new()
-	if Props.font != null:
-		_order_tag.font = Props.font
-	_order_tag.font_size = int(ot.get("font_size", 40))
-	_order_tag.pixel_size = 0.0022
-	_order_tag.outline_size = 0
-	_order_tag.modulate = Color.WHITE
+	_order_vp = SubViewport.new()
+	_order_vp.transparent_bg = true
+	_order_vp.size = Vector2i(560, 170)
+	_order_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(_order_vp)
+	_order_panel = PanelContainer.new()
+	var ps := StyleBoxFlat.new()
+	ps.bg_color = Color("#fff8ec")
+	ps.set_corner_radius_all(22)
+	ps.set_border_width_all(5)
+	ps.set_content_margin_all(0)
+	ps.anti_aliasing = true
+	_order_panel.add_theme_stylebox_override("panel", ps)
+	_order_panel.position = Vector2(4, 4)
+	_order_vp.add_child(_order_panel)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 0)
+	_order_panel.add_child(hb)
+	_order_strip = PanelContainer.new()
+	var ss := StyleBoxFlat.new()
+	ss.corner_radius_top_left = 18
+	ss.corner_radius_bottom_left = 18
+	ss.set_content_margin_all(14)
+	_order_strip.add_theme_stylebox_override("panel", ss)
+	hb.add_child(_order_strip)
+	_order_icon = OrderIcon.new()
+	_order_icon.custom_minimum_size = Vector2(104, 104)
+	_order_strip.add_child(_order_icon)
+	var pad := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		pad.add_theme_constant_override("margin_" + side, 18 if side in ["left", "right"] else 10)
+	hb.add_child(pad)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	pad.add_child(vb)
+	_order_title = _card_label(vb, int(ot.get("font_size", 52)), Color("#3a2a20"))
+	_order_detail = _card_label(vb, int(ot.get("detail_size", 28)), Color("#3a2a20"))
+	_order_step = _card_label(vb, int(ot.get("step_size", 26)), Color("#6b5a4c"))
+	_order_tag = Sprite3D.new()
+	_order_tag.texture = _order_vp.get_texture()
+	_order_tag.pixel_size = float(ot.get("pixel_size", 0.00075))
 	_order_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_order_tag.no_depth_test = true
-	_order_tag.position = Vector3(0, float(ot.get("height", 1.9)), 0)
-	_order_tag.visible = false
+	_order_tag.shaded = false
+	_order_tag.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	_order_tag.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_order_tag.render_priority = 2
+	_order_tag.position = Vector3(0, float(ot.get("height", 1.95)), 0)
+	_order_tag.visible = false
 	add_child(_order_tag)
-	# 글자 뒤 둥근 느낌의 색 판 (포장 주황 / 매장 초록)
-	_order_bg = MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2(0.3, 0.12)
-	_order_bg.mesh = q
-	_order_bg_mat = StandardMaterial3D.new()
-	_order_bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_order_bg_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	_order_bg_mat.no_depth_test = true
-	_order_bg_mat.render_priority = 1
-	_order_bg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_order_bg.material_override = _order_bg_mat
-	_order_bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_order_bg.position = _order_tag.position
-	_order_bg.visible = false
-	add_child(_order_bg)
 
 
 ## 걸을 때 발소리 (플레이어보다 작게)
@@ -1527,3 +1578,49 @@ func _build_extras(c: Dictionary, hd: Node3D, body: Node3D, hair: Material, skin
 	# 단골은 가게 쿠폰 도장 카드를 목에 (작은 표시)
 	if ctype == "regular":
 		Props.box(body, Vector3(0.06, 0.04, 0.006), Vector3(0.1, 1.33, 0.115), Props.mi_("plastic", "#d9822b"), 0.004)
+
+
+func _card_label(parent: Node, size: int, col: Color) -> Label:
+	var l := Label.new()
+	if Props.font != null:
+		l.add_theme_font_override("font", Props.font)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	parent.add_child(l)
+	return l
+
+
+## 주문 카드 왼쪽 아이콘: 포장이면 종이봉투, 매장이면 접시 위 빵
+class OrderIcon extends Control:
+	var eat := false
+
+	func _draw() -> void:
+		var s := size
+		var w := Color.WHITE
+		if not eat:
+			# 종이봉투: 몸통 + 접힌 윗단 + 손잡이
+			var bw := s.x * 0.62
+			var bh := s.y * 0.58
+			var x0 := (s.x - bw) * 0.5
+			var y0 := s.y * 0.34
+			draw_arc(Vector2(s.x * 0.5, y0 + 2.0), bw * 0.24, PI, TAU, 20, w, 6.0, true)
+			draw_rect(Rect2(x0, y0, bw, bh), w)
+			draw_rect(Rect2(x0, y0, bw, bh * 0.16), Color(1, 1, 1, 0.75))
+			draw_line(Vector2(x0, y0 + bh * 0.16), Vector2(x0 + bw, y0 + bh * 0.16), Color(0, 0, 0, 0.18), 3.0)
+			# 봉투 속 빵 한 개가 살짝 보임
+			draw_set_transform(Vector2(s.x * 0.5, y0 + bh * 0.6), 0.0, Vector2(1.0, 0.55))
+			draw_circle(Vector2.ZERO, bw * 0.22, Color(0, 0, 0, 0.16))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		else:
+			# 접시 (타원 두 겹) + 위에 빵 + 옆에 포크
+			draw_set_transform(Vector2(s.x * 0.5, s.y * 0.62), 0.0, Vector2(1.0, 0.42))
+			draw_circle(Vector2.ZERO, s.x * 0.42, w)
+			draw_circle(Vector2.ZERO, s.x * 0.3, Color(0, 0, 0, 0.12))
+			draw_set_transform(Vector2(s.x * 0.5, s.y * 0.53), -0.25, Vector2(1.0, 0.5))
+			draw_circle(Vector2.ZERO, s.x * 0.22, w)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			draw_line(Vector2(s.x * 0.5 - s.x * 0.1, s.y * 0.5), Vector2(s.x * 0.5 + s.x * 0.1, s.y * 0.47), Color(0, 0, 0, 0.18), 3.0)
+			# 김 세 줄
+			for i in 3:
+				var x := s.x * (0.36 + 0.14 * float(i))
+				draw_line(Vector2(x, s.y * 0.14), Vector2(x + 4.0, s.y * 0.3), w, 4.0, true)

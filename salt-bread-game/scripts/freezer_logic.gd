@@ -6,6 +6,8 @@ extends "res://scripts/fixture_logic.gd"
 const DoughScript := preload("res://scripts/dough_item.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const PanScript := preload("res://scripts/pan_item.gd")
+const PickerScript := preload("res://scripts/freezer_picker.gd")
+const Service := preload("res://scripts/service.gd")
 
 var _count_label: Label3D
 var _lid: Node3D
@@ -71,7 +73,7 @@ func get_action(held: Object, _hit_pos: Vector3) -> String:
 		var n := 1 + ((player.get("_stack") as Array).size() if player != null and player.get("_stack") is Array else 0)
 		return "클릭: 냉동실에 넣기" if n <= 1 else "클릭: 냉동실에 %d개 넣기 (내일 구워서 팔아요)" % n
 	if held == null and _shop() != null and not (_shop().get("freezer") as Array).is_empty():
-		return "클릭: 냉동 반죽 꺼내기 (%d개 남음) · 앞면 클릭: 닫기" % (_shop().get("freezer") as Array).size()
+		return "클릭: 냉동 반죽 꺼내기 (%s) · 앞면 클릭: 닫기" % Service.kinds_text(_shop().get("freezer") as Array)
 	if held == null:
 		return "비어 있어요 · 클릭: 냉동실 닫기"
 	return ""
@@ -113,15 +115,51 @@ func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 		Sfx.play_at(self, Sfx.noise_burst(0.12, 0.05, 0.5), -12.0)
 		return {"take": true}
 	if held == null:
-		var data: Dictionary = shop.call("take_frozen")
-		if data.is_empty():
-			return {}
-		var at := body().to_global(Vector3(0, size.y * 0.5 + 0.08, 0))
-		var d: RigidBody3D = DoughScript.spawn(get_tree().current_scene, data, at)
-		d.call("thaw", data)
-		Sfx.play_at(self, Sfx.noise_burst(0.12, 0.05, 0.5), -12.0)
-		return {"give": d}
+		var fz: Array = shop.get("freezer")
+		if fz.size() == 1:
+			var data: Dictionary = shop.call("take_frozen")
+			Sfx.play_at(self, Sfx.noise_burst(0.12, 0.05, 0.5), -12.0)
+			return {"give": _spawn(data)}
+		# 여러 개: 종류마다 몇 개 꺼낼지 고르는 창
+		var picker := PickerScript.new()
+		picker.freezer_logic = self
+		get_tree().current_scene.add_child(picker)
+		return {}
 	return {}
+
+
+func _spawn(data: Dictionary) -> RigidBody3D:
+	var at := body().to_global(Vector3(0, size.y * 0.5 + 0.08, 0))
+	var d: RigidBody3D = DoughScript.spawn(get_tree().current_scene, data, at)
+	d.call("thaw", data)
+	return d
+
+
+## 꺼내기 창에서 고른 대로 꺼내서 한꺼번에 손에 든다 {종류 id: 개수}
+func take_selected(pick: Dictionary) -> void:
+	var shop := _shop()
+	var player := get_tree().current_scene.get_node_or_null("Player")
+	if shop == null or player == null or player.get("held") != null:
+		return
+	var fz: Array = shop.get("freezer")
+	var taken: Array = []
+	for kind in pick:
+		var want := int(pick[kind])
+		var i := fz.size() - 1
+		while want > 0 and i >= 0:
+			if Service.kind_of(fz[i]) == str(kind):
+				taken.append(fz[i])
+				fz.remove_at(i)
+				want -= 1
+			i -= 1
+	if taken.is_empty():
+		return
+	var first := _spawn(taken[0])
+	player.call("_try_pick", first)
+	for k in range(1, taken.size()):
+		player.call("_stack_add", _spawn(taken[k]))
+	Sfx.play_at(self, Sfx.noise_burst(0.15, 0.05, 0.5), -12.0)
+	hud_toast("냉동 반죽 %d개 꺼냈어요 (%s) · 철판을 클릭해 한 번에 놓아요" % [taken.size(), Service.kinds_text(taken)])
 
 
 func _door_sound() -> void:

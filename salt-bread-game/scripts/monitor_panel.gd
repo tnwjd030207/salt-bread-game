@@ -287,32 +287,45 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 # ---------------------------------------------------------------- 발주 (계산대 컴퓨터)
 
 func _build_price() -> void:
-	var p := int(_shop.get("price"))
-	var base := int(_shop.call("price_of", "plain_salt_bread"))
-	_label(_body, "소금빵 판매가 · 지금 %s원 (기본 %s원)" % [Props.money_text(p), Props.money_text(base)], 22, UI.TEXT)
-	_label(_body, "언제든 바꿀 수 있고, 진열대 가격표도 바로 바뀌어요. 치즈 소금빵은 판매가에 치즈값이 더해져요.", 16, UI.MUTED)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	_body.add_child(row)
-	for d in [-500, -100, 100, 500]:
-		var step: int = d
-		_button(row, " %s%d " % ["+" if step > 0 else "", step], func() -> void:
-			_shop.set("price", clampi(int(_shop.get("price")) + step, 500, 20000))
+	_label(_body, "빵 종류별 판매가", 22, UI.TEXT)
+	_label(_body, "종류마다 따로 정해요. 언제든 바꿀 수 있고, 진열대 가격표도 바로 바뀌어요.", 16, UI.MUTED)
+	for k0 in (_shop.call("sale_kinds") as Array):
+		var kind := str(k0)
+		var p := int(_shop.call("price_for", kind))
+		var base := int(_shop.call("price_of", kind))
+		var card := PanelContainer.new()
+		var cs := StyleBoxFlat.new()
+		cs.bg_color = Color(1, 1, 1, 0.55)
+		cs.set_corner_radius_all(8)
+		cs.set_content_margin_all(12)
+		card.add_theme_stylebox_override("panel", cs)
+		_body.add_child(card)
+		var v := VBoxContainer.new()
+		card.add_child(v)
+		var name := str(GameData.recipe(kind).get("name", kind))
+		_label(v, "%s · 지금 %s원 (기본 %s원)" % [name, Props.money_text(p), Props.money_text(base)], 20, UI.TEXT)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		v.add_child(row)
+		for d in [-500, -100, 100, 500]:
+			var step: int = d
+			_button(row, " %s%d " % ["+" if step > 0 else "", step], func() -> void:
+				_shop.call("set_price_for", kind, int(_shop.call("price_for", kind)) + step)
+				_show("price"))
+		_button(row, " 기본값 ", func() -> void:
+			_shop.call("set_price_for", kind, base)
 			_show("price"))
-	_button(row, " 기본값 ", func() -> void:
-		_shop.set("price", base)
-		_show("price"))
-	var r := float(p) / maxf(float(base), 1.0)
-	var note := "기본 가격이에요"
-	if r > 1.2:
-		note = "많이 비싸요: 손님이 덜 오고, 그냥 나가거나 비싸다고 해요"
-	elif r > 1.0:
-		note = "조금 비싸요: 손님이 조금 덜 오고 만족이 줄어요"
-	elif r <= 0.85:
-		note = "싸요: 손님이 더 오고 칭찬해요 · 남는 돈은 줄어요"
-	elif r < 1.0:
-		note = "조금 싸요"
-	_label(_body, note, 18, UI.WARN if r > 1.0 else UI.TEXT)
+		var r := float(p) / maxf(float(base), 1.0)
+		var note := "기본 가격이에요"
+		if r > 1.2:
+			note = "많이 비싸요: 손님이 덜 오고, 그냥 나가거나 비싸다고 해요"
+		elif r > 1.0:
+			note = "조금 비싸요: 손님이 조금 덜 오고 만족이 줄어요"
+		elif r <= 0.85:
+			note = "싸요: 손님이 더 오고 칭찬해요 · 남는 돈은 줄어요"
+		elif r < 1.0:
+			note = "조금 싸요"
+		_label(v, note, 16, UI.WARN if r > 1.0 else UI.MUTED)
 
 
 func _build_order() -> void:

@@ -130,7 +130,7 @@ func _build_settlement(box: VBoxContainer) -> void:
 	# 판매가
 	var price_row := HBoxContainer.new()
 	box.add_child(price_row)
-	_label(price_row, "소금빵 판매가  ")
+	_label(price_row, "판매가  ")
 	_price_label = _label(price_row, "", 20, UI.TEXT)
 	_price_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_refresh_price()
@@ -229,19 +229,23 @@ func _refresh_total() -> void:
 
 
 func _refresh_price() -> void:
-	var p := int(shop.get("price"))
-	var base := int(shop.call("price_of", "plain_salt_bread"))
-	var note := ""
-	var r := float(p) / maxf(float(base), 1.0)
-	if r > 1.2:
-		note = " (많이 비쌈: 손님이 덜 오고, 그냥 나가거나 비싸다고 해요)"
-	elif r > 1.0:
-		note = " (조금 비쌈: 손님이 조금 덜 오고 만족 ↓)"
-	elif r <= 0.85:
-		note = " (쌈: 손님이 더 오고 칭찬해요 · 남는 돈 ↓)"
-	elif r < 1.0:
-		note = " (조금 쌈: 손님이 조금 더 와요)"
-	_price_label.text = "%s원%s" % [Props.money_text(p), note]
+	var parts: Array = []
+	for k0 in (shop.call("sale_kinds") as Array):
+		var kind := str(k0)
+		var p := int(shop.call("price_for", kind))
+		var base := int(shop.call("price_of", kind))
+		var r := float(p) / maxf(float(base), 1.0)
+		var note := ""
+		if r > 1.2:
+			note = " (많이 비쌈)"
+		elif r > 1.0:
+			note = " (조금 비쌈)"
+		elif r <= 0.85:
+			note = " (쌈)"
+		elif r < 1.0:
+			note = " (조금 쌈)"
+		parts.append("%s %s원%s" % [preload("res://scripts/service.gd").short_name(kind), Props.money_text(p), note])
+	_price_label.text = " · ".join(parts)
 
 
 func _refresh_rent() -> void:

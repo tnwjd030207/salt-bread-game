@@ -28,6 +28,8 @@ var price := 0:
 		price = v
 		if is_inside_tree():
 			refresh_price_tags.call_deferred()
+## 플레인 외 빵 종류별 판매가 {종류 id: 원}. 없으면 기본값 (economy.default_prices). 플레인은 price
+var prices: Dictionary = {}
 var reputation := 50.0
 var days_to_rent := 7
 var debt := 0
@@ -349,17 +351,18 @@ func refresh_price_tags() -> void:
 		if l == null:
 			continue
 		var product := str(l.get_meta("product", PRODUCT))
-		var p := price
-		if product == "cheese_salt_bread":
-			p = bread_price({"cheese_g": 1.0})
-		elif product != PRODUCT:
-			p = price_of(product)
+		var p := price_for(product)
 		l.text = str(l.get_meta("format", "%s원")) % Props.money_text(p)
 
 
 ## 판매가 / 기본값 (1 = 기본값, 1.3 = 30% 비쌈). 손님이 느끼는 비쌈: 평판이 높으면 조금 비싸도 괜찮게 느낀다
 func price_ratio() -> float:
-	var raw := float(price) / maxf(float(price_of(PRODUCT)), 1.0)
+	# 지금 파는 종류들의 (판매가 / 기본값) 평균
+	var sum := 0.0
+	var kinds := sale_kinds()
+	for k in kinds:
+		sum += float(price_for(str(k))) / maxf(float(price_of(str(k))), 1.0)
+	var raw := sum / maxf(float(kinds.size()), 1.0)
 	if raw <= 1.0:
 		return raw
 	var pr: Dictionary = cfg().get("pricing", {})
@@ -400,9 +403,24 @@ func sale_kinds() -> Array:
 
 
 func bread_price(info: Dictionary) -> int:
-	if float(info.get("cheese_g", 0.0)) > 0.0:
-		return price + maxi(price_of("cheese_salt_bread") - price_of(PRODUCT), 0)
-	return price
+	return price_for(kind_of(info))
+
+
+## 빵 종류의 지금 판매가 (모니터에서 종류마다 따로 정함)
+func price_for(kind: String) -> int:
+	if kind == PRODUCT or kind == "":
+		return price
+	return int(prices.get(kind, price_of(kind)))
+
+
+func set_price_for(kind: String, v: int) -> void:
+	var p := clampi(v, 500, 20000)
+	if kind == PRODUCT:
+		price = p
+		return
+	prices[kind] = p
+	if is_inside_tree():
+		refresh_price_tags.call_deferred()
 
 
 # ---------------------------------------------------------------- 재료 재고
@@ -534,7 +552,7 @@ func _seize() -> void:
 
 func save_game() -> void:
 	var data := {
-		"version": 1, "day": day, "money": money, "price": price, "reputation": reputation,
+		"version": 1, "day": day, "money": money, "price": price, "prices": prices, "reputation": reputation,
 		"days_to_rent": days_to_rent, "debt": debt, "notice_deadline": notice_deadline,
 		"revisit_day": revisit_day, "taken": taken, "stock": stock, "bankrupt": bankrupt,
 		"morning_news": morning_news, "recipe_pieces_by": GameData.recipe_pieces_by, "selected_recipe": GameData.selected_recipe, "recipes_owned": recipes_owned, "reservations": reservations, "res_seq": _res_seq, "leftover_breads": leftover_breads,
@@ -584,6 +602,9 @@ func _load_or_new() -> void:
 	day = int(s.get("day", 1))
 	money = int(s.get("money", 0))
 	price = int(s.get("price", 3000))
+	prices = {}
+	for k in (s.get("prices", {}) as Dictionary):
+		prices[str(k)] = int(s["prices"][k])
 	reputation = float(s.get("reputation", 50.0))
 	days_to_rent = int(s.get("days_to_rent", 7))
 	debt = int(s.get("debt", 0))
@@ -624,8 +645,9 @@ func display() -> Node:
 
 
 func price_of(product: String) -> int:
-	var prices: Dictionary = GameData.section("economy").get("default_prices", {})
-	return int(prices.get(product, 0))
+	var dp: Dictionary = GameData.section("economy").get("default_prices", {})
+	# 기본값이 없는 새 레시피는 레시피의 sell_price, 그것도 없으면 플레인 기본값
+	return int(dp.get(product, GameData.recipe(product).get("sell_price", dp.get(PRODUCT, 3000))))
 
 
 # ---------------------------------------------------------------- 홀 자리
@@ -1473,7 +1495,7 @@ func res_make_info(r: Dictionary) -> Dictionary:
 ## 받을 값: 빵 값 × 개수 (단체는 price_mult 배), 맞춤 맛을 맞췄으면 팁
 func reservation_total(r: Dictionary) -> int:
 	var ks: Dictionary = (_res_spec().get("kinds", {}) as Dictionary).get(str(r.get("kind", "normal")), {})
-	var one := bread_price({"cheese_g": 1.0} if str(r.get("recipe", "")) == "cheese_salt_bread" else {})
+	var one := price_for(str(r.get("recipe", PRODUCT)))
 	var base := float(one * int(r.get("count", 0))) * float(ks.get("price_mult", 1.0))
 	var tip := 0.0
 	if str(r.get("request", "")) != "" and res_matched(r):

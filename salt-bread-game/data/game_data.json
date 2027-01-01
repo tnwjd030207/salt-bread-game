@@ -520,7 +520,7 @@
     "pants_colors": ["#2f3640", "#4a3f35", "#5d6470", "#1f2226"],
     "hair_colors": ["#1e1713", "#3b2a1e", "#6b4a2e", "#2a2a2a", "#8a6a48", "#4a3428", "#7a4a3a", "#c49a6c", "#5a5550"],
     "_looks_note": "손님 겉모습 (customer.gd _roll_look). faces·eyes·brows: 얼굴형·눈·눈썹 모양 후보. hair_by_age: 나이대별 머리 번호 (0 짧은 1 긴 2 똥머리 3 야구모자 4 단발 5 파마 6 정수리 휑 7 옆가르마 8 포니테일 9 까까 10 비니 11 벙거지 12 양갈래). seasons: 계절별(한 달 = day.days_per_month 일, 봄→여름→가을→겨울) 옷 색·겉옷·반팔·목도리·모자·선글라스 확률. 바로 앞 손님들과 얼굴형·머리·머리색·옷색·안경 중 3가지 이상 같으면 다시 고름",
-    "order_tag": { "_note": "계산할 때·봉투/접시를 기다릴 때 손님 머리 위 표시", "takeout": "포장", "eat_in": "매장에서 먹기", "takeout_color": "#c0601f", "eat_in_color": "#2f7a4a", "font_size": 52, "height": 1.92 },
+    "order_tag": { "_note": "계산할 때·봉투/접시를 기다릴 때 손님 머리 위 표시", "takeout": "포장", "eat_in": "매장에서 먹기", "takeout_color": "#c0601f", "eat_in_color": "#2f7a4a", "font_size": 54, "detail_size": 36, "step_size": 32, "pixel_size": 0.0011, "height": 2.0, "drink": "아메리카노 1잔", "step_queue": "계산 차례예요 · 계산대를 클릭", "step_bag": "봉투에 담아 주세요", "step_plate": "접시에 담아 주세요", "step_drink": "아메리카노 건네기" },
     "looks": {
       "faces": ["oval", "round", "square", "long"],
       "eyes": ["round", "big", "narrow", "droopy", "upturned"],
