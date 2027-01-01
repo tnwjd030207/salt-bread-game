@@ -111,9 +111,9 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# Esc 는 일시정지(설정) 창 전용: 이 창은 마우스로 닫기 버튼을 눌러서만 닫음
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		_close()
 
 
 func _close() -> void:

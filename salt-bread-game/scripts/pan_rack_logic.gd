@@ -62,12 +62,19 @@ func _nearest(hit_pos: Vector3, want_filled: bool) -> int:
 	return best
 
 
+## 랙 맨 위 판을 겨눴는지 (맨 위 레일보다 확실히 위): 그땐 꽂지 않고 위에 올려놓음
+func _on_top(hit_pos: Vector3) -> bool:
+	return body().to_local(hit_pos).y > _rails[_rails.size() - 1] + 0.08
+
+
 func get_action(held: Object, hit_pos: Vector3) -> String:
 	if held is PanScript:
+		if _on_top(hit_pos):
+			return ""  # 보통 내려놓기 (랙 위에 올려놓음)
 		var n := (held as PanScript).carried_items().size()
 		if _nearest(hit_pos, false) < 0:
-			return "팬 랙이 꽉 찼어요"
-		return "클릭: 철판 꽂기" + (" (빵 %d개 같이)" % n if n > 0 else "")
+			return "팬 랙이 꽉 찼어요 · 맨 위를 겨누면 위에 올려놓아요"
+		return "클릭: 철판 꽂기" + (" (빵 %d개 같이)" % n if n > 0 else "") + " · 맨 위를 겨누면 위에 올려놓기"
 	if held == null:
 		var i := _nearest(hit_pos, true)
 		if i < 0:
@@ -80,7 +87,7 @@ func get_action(held: Object, hit_pos: Vector3) -> String:
 func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 	if held is PanScript:
 		var i := _nearest(hit_pos, false)
-		if i < 0:
+		if i < 0 or _on_top(hit_pos):
 			return {}
 		_put(held as PanScript, i)
 		Sfx.play_at(self, Sfx.knock(1900.0, 0.04, 0.35, 0.5), -10.0)

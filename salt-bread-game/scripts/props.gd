@@ -564,6 +564,7 @@ static func recipe_lines(recipe_id: String) -> PackedStringArray:
 	var names := GameData.section("ingredients")
 	var lines := PackedStringArray()
 	var targets := GameData.recipe_targets(recipe)
+	var tol := float(recipe.get("tolerance_percent", 5)) / 100.0
 	for id in targets:
 		var info: Dictionary = names.get(id, {})
 		var adj := float((recipe.get("adjust", {}) as Dictionary).get(id, 1.0))
@@ -572,7 +573,9 @@ static func recipe_lines(recipe_id: String) -> PackedStringArray:
 			note = " (예약 요청: %d%% 덜)" % roundi((1.0 - adj) * 100.0)
 		elif adj > 1.0:
 			note = " (예약 요청: %d%% 더)" % roundi((adj - 1.0) * 100.0)
-		lines.append("%s   %s g%s" % [str(info.get("name", id)), num(float(targets[id])), note])
+		# 허용 오차를 g 으로 (재료마다 목표의 ±%, 1g 단위)
+		var tg := maxf(roundf(float(targets[id]) * tol), 1.0)
+		lines.append("%s   %s g (±%s g)%s" % [str(info.get("name", id)), num(float(targets[id])), num(tg), note])
 	if recipe.has("cheese_per_piece"):
 		var cpp := float(recipe.get("cheese_per_piece", 10))
 		lines.append("%s   %s g (한 개에 %s g)" % [str((names.get("cheese", {}) as Dictionary).get("name", "치즈")), num(cpp * GameData.pieces(recipe)), num(cpp)])
@@ -593,7 +596,7 @@ static func recipe_title(recipe_id: String) -> String:
 
 static func recipe_note(recipe_id: String) -> String:
 	var recipe: Dictionary = GameData.current_recipe() if recipe_id == "" else GameData.recipe(recipe_id)
-	return "허용 오차 ±%s%%" % num(float(recipe.get("tolerance_percent", 5)))
+	return "괄호 안 ±g 만큼은 틀려도 괜찮아요"
 
 
 static func _recipe_sheet(r: Node3D, s: Vector3, recipe_id: String) -> void:

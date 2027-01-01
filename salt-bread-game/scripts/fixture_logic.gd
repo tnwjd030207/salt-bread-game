@@ -66,7 +66,9 @@ func _physics_process(delta: float) -> void:
 			_leaving.remove_at(i)
 			continue
 		var local := body().to_local(leaving.global_position)
-		if absf(local.x) > half.x or absf(local.y) > half.y or absf(local.z) > half.z:
+		# 꺼낸 뒤 손에서 바로 내려놓았으면 (아직 기구 가까이) 충돌을 다시 켬: 안 그러면 기구 속으로 빠짐 (싱크대 위 철판 등)
+		var dropped := not bool(leaving.get("is_held")) and not leaving.freeze and leaving.get("holder") == null
+		if dropped or absf(local.x) > half.x or absf(local.y) > half.y or absf(local.z) > half.z:
 			leaving.remove_collision_exception_with(body())
 			_leaving.remove_at(i)
 

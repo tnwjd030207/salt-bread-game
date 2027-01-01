@@ -664,11 +664,13 @@
     "_note": "남은 빵은 그 자리(진열대·작업대·철판·바닥)에 남아 다음 날이 되면 상한 빵이 된다 (mold_days 1). 상한 빵은 못 팔고, 진열대에 있으면 본 손님이 실망해 평판이 깎임. 벌레·날파리는 없음(flies 0). 청소 알바는 진열대 빵·예약 상자 말고는 상한 빵을 버려 줌, 진열대 빵은 직접 버리기. 냉동실 반죽은 상하지 않음. stale_days 는 mold_days 와 같게(딱딱한 단계 없음)",
     "stale_days": 1,
     "mold_days": 1,
+    "_mold_note": "mold_color: 곰팡이 반점 색, mold_cover: 0~1 클수록 반점이 적음(잡음이 이 값보다 높은 곳만), mold_noise_freq: 클수록 반점이 잘고 많음",
     "_score_note": "stale_score_penalty: 딱딱한 빵 점수에서 빼는 값 (0~100)",
     "stale_score_penalty": 40,
     "stale_color": "#8a7a62",
-    "mold_color": "#7f9a6a",
-    "mold_spots": 7,
+    "mold_color": "#a7ad98",
+    "mold_cover": 0.62,
+    "mold_noise_freq": 0.012,
     "flies": 0
   },
   "reservations": {

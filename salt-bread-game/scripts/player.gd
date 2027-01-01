@@ -278,10 +278,14 @@ func _on_click() -> void:
 			"wipe":
 				pass  # 위에서 문지르기를 시작했음 (여기서 내려놓지 않음)
 			_:
-				if not _stack.is_empty() and hit.has("collider"):
-					_lay_out(hit_pos)
+				if not _stack.is_empty():
+					# 여러 개 든 채로는 평평한 곳(작업대·선반 등)을 겨눠야만 내려놓음 (허공·바닥·벽을 눌러 다 떨어뜨리지 않게)
+					var flat := hit.has("collider") and (hit["normal"] as Vector3).y > 0.6 and hit_pos.y > 0.3
+					if flat:
+						_lay_out(hit_pos)
+					else:
+						hud.toast("%d개를 들고 있어요 · 철판이나 작업대 위를 겨눠 클릭하면 내려놓아요" % (_stack.size() + 1), 2.5)
 				else:
-					_stack_release()
 					_drop()
 		return
 	if collider is DoughScript and not (collider as DoughScript).can_pick():
@@ -551,7 +555,7 @@ func _physics_process(delta: float) -> void:
 			var ratio := _pour_tilt_ratio()
 			_flowing = _pouring.update_pour(held, _pour_bowl, held.ingredient, held.pour_offset, ratio, delta) > 0.0
 	elif not _stack.is_empty():
-		_stack_release()
+		_promote_stack()
 	else:
 		_pour_tilt = 0.0
 	if _shape_dough != null:
@@ -650,7 +654,7 @@ func _update_stack() -> void:
 		return
 	_stack = _stack.filter(func(o: Variant) -> bool: return is_instance_valid(o))
 	if not is_instance_valid(held):
-		_stack_release()
+		_promote_stack()
 		return
 	var base := held.global_transform
 	var he: Vector3 = held.half_extents
@@ -667,6 +671,19 @@ func _unstack_layers(d: DoughScript) -> void:
 	d.collision_layer = int(saved[0])
 	d.collision_mask = int(saved[1])
 	d.remove_meta("stack_layers")
+
+
+## 손의 빵을 어딘가에 건넸을 때(진열·봉투·냉동실 등): 얹어 든 나머지는 떨어뜨리지 않고 다음 것을 손에 듦
+func _promote_stack() -> void:
+	_stack = _stack.filter(func(o: Variant) -> bool: return is_instance_valid(o) and not (o as Node).is_queued_for_deletion())
+	if _stack.is_empty():
+		return
+	var nxt := _stack.pop_front() as DoughScript
+	_unstack_layers(nxt)
+	_try_pick(nxt)
+	if held != nxt:
+		nxt.freeze = false  # 못 들었으면 (다른 사람이 듦) 내려놓음
+		_stack_release()
 
 
 ## 얹어 든 반죽을 그 자리에 내려놓는다 (떨어뜨림)
@@ -1623,7 +1640,7 @@ func _proxy_physics(delta: float) -> void:
 			var ratio := _pour_tilt_ratio()
 			_flowing = _pouring.update_pour(held, _pour_bowl, held.ingredient, held.pour_offset, ratio, delta) > 0.0
 	elif not _stack.is_empty():
-		_stack_release()
+		_promote_stack()
 	else:
 		_pour_tilt = 0.0
 	if _shape_dough != null:

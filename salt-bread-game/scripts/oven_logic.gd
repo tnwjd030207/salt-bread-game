@@ -136,6 +136,13 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 func _set_door(i: int, open: bool) -> void:
 	var st := _state[i]
 	st["open"] = open
+	if not open and st["pan"] != null and is_instance_valid(st["pan"]) and not net_view_only():
+		var raw := 0
+		for d in (st["pan"] as PanScript).carried_items():
+			if d.get("rolled") == false and float(d.get("baked_sec")) <= 0.0:
+				raw += 1
+		if raw > 0:
+			hud_toast("성형하지 않은 반죽 %d개는 구워지지 않아요 (밀고 끝까지 말아서 모양을 만든 뒤 구워요)" % raw)
 	if not open and st["pan"] != null:
 		st["closed_once"] = true
 	Sfx.play_at(self, Sfx.noise_burst(0.12 if open else 0.08, 0.2, 0.35), -8.0)
@@ -176,7 +183,8 @@ func _physics_process(delta: float) -> void:
 			_set_sizzle(st, 0.0)
 			continue
 		for dough in (pan as PanScript).carried_items():
-			if dough.has_method("bake") and not net_view_only():
+			# 성형(끝까지 말기)하지 않은 반죽은 굽지 않음 (철판에 올리는 건 됨). 이미 구운 빵은 계속 익음
+			if dough.has_method("bake") and not net_view_only() and (bool(dough.get("rolled")) or float(dough.get("baked_sec")) > 0.0):
 				dough.call("bake", delta * rate)
 				if float(dough.get("butter_g")) > 0.0 and bool(dough.get("rolled")):
 					hot = maxf(hot, sizzle_amount(float(dough.get("baked_sec"))))

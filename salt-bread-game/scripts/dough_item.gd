@@ -1060,25 +1060,38 @@ func set_age(age: int) -> void:
 		display_name = "딱딱해진 " + ("치즈 소금빵" if cheese_g > 0.0 else "소금빵")
 
 
+## 곰팡이: 빵 겉면 색에 얼룩덜룩 번진 옅은 회녹색 반점을 섞는다 (튀어나온 덩어리 없이, 겉면 무늬로)
+static var _mold_mask: NoiseTexture2D
+
+
 func _add_mold(sp: Dictionary) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = GameData.color(sp.get("mold_color"), Color("#7f9a6a"))
-	mat.roughness = 1.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = get_instance_id()
-	for i in int(sp.get("mold_spots", 7)):
-		var mi := MeshInstance3D.new()
-		var sph := SphereMesh.new()
-		var r := rng.randf_range(0.006, 0.013)
-		sph.radius = r
-		sph.height = r * 0.9
-		mi.mesh = sph
-		mi.material_override = mat
-		if rolled and _log_r > 0.0:
-			mi.position = log_point(rng.randf_range(0.15, 0.85), PI * 0.5 + rng.randfn(0.0, 0.5), _log_r, _log_len, 3.0)
-		else:
-			mi.position = Vector3(rng.randf_range(-0.5, 0.5) * half_extents.x, dome_height * 0.8, rng.randf_range(-0.5, 0.5) * half_extents.z)
-		_shape_root.add_child(mi)
+	if _bake_mat == null:
+		return
+	if _mold_mask == null:
+		var n := FastNoiseLite.new()
+		n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		n.frequency = float(sp.get("mold_noise_freq", 0.012))
+		n.fractal_octaves = 4
+		var ramp := Gradient.new()
+		# 잡음의 높은 곳만 얼룩으로: 가장자리는 부드럽게 흐려짐
+		var cut := float(sp.get("mold_cover", 0.62))
+		ramp.set_color(0, Color(0, 0, 0, 0))
+		ramp.set_offset(0, cut)
+		ramp.set_color(1, Color(1, 1, 1, 1))
+		ramp.set_offset(1, minf(cut + 0.2, 1.0))
+		_mold_mask = NoiseTexture2D.new()
+		_mold_mask.width = 256
+		_mold_mask.height = 256
+		_mold_mask.seamless = true
+		_mold_mask.noise = n
+		_mold_mask.color_ramp = ramp
+	var plain := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	plain.fill(GameData.color(sp.get("mold_color"), Color("#a7ad98")))
+	_bake_mat.detail_enabled = true
+	_bake_mat.detail_mask = _mold_mask
+	_bake_mat.detail_albedo = ImageTexture.create_from_image(plain)
+	_bake_mat.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+	_bake_mat.detail_uv_layer = BaseMaterial3D.DETAIL_UV_1
 	var fly_mat := StandardMaterial3D.new()
 	fly_mat.albedo_color = Color("#151515")
 	var fly_mesh := SphereMesh.new()
