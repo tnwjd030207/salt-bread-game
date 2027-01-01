@@ -46,6 +46,9 @@ var _col: CollisionShape3D
 var _arms: Array[Node3D] = []
 var _bag: Node3D
 var _speech: Label3D
+var _order_tag: Label3D  ## 계산할 때·받을 때 머리 위 "포장" / "매장에서 먹기"
+var _order_bg: MeshInstance3D  ## 이름표 뒤 색 배경판
+var _order_bg_mat: StandardMaterial3D
 var _speech_time := 0.0
 var _retry := 1.0
 var _body: Node3D
@@ -208,7 +211,7 @@ func assign(kind: String, item: Node) -> void:
 func receipt_text() -> String:
 	if not reservation.is_empty():
 		return "예약 %s · 빵 %d개" % [str(reservation.get("name", "")), int(reservation.get("count", 0))]
-	var t := "빵 %d개" % breads.size()
+	var t := "%s · 빵 %d개" % [order_kind_text(), breads.size()]
 	if _drink:
 		t += " + 아메리카노"
 	return t
@@ -416,7 +419,35 @@ func say(line: String) -> void:
 
 # ---------------------------------------------------------------- 움직임
 
+## 포장 / 매장 표시: 맨 앞에서 계산을 기다릴 때와, 계산 뒤 봉투·접시를 기다릴 때
+func order_kind_text() -> String:
+	var ot: Dictionary = GameData.section("customers").get("order_tag", {})
+	return str(ot.get("eat_in", "매장에서 먹기")) if eat_in else str(ot.get("takeout", "포장"))
+
+
+func _update_order_tag() -> void:
+	if _order_tag == null or not is_instance_valid(shop):
+		return
+	var show: bool = reservation.is_empty() and (_need.has("bag") or _need.has("plate") \
+		or (_state == "queue" and shop.call("front_customer_ready") == self))
+	_order_tag.visible = show
+	_order_bg.visible = show
+	# 이름표가 있으면 말풍선은 그 위로
+	_speech.position.y = 2.2 if show else 2.05
+	if show:
+		var ot: Dictionary = GameData.section("customers").get("order_tag", {})
+		var eat := eat_in if not (_need.has("bag") or _need.has("plate")) else _need.has("plate")
+		var txt := str(ot.get("eat_in", "매장에서 먹기")) if eat else str(ot.get("takeout", "포장"))
+		if _order_tag.text != txt:
+			_order_tag.text = txt
+			var h := float(_order_tag.font_size) * _order_tag.pixel_size
+			(_order_bg.mesh as QuadMesh).size = Vector2(h * 0.95 * float(txt.length()) + h * 0.9, h * 1.45)
+		var col := GameData.color(ot.get("eat_in_color" if eat else "takeout_color"), Color("#2f7a4a") if eat else Color("#c0601f"))
+		_order_bg_mat.albedo_color = Color(col, 0.92)
+
+
 func _physics_process(delta: float) -> void:
+	_update_order_tag()
 	var c: Dictionary = shop.call("cfg") if is_instance_valid(shop) else {}
 	if _state == "wait_hand":
 		var pg := _pickup_goal()
@@ -1157,6 +1188,37 @@ func _build_body(c: Dictionary) -> void:
 	_speech.position = Vector3(0, 2.05, 0)
 	_speech.visible = false
 	add_child(_speech)
+
+	var ot: Dictionary = GameData.section("customers").get("order_tag", {})
+	_order_tag = Label3D.new()
+	if Props.font != null:
+		_order_tag.font = Props.font
+	_order_tag.font_size = int(ot.get("font_size", 40))
+	_order_tag.pixel_size = 0.0022
+	_order_tag.outline_size = 0
+	_order_tag.modulate = Color.WHITE
+	_order_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_order_tag.no_depth_test = true
+	_order_tag.position = Vector3(0, float(ot.get("height", 1.9)), 0)
+	_order_tag.visible = false
+	_order_tag.render_priority = 2
+	add_child(_order_tag)
+	# 글자 뒤 둥근 느낌의 색 판 (포장 주황 / 매장 초록)
+	_order_bg = MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.3, 0.12)
+	_order_bg.mesh = q
+	_order_bg_mat = StandardMaterial3D.new()
+	_order_bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_order_bg_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_order_bg_mat.no_depth_test = true
+	_order_bg_mat.render_priority = 1
+	_order_bg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_order_bg.material_override = _order_bg_mat
+	_order_bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_order_bg.position = _order_tag.position
+	_order_bg.visible = false
+	add_child(_order_bg)
 
 
 ## 걸을 때 발소리 (플레이어보다 작게)

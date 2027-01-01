@@ -119,6 +119,7 @@ func _process(_delta: float) -> void:
 		_screen.font_size = 52
 		return
 	var lines := PackedStringArray()
+	lines.append("[ %s ]" % str(c.call("order_kind_text")))  # 맨 위에 포장 / 매장
 	for row in rows:
 		lines.append("%s %d × %s" % [str(row[0]), int(row[1]), Props.money_text(int(row[2]))])
 	lines.append("합계 %s원" % Props.money_text(int(c.call("total_price"))))

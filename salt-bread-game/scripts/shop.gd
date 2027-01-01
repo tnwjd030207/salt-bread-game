@@ -206,13 +206,16 @@ func _spawn(reservation: Dictionary = {}) -> void:
 	ring_bell()
 	get_parent().add_child(c)
 	customers.append(c)
-	# 들어오는 손님 발자국 (밀대 걸레로 닦기)
+	# 들어오는 손님 발자국 (밀대 걸레로 닦기) + 홀 기구 손때
+	_soil_hall_by_customer()
 	var cl := GameData.section("cleaning")
 	if _rng.randf() < float(cl.get("floor_spot_chance", 0.3)):
 		var fa: Array = cl.get("floor_area", [[-0.6, 4.4], [2.0, 6.7]])
 		var lo := Vector2(float(fa[0][0]), float(fa[0][1]))
 		var hi := Vector2(float(fa[1][0]), float(fa[1][1]))
-		DirtScript.floor_spot(get_tree(), Vector3(_rng.randf_range(lo.x, hi.x), 0.0, _rng.randf_range(lo.y, hi.y)))
+		# 한 번에 조금씩 (같은 자리에 또 생기면 진해짐)
+		var fam: Array = cl.get("floor_spot_amount", [0.25, 0.5])
+		DirtScript.floor_spot(get_tree(), Vector3(_rng.randf_range(lo.x, hi.x), 0.0, _rng.randf_range(lo.y, hi.y)), _rng.randf_range(float(fam[0]), float(fam[1])))
 
 
 # ---------------------------------------------------------------- 하루 흐름
@@ -1725,10 +1728,34 @@ func _soil_random() -> void:
 		var id: String = ids[_rng.randi_range(0, ids.size() - 1)]
 		var tg: Dictionary = targets[id]
 		var ar: Array = tg.get("area", [0.3, 0.3])
-		DirtScript.soil_fixture(get_tree(), id, str(tg.get("kind", "fixture")), str(tg.get("label", _fixture_name(id) + " 얼룩")), _rng.randf_range(float(am[0]), float(am[1])), Vector2(float(ar[0]), float(ar[1])))
+		# 곳마다 더러워지는 빠르기 (scale: 1 = 보통, 작을수록 천천히)
+		var amount := _rng.randf_range(float(am[0]), float(am[1])) * float(tg.get("scale", 1.0))
+		if bool(tg.get("hall", false)):
+			amount *= float(cl.get("hall_idle_scale", 0.3))  # 홀은 손님이 드나들 때 주로 더러워짐 (아래 _soil_hall_by_customer)
+		DirtScript.soil_fixture(get_tree(), id, str(tg.get("kind", "fixture")), str(tg.get("label", _fixture_name(id) + " 얼룩")), amount, Vector2(float(ar[0]), float(ar[1])))
 	if _rng.randf() < float(cl.get("kitchen_floor_chance", 0.35)):
 		var fa: Array = cl.get("kitchen_floor_area", [[-2.3, -1.3], [2.3, 1.6]])
-		DirtScript.floor_spot(get_tree(), Vector3(_rng.randf_range(float(fa[0][0]), float(fa[1][0])), 0.0, _rng.randf_range(float(fa[0][1]), float(fa[1][1]))), _rng.randf_range(float(am[0]), float(am[1])) + 0.3)
+		DirtScript.floor_spot(get_tree(), Vector3(_rng.randf_range(float(fa[0][0]), float(fa[1][0])), 0.0, _rng.randf_range(float(fa[0][1]), float(fa[1][1]))), _rng.randf_range(float(am[0]), float(am[1])) * float(cl.get("kitchen_floor_scale", 1.0)))
+
+
+## 손님이 들어올 때: hall_per_customer 확률로 홀 기구(진열대·계산대·커피 머신) 하나에 얼룩 조금.
+## 손님이 많이 드나들수록 홀이 빨리 더러워진다.
+func _soil_hall_by_customer() -> void:
+	var cl := GameData.section("cleaning")
+	if _rng.randf() >= float(cl.get("hall_per_customer", 0.15)):
+		return
+	var targets: Dictionary = cl.get("random_targets", {})
+	var ids: Array = []
+	for id in targets:
+		if bool((targets[id] as Dictionary).get("hall", false)) and get_parent().get_node_or_null(id) != null:
+			ids.append(id)
+	if ids.is_empty():
+		return
+	var id: String = ids[_rng.randi_range(0, ids.size() - 1)]
+	var tg: Dictionary = targets[id]
+	var am: Array = cl.get("random_amount", [0.3, 0.6])
+	var ar: Array = tg.get("area", [0.3, 0.3])
+	DirtScript.soil_fixture(get_tree(), id, str(tg.get("kind", "fixture")), str(tg.get("label", _fixture_name(id) + " 얼룩")), _rng.randf_range(float(am[0]), float(am[1])) * float(tg.get("scale", 1.0)), Vector2(float(ar[0]), float(ar[1])))
 
 
 func _fixture_name(id: String) -> String:

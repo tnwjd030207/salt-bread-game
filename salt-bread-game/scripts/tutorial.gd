@@ -27,6 +27,7 @@ var _dialog: Control
 var _panel: PanelContainer
 var _count: Label
 var _text: Label
+var _warn: Label  ## 잘못하면 어떻게 되는지 (주황 "주의!")
 var _check: Label
 var _wait := 0.0
 var _start_pos := Vector3.INF
@@ -139,6 +140,9 @@ func _build_panel(root: Control) -> void:
 	_check.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_text = _label(box, "", 19, Color("#fff4e0"))
 	_text.custom_minimum_size.x = 398
+	_warn = _label(box, "", 16, Color("#ffb46a"))
+	_warn.custom_minimum_size.x = 398
+	_warn.visible = false
 	_label(box, "Esc → 튜토리얼 그만하기", 13, Color(1, 1, 1, 0.45)).autowrap_mode = TextServer.AUTOWRAP_OFF
 	_panel.visible = false
 
@@ -189,6 +193,9 @@ func _goto(i: int) -> void:
 	_count.text = "%s %d / %d" % ["튜토리얼" if ask else "예약·모니터 안내", i + 1, _steps.size()]
 	_check.text = ""
 	_text.text = str(step.get("text", ""))
+	var warn := str(step.get("warn", ""))
+	_warn.text = "주의! " + warn if warn != "" else ""
+	_warn.visible = warn != ""
 	_panel.visible = true
 	_panel.reset_size.call_deferred()
 	var done := str(step.get("done", ""))

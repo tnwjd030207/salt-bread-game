@@ -73,7 +73,8 @@ func _set_running(on: bool) -> void:
 		if bowl.measure_result.is_empty() and bowl.is_doughable():
 			bowl.add_knead(0.0)
 			var score := float(bowl.measure_result.get("score", 0.0))
-			hud_toast("계량 점수 %d점" % roundi(score) + _measure_hint(bowl.measure_result))
+			# 100점이면 점수만, 아니면 무엇이 많거나 부족한지 한마디
+			hud_toast("계량 점수 %d점" % roundi(score) + ("" if roundi(score) >= 100 else _measure_hint(bowl.measure_result)))
 		elif not bowl.is_doughable() and not _warned_dry:
 			_warned_dry = true
 			hud_toast("밀가루와 물이 알맞게 있어야 반죽이 돼요")

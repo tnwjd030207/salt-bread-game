@@ -44,6 +44,7 @@ var _wipe_off := Vector2.ZERO  ## 문지를 때 도구가 손에서 움직이는
 var _shape_dough: DoughScript = null
 var _shape_kind := ""
 var _pin_offset := 0.0
+var _pin_side := 0.0  ## 밀대가 반죽 위에서 좌우로 따라 움직인 정도 (마우스 좌우)
 
 var _gravity := 9.8
 var _hands: Node3D
@@ -111,6 +112,7 @@ func _setup_input() -> void:
 	_add_key_action("move_left", [KEY_A, KEY_LEFT])
 	_add_key_action("move_right", [KEY_D, KEY_RIGHT])
 	_add_key_action("crouch_toggle", [KEY_C])
+	_add_key_action("turn_held", [KEY_R])
 	# Ctrl 은 쓰지 않음: 웹에서 Ctrl+W(앞으로 가기 W) 를 누르면 브라우저 탭이 닫힌다
 	_add_key_action("run", [KEY_SHIFT])
 	if not InputMap.has_action("interact"):
@@ -142,7 +144,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_pour_amount = clampf(_pour_base + absf(_pour_drag) * _f("pour_drag_sensitivity", 0.006), 0.0, 1.0)
 			return
 		if _shape_dough != null:
-			_shape_drag(motion.relative.y)
+			_shape_drag(motion.relative.y, motion.relative.x)
 			return
 		if _wipe != null:
 			_wipe_drag(motion.relative)
@@ -155,6 +157,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event.is_action_pressed("crouch_toggle"):
 		_crouch_toggle = not _crouch_toggle
+	elif event.is_action_pressed("turn_held"):
+		_turn_held()
 	elif event.is_action_pressed("interact"):
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -253,6 +257,8 @@ func _on_click() -> void:
 				_stack_add(collider)
 			"pan_place":
 				_place_on_pan(_pan_target(collider))
+			"wipe":
+				pass  # 위에서 문지르기를 시작했음 (여기서 내려놓지 않음)
 			_:
 				if not _stack.is_empty() and hit.has("collider"):
 					_lay_out(hit_pos)
@@ -311,7 +317,7 @@ func _held_action(collider: Variant, hit_pos: Vector3) -> String:
 		return "cut"
 	if held is DoughScript and (held as DoughScript).is_piece() and collider is BowlScript:
 		return "put"
-	if _is_shaped(held) and _is_shaped(collider) and collider != held and (collider as DoughScript).can_pick() \
+	if _is_shaped(held) and _is_shaped(collider) and _same_stage(held, collider) and collider != held and (collider as DoughScript).can_pick() \
 			and not _stack.has(collider) and _stack.size() + 1 < _stack_max():
 		return "stack"
 	if _is_shaped(held) and _pan_target(collider) != null:
@@ -360,6 +366,9 @@ func _start_shape(dough: DoughScript, kind: String) -> void:
 	_shape_dough = dough
 	_shape_kind = kind
 	_pin_offset = 0.0
+	_pin_side = 0.0
+	if held != null and held.tool_kind == "rolling_pin":
+		_held_rel_basis = held.upright_basis  # 밀 때는 늘 가로로 눕혀 든다
 	dough.face_toward(global_position)
 	dough.rolling_now = kind == "roll"
 	add_collision_exception_with(dough)
@@ -373,7 +382,7 @@ func _start_shape(dough: DoughScript, kind: String) -> void:
 
 
 ## 누른 채 끄는 마우스 움직임 → 밀기(앞뒤 아무 쪽이나) / 말기(위로 = 앞으로 밀기)
-func _shape_drag(dy: float) -> void:
+func _shape_drag(dy: float, dx: float = 0.0) -> void:
 	if not is_instance_valid(_shape_dough):
 		_stop_shape()
 		return
@@ -384,7 +393,11 @@ func _shape_drag(dy: float) -> void:
 		_push_neighbors(_shape_dough)
 		_roll_drive = minf(1.0, _roll_drive + absf(dy) * 0.03)
 		var reach_z := float(_shape_dough.get("radius")) + 0.03
-		_pin_offset = clampf(_pin_offset + dy * 0.0007, -reach_z, reach_z)
+		# 마우스를 움직이는 만큼 밀대가 반죽 위를 앞뒤·좌우로 따라간다
+		var follow := _f("pin_follow", 0.0012)
+		_pin_offset = clampf(_pin_offset + dy * follow, -reach_z, reach_z)
+		var reach_x := maxf(float(_shape_dough.get("radius")) * 0.5, 0.02)
+		_pin_side = clampf(_pin_side + dx * follow * 0.6, -reach_x, reach_x)
 	else:
 		_shape_dough.add_roll(-dy * float(p.get("roll_per_px", 0.0025)))
 		_keep_on_surface(_shape_dough)
@@ -560,8 +573,14 @@ func _ray_hit() -> Dictionary:
 var _stack: Array = []
 
 
+## 여러 개 같이 들 수 있는 것: 말아 둔 반죽, 또는 구운 빵
 func _is_shaped(o: Variant) -> bool:
-	return o is DoughScript and (o as DoughScript).rolled and (o as DoughScript).baked_sec <= 0.0
+	return o is DoughScript and (o as DoughScript).rolled
+
+
+## 굽기 전 반죽끼리, 구운 빵끼리만 같이 든다
+static func _same_stage(a: Variant, b: Variant) -> bool:
+	return ((a as DoughScript).baked_sec > 0.0) == ((b as DoughScript).baked_sec > 0.0)
 
 
 func _stack_max() -> int:
@@ -580,7 +599,8 @@ func _stack_add(d: DoughScript) -> void:
 	d.collision_layer = 0
 	d.collision_mask = 0
 	Sfx.play_at(d, Sfx.noise_burst(0.07, 0.15, 0.35), -14.0, 1.1)
-	hud.call("toast", "성형 반죽 %d개 들고 있어요 · 철판을 클릭하면 한 번에 놓아요 (최대 %d개)" % [_stack.size() + 1, _stack_max()], 2.5)
+	var what := "빵" if (held as DoughScript).baked_sec > 0.0 else "성형 반죽"
+	hud.call("toast", "%s %d개 들고 있어요 · 철판을 클릭하면 한 번에 줄 맞춰 놓아요 (최대 %d개)" % [what, _stack.size() + 1, _stack_max()], 2.5)
 
 
 ## 얹어 든 반죽들이 손의 반죽 위·옆에 작게 쌓여 따라온다
@@ -747,6 +767,14 @@ func _try_pick(item: ItemScript) -> void:
 	_held_rel_basis = item.upright_basis
 
 
+## R: 든 밀대를 가로 ↔ 세로로 돌린다 (놓을 때 그 방향 그대로 놓임)
+func _turn_held() -> void:
+	if held == null or not is_instance_valid(held) or held.tool_kind != "rolling_pin" or _shape_dough != null:
+		return
+	_held_rel_basis = Basis(Vector3.UP, PI * 0.5) * _held_rel_basis
+	Sfx.play_at(held, Sfx.noise_burst(0.05, 0.1, 0.3), -16.0)
+
+
 func _drop() -> void:
 	_stop_pour()
 	var item := held
@@ -788,9 +816,11 @@ func _update_held(delta: float) -> void:
 		target_pos = spout_goal - target_basis * off
 	elif _shape_kind == "flatten" and is_instance_valid(_shape_dough):
 		# 밀대를 반죽 위에 눕혀 놓고, 끄는 만큼 앞뒤로 굴린다
-		target_basis = _yaw_basis() * _held_rel_basis
+		# 앞뒤로 움직인 만큼 밀대가 제 축으로 굴러간다
+		var spin := _pin_offset / maxf(float(held.get("radius_top")) if held.get("radius_top") != null else 0.025, 0.01)
+		target_basis = Basis(_yaw_basis().x, -spin) * _yaw_basis() * _held_rel_basis
 		var d := _shape_dough
-		target_pos = d.global_position + d.global_basis.z * _pin_offset \
+		target_pos = d.global_position + d.global_basis.z * _pin_offset + _yaw_basis().x * _pin_side \
 			+ Vector3.UP * (float(d.get("dome_height")) * 0.5 + held.vertical_half_extent() + 0.004)
 	else:
 		_pour_tilt = move_toward(_pour_tilt, 0.0, delta * 2.5)
@@ -801,7 +831,10 @@ func _update_held(delta: float) -> void:
 			var right := _yaw_basis().x
 			var fwd := -_yaw_basis().z
 			target_pos += right * _wipe_off.x + fwd * _wipe_off.y + Vector3.DOWN * 0.02
-			_wipe_off = _wipe_off.move_toward(Vector2.ZERO, delta * 0.3)
+			# 움직이는 방향으로 살짝 비틀어 닦는 느낌
+			target_basis = Basis(Vector3.UP, -_wipe_off.x * 2.5) * target_basis
+		else:
+			_wipe_off = _wipe_off.move_toward(Vector2.ZERO, delta * 0.6)
 		if _chop_time > 0.0:
 			# 스크래퍼를 툭 내리찍었다 올리는 동작
 			_chop_time -= delta
@@ -935,6 +968,8 @@ func _update_aim() -> void:
 				hud.show_target(_name_of(collider), str(_logic_of(collider).call("get_action", held, hit_pos)))
 			_:
 				var note := _dirt_note(collider, hit_pos)
+				if held.tool_kind == "rolling_pin":
+					note = " · R: 가로/세로 돌리기" + note
 				hud.show_target(_item_name(held), "클릭: 내려놓기" + note)
 		return
 	if collider is DoughScript and not (collider as DoughScript).can_pick():
@@ -1123,7 +1158,7 @@ func _wipe_block(d: Node) -> String:
 		var sink := get_tree().current_scene.get_node_or_null("sink") as Node3D
 		var dist := float(GameData.section("cleaning").get("sink_dist", 1.1))
 		if sink == null or (d.get_parent() as Node3D).global_position.distance_to(sink.global_position) > dist:
-			return "철판은 싱크대로 가져가서 씻어요"
+			return "철판은 싱크대에서 씻어요 (철판을 들고 싱크대를 클릭해 올려놓기)"
 	return ""
 
 
@@ -1131,7 +1166,10 @@ func _wipe_drag(rel: Vector2) -> void:
 	if not is_instance_valid(_wipe):
 		_wipe = null
 		return
-	_wipe_off = (_wipe_off + Vector2(rel.x, -rel.y) * 0.0006).limit_length(0.07)
+	# 마우스를 움직인 만큼 도구가 얼룩 위를 따라 움직인다 (얼룩 넓이 안에서)
+	var area: Vector2 = _wipe.get("area") if _wipe.get("area") is Vector2 else Vector2(0.3, 0.3)
+	var reach := clampf(maxf(area.x, area.y) * 0.5, 0.1, 0.3)
+	_wipe_off = (_wipe_off + Vector2(rel.x, -rel.y) * _f("wipe_follow", 0.0012)).limit_length(reach)
 	var rate := float(GameData.section("cleaning").get("scrub_per_px", 0.0016))
 	if bool(_wipe.call("scrub", rel.length() * rate)):
 		var what := str(_wipe.get("label"))
@@ -1190,8 +1228,47 @@ func _keep_on_surface(d: Node3D) -> void:
 	var hi := r.end - ext
 	var nx := clampf(p.x, lo.x, maxf(lo.x, hi.x)) if lo.x <= hi.x else r.get_center().x
 	var nz := clampf(p.z, lo.y, maxf(lo.y, hi.y)) if lo.y <= hi.y else r.get_center().y
+	# 작업대 위에 붙박인 기구(저울 등)와 겹치면 바깥으로 밀어낸다 (겹치면 물리가 반죽을 아래로 밀어 사라짐)
+	var bottom := p.y - float(d.get("half_extents").y)
+	for fr in _fixtures_on(bottom):
+		var br := (fr as Rect2).grow(0.008)
+		var ox := minf(nx + ext.x, br.end.x) - maxf(nx - ext.x, br.position.x)
+		var oz := minf(nz + ext.y, br.end.y) - maxf(nz - ext.y, br.position.y)
+		if ox <= 0.0 or oz <= 0.0:
+			continue
+		# 덜 겹친 쪽으로, 작업대 안에 남는 방향을 먼저
+		var cands: Array = [
+			[ox, Vector2(br.position.x - ext.x, nz)], [ox, Vector2(br.end.x + ext.x, nz)],
+			[oz, Vector2(nx, br.position.y - ext.y)], [oz, Vector2(nx, br.end.y + ext.y)]]
+		var best := Vector2(nx, nz)
+		var best_d := 1e9
+		for c in cands:
+			var q: Vector2 = c[1]
+			var inside := q.x >= lo.x - 0.001 and q.x <= hi.x + 0.001 and q.y >= lo.y - 0.001 and q.y <= hi.y + 0.001
+			var dist := q.distance_to(Vector2(nx, nz)) + (0.0 if inside else 10.0)
+			if dist < best_d:
+				best_d = dist
+				best = q
+		nx = best.x
+		nz = best.y
 	if absf(nx - p.x) > 0.0005 or absf(nz - p.z) > 0.0005:
 		d.global_position = Vector3(nx, p.y, nz)
+
+
+## 바닥 높이 bottom 인 윗면 위에 서 있는 기구들의 xz 사각형 (저울·반죽기 등)
+func _fixtures_on(bottom: float) -> Array:
+	var out: Array = []
+	for f in GameData.list("fixtures"):
+		var fs: Dictionary = f
+		var pos := GameData.vec3(fs.get("position"))
+		var size := GameData.vec3(fs.get("size"))
+		if absf(pos.y - size.y * 0.5 - bottom) > 0.05:
+			continue
+		var rot := GameData.vec3(fs.get("rotation_deg"))
+		if absf(fmod(absf(rot.y), 180.0) - 90.0) < 1.0:
+			size = Vector3(size.z, size.y, size.x)
+		out.append(Rect2(pos.x - size.x * 0.5, pos.z - size.z * 0.5, size.x, size.z))
+	return out
 
 
 ## 반죽을 다른 반죽과 겹치지 않는 가까운 빈자리로 옮긴다 (작업대 등 윗면 안에서).

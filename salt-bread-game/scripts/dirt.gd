@@ -100,7 +100,8 @@ func _refresh() -> void:
 	if _mat == null:
 		return
 	var a := float((spec().get("kinds", {}) as Dictionary).get(kind, {}).get("alpha", 0.6))
-	var al := a * clampf(level * 1.2, 0.0, 1.0)
+	# 더러운 것으로 치는 동안(is_dirty)에는 눈에 보일 만큼은 진하게
+	var al := a * clampf(0.35 + level * 0.9, 0.0, 1.0) if is_dirty() else 0.0
 	_mat.albedo_color.a = al
 	for mv in _mats:
 		mv.albedo_color.a = al
@@ -142,9 +143,19 @@ static func find(tree: SceneTree, collider: Variant, hit_pos: Vector3, tool_kind
 			if hit_pos.y < 0.15 and dist < r and dist < best_d:
 				best = d
 				best_d = dist
-		elif on_host:
+		elif on_host and _on_surface(d, hit_pos):
 			return d
 	return best
+
+
+## 겨눈 곳이 얼룩 면인지: 기구 윗면보다 위(그 위에 쌓인 접시·봉투 등)를 겨눴으면 아님
+## 그리고 얼룩이 있는 윗면(높이·넓이 안)을 겨눴을 때만 (진열대 앞 유리·선반을 봐도 윗면 얼룩이 잡히지 않게)
+static func _on_surface(d: Node3D, hit_pos: Vector3) -> bool:
+	var local := d.to_local(hit_pos)
+	var top := float(d.get("top_y"))
+	var area: Vector2 = d.get("area")
+	return local.y <= top + 0.02 and local.y >= top - 0.05 \
+		and absf(local.x) <= area.x * 0.5 + 0.05 and absf(local.z) <= area.y * 0.5 + 0.05
 
 
 ## 이 몸통에 붙은 얼룩 (없으면 null)

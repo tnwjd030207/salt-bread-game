@@ -1,11 +1,15 @@
 extends "res://scripts/fixture_logic.gd"
 ## 싱크대. 물 주전자를 들고 클릭하면 수도꼭지 아래에 놓고 물을 받는다 (가득 차면 저절로 잠김).
 ## 빈손으로 주전자를 클릭하면 꺼낸다 (받는 중이면 거기서 멈춤).
+## 기름때 낀 철판을 들고 클릭하면 개수대 위에 걸쳐 놓는다 → 수세미로 문질러 씻고, 빈손으로 클릭해 꺼낸다.
 
 const ItemScript := preload("res://scripts/pickable_item.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const PanScript := preload("res://scripts/pan_item.gd")
+const DirtScript := preload("res://scripts/dirt.gd")
 
 var jug: ItemScript = null
+var pan: PanScript = null  ## 씻으려고 개수대에 올린 철판
 var _seat := Transform3D.IDENTITY
 var _outlet := Vector3.ZERO
 var _running := false
@@ -54,9 +58,28 @@ func _is_jug(o: Object) -> bool:
 	return o is ItemScript and (o as ItemScript).capacity_g > 0.0
 
 
+func _pan_seat(p: PanScript) -> Transform3D:
+	# 개수대 위에 수평으로 걸쳐 놓는다 (긴 쪽이 싱크대 가로 방향, 수도꼭지보다 앞쪽)
+	var h := size * 0.5
+	return Transform3D(Basis.IDENTITY, Vector3(0, h.y + p.half_extents.y + 0.006, 0.04))
+
+
+func _pan_dirty() -> bool:
+	var d := DirtScript.of(pan)
+	return d != null and bool(d.call("is_dirty"))
+
+
 func get_action(held: Object, _hit_pos: Vector3) -> String:
+	if held is PanScript:
+		var hp := held as PanScript
+		var d := DirtScript.of(hp)
+		if pan != null or jug != null or d == null or not bool(d.call("is_dirty")) or hp.items_on_top().size() > 0:
+			return ""
+		return "클릭: 개수대에 올려놓고 수세미로 씻기"
+	if held == null and pan != null:
+		return "수세미를 들고 철판을 문질러 씻어요 · 클릭: 철판 꺼내기" if _pan_dirty() else "깨끗해요 · 클릭: 철판 꺼내기"
 	if held != null:
-		if not _is_jug(held) or jug != null:
+		if not _is_jug(held) or jug != null or pan != null:
 			return ""
 		var j := held as ItemScript
 		if j.amount_g >= j.capacity_g - 0.5:
@@ -69,6 +92,18 @@ func get_action(held: Object, _hit_pos: Vector3) -> String:
 
 
 func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
+	if held is PanScript:
+		if get_action(held, _hit_pos) == "":
+			return {}
+		pan = held as PanScript
+		hold_item(pan, _pan_seat(pan))
+		Sfx.play_at(self, Sfx.knock(700.0, 0.06, 0.4, 0.6), -8.0)
+		return {"take": true}
+	if held == null and pan != null:
+		var outp := pan
+		pan = null
+		release_item(outp)
+		return {"give": outp}
 	if held != null:
 		if not _is_jug(held) or jug != null:
 			return {}

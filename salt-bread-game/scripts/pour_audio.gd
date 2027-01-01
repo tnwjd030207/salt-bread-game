@@ -3,7 +3,7 @@ extends AudioStreamPlayer3D
 ## kind: 재료 종류("powder"/"liquid"/"chunk") 또는 소리 이름("motor" 반죽기, "roll" 밀대, "sizzle" 오븐 버터)
 ## ingredient 를 정하면 data sounds.pour[재료] 의 voice·크기(db)를 쓴다 → 재료마다 소리가 다름
 ## voice: powder(밀가루 사르르) / grain(설탕 사락사락 알갱이) / grain_fine(소금·이스트 고운 알갱이)
-##        liquid(물 졸졸, 작게) / sizzle(버터 지글지글) / motor / roll
+##        liquid(물 졸졸, 작게 · 물소리만) / sizzle(버터 지글지글) / motor / roll
 
 var kind := "powder"
 var ingredient := ""
@@ -76,18 +76,11 @@ func _process(_delta: float) -> void:
 				_lp2 += (_lp - _lp2) * 0.05
 				s = _lp2 * 6.0
 			"liquid":
-				# 물: 가운데 대역 노이즈를 천천히 출렁이게 + 가끔 작은 '똑' 방울. 높은 쉿 소리는 깎는다
+				# 물: 가운데 대역 노이즈를 천천히 출렁이게 (물소리만. 음이 떨어지는 방울 소리는 총소리처럼 들려서 뺌). 높은 쉿 소리는 깎는다
 				_lp += (n - _lp) * 0.18
 				_lp2 += (_lp - _lp2) * 0.35
 				_bubble += (_rng.randf() - _bubble) * 0.0025
 				s = (_lp - _lp2 * 0.6) * (0.25 + _bubble * 0.9)
-				if _rng.randf() < 0.00035:
-					_tick = 1.0
-					_phase = 0.0
-				if _tick > 0.001:
-					_phase += TAU * (520.0 + 380.0 * _tick) / 22050.0
-					s += sin(_phase) * _tick * 0.18
-					_tick *= 0.9986
 			"grain":
 				# 설탕: 굵은 알갱이가 사락사락 (드문드문 또렷한 톡톡 + 옅은 쉬익)
 				if _rng.randf() < 0.012 * (0.6 + intensity):

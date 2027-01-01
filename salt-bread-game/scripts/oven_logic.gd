@@ -106,6 +106,7 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 		if held is PanScript and st["pan"] == null:
 			var pan := held as PanScript
 			st["pan"] = pan
+			st["closed_once"] = false  # 문을 닫기 전까지는 굽지 않음
 			var seat: Transform3D = st["seat"]
 			seat.origin.y += pan.half_extents.y
 			hold_item(pan, seat)
@@ -135,6 +136,8 @@ func interact(held: Object, hit_pos: Vector3) -> Dictionary:
 func _set_door(i: int, open: bool) -> void:
 	var st := _state[i]
 	st["open"] = open
+	if not open and st["pan"] != null:
+		st["closed_once"] = true
 	Sfx.play_at(self, Sfx.noise_burst(0.12 if open else 0.08, 0.2, 0.35), -8.0)
 	# 문 경첩 삐걱 + 닫힐 때 철컥
 	if open:
@@ -163,7 +166,10 @@ func _physics_process(delta: float) -> void:
 		if pan == null or not is_instance_valid(pan):
 			_set_sizzle(st, 0.0)
 			continue
-		var rate := open_rate if bool(st["open"]) else 1.0
+		# 넣고 문을 닫는 순간부터 굽는다. 굽는 중에 문을 열어 보면 천천히(open_rate)
+		var rate := 1.0
+		if bool(st["open"]):
+			rate = open_rate if bool(st.get("closed_once", false)) else 0.0
 		var hot := 0.0
 		for dough in (pan as PanScript).carried_items():
 			if dough.has_method("bake"):
