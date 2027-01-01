@@ -12,6 +12,7 @@ var size := Vector3.ONE
 var _seated: Dictionary = {}
 ## 기구에서 막 꺼낸 물건: 기구 몸통과 겹친 동안은 서로 충돌하지 않게 둔다
 var _leaving: Array[RigidBody3D] = []
+var _trap_t := 0.0  ## 몸통 안에 끼인 물건 살피기 (0.5초마다)
 
 
 func get_action(_held: Object, _hit_pos: Vector3) -> String:
@@ -62,6 +63,10 @@ func _physics_process(delta: float) -> void:
 		else:
 			rb.global_transform = rb.global_transform.interpolate_with(target, clampf(delta * 14.0, 0.0, 1.0))
 
+	_trap_t -= delta
+	if _trap_t <= 0.0:
+		_trap_t = 0.5
+		_free_trapped()
 	var half := size * 0.5 + Vector3.ONE * 0.2
 	for i in range(_leaving.size() - 1, -1, -1):
 		var leaving := _leaving[i]
@@ -74,6 +79,35 @@ func _physics_process(delta: float) -> void:
 		if dropped or absf(local.x) > half.x or absf(local.y) > half.y or absf(local.z) > half.z:
 			leaving.remove_collision_exception_with(body())
 			_leaving.remove_at(i)
+
+
+## 기구 몸통(충돌 상자) 안에 끼인 물건을 앞쪽 바닥으로 빼 준다.
+## (예: 오븐에서 꺼낸 철판을 오븐 앞 아래쪽에서 놓으면 오븐 받침 밑에 깔려 클릭도 안 되던 것)
+func _free_trapped() -> void:
+	var b := body()
+	if b == null or not is_inside_tree():
+		return
+	var h := size * 0.5
+	for n in get_tree().get_nodes_in_group("items"):
+		var it := n as RigidBody3D
+		if it == null or it.is_queued_for_deletion() or bool(it.get("is_held")) or it.get("holder") != null or _seated.has(it):
+			continue
+		if it.freeze and it.collision_layer == 2:
+			continue  # 철판에 실린 빵 (철판을 따라감)
+		var lp := b.to_local(it.global_position)
+		# 기구 밑바닥 쪽(아래 20cm)에 가만히 깔린 것만 (알바가 들고 지나가는 볼 같은 건 건드리지 않음)
+		if absf(lp.x) > h.x - 0.02 or lp.y > minf(h.y - 0.02, -h.y + 0.2) or lp.y < -h.y - 0.05 or absf(lp.z) > h.z - 0.02:
+			continue
+		if it.linear_velocity.length() > 0.05:
+			continue
+		var vh := float(it.call("vertical_half_extent")) if it.has_method("vertical_half_extent") else 0.05
+		var out := Vector3(clampf(lp.x, -h.x + 0.2, h.x - 0.2), -h.y + vh + 0.02, h.z + 0.35)
+		it.remove_collision_exception_with(b)
+		_leaving.erase(it)
+		it.freeze = false
+		it.linear_velocity = Vector3.ZERO
+		it.angular_velocity = Vector3.ZERO
+		it.global_transform = Transform3D(Basis(Vector3.UP, b.global_rotation.y) * (it.get("upright_basis") if it.get("upright_basis") is Basis else Basis.IDENTITY), b.global_transform * out)
 
 
 ## 멀티 2단계: 친구 화면에 보여 줄 상태 (문·스위치 등). 물건은 Node 그대로 두면 net_sync 가 번호로 바꿈

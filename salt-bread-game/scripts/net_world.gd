@@ -35,6 +35,7 @@ var _me_sent: Dictionary = {}  ## 친구 id -> 마지막 안내 해시
 # ---- 들어온 사람
 var _targets: Dictionary = {}  ## 인형 물건 -> 따라갈 위치
 var _by_id: Dictionary = {}  ## 물건 id -> 물건
+var _rel_now: Dictionary = {}  ## 든 물건 -> 지금 보여 주는 손 기준 위치 (10번/초로 오는 값 사이를 부드럽게)
 var _holding: Array = []  ## [[물건, 내 카메라 기준 위치]] 내가 (방장 화면에서) 든 물건
 var _dirt_nodes: Dictionary = {}  ## 얼룩 키 -> 얼룩
 var _got_world := false
@@ -619,6 +620,31 @@ func apply_pours(list: Array) -> void:
 			_pourers[who].call("stop")
 
 
+## 손 기준 위치를 받은 값 쪽으로 부드럽게 (밀대처럼 긴 물건이 10번/초마다 툭툭 튀며 버벅이지 않게)
+func _smooth_rel(n: Object, goal: Transform3D, delta: float) -> Transform3D:
+	if not _rel_now.has(n):
+		_rel_now[n] = goal
+		return goal
+	var cur: Transform3D = _rel_now[n]
+	if cur.origin.distance_to(goal.origin) > 0.6:
+		cur = goal  # 새로 들었거나 크게 바뀜
+	else:
+		cur = cur.interpolate_with(goal, clampf(delta * 12.0, 0.0, 1.0))
+	_rel_now[n] = cur
+	return cur
+
+
+func _is_holding(o: Object) -> bool:
+	for h in _holding:
+		if h[0] == o:
+			return true
+	for av in _other_hold:
+		for h in _other_hold[av]:
+			if h[0] == o:
+				return true
+	return false
+
+
 func queue_motion(rel: Vector2) -> void:
 	_motion += rel
 
@@ -645,13 +671,17 @@ func _process(delta: float) -> void:
 		var eye: Transform3D = av.call("eye_transform")
 		for h in _other_hold[av]:
 			if is_instance_valid(h[0]):
-				(h[0] as Node3D).global_transform = eye * (h[1] as Transform3D)
+				(h[0] as Node3D).global_transform = eye * _smooth_rel(h[0], h[1], delta)
 	var pl := main.get_node_or_null("Player")
 	if pl != null and not _holding.is_empty():
 		var cam: Camera3D = pl.get("camera")
 		for h in _holding:
 			if is_instance_valid(h[0]):
-				(h[0] as Node3D).global_transform = cam.global_transform * (h[1] as Transform3D)
+				(h[0] as Node3D).global_transform = cam.global_transform * _smooth_rel(h[0], h[1], delta)
+	# 손에서 놓은 물건은 잊음
+	for o in _rel_now.keys():
+		if not is_instance_valid(o) or not _is_holding(o):
+			_rel_now.erase(o)
 	# 끌기 움직임은 모아서 보냄
 	if _motion != Vector2.ZERO and sync != null:
 		sync.call("send_action", {"e": "motion", "dx": _motion.x, "dy": _motion.y})
