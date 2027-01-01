@@ -33,6 +33,8 @@ var _resume_label: Label  ## "화면을 클릭하면 계속해요"
 # 설정 창
 var _menu: PanelContainer
 var _tutorial_button: Button
+var _code_row: HBoxContainer  ## 같이 하기: 방 코드 줄 (설정 창)
+var _code_edit: LineEdit
 
 # 레시피 크게 보기
 var _paper: PanelContainer
@@ -403,12 +405,30 @@ func _button(parent: Control, text: String, on_press: Callable, min_w: float = 0
 # ---------------------------------------------------------------- 설정 창 (Esc)
 
 func _build_menu(root: Control) -> void:
-	_menu = _panel(root, 480, 560, preload("res://scripts/ui_style.gd").BG)
+	_menu = _panel(root, 480, 610, preload("res://scripts/ui_style.gd").BG)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
 	_menu.add_child(box)
 	_text(box, "일시 정지 · 설정", 28, preload("res://scripts/ui_style.gd").TEXT, true)
 	box.add_child(HSeparator.new())
+	# 같이 하기: 방 코드 (골라서 복사하거나 복사 버튼)
+	_code_row = HBoxContainer.new()
+	_code_row.add_theme_constant_override("separation", 8)
+	box.add_child(_code_row)
+	var cl := Label.new()
+	cl.text = "방 코드"
+	cl.add_theme_font_size_override("font_size", 18)
+	cl.add_theme_color_override("font_color", preload("res://scripts/ui_style.gd").TEXT)
+	_code_row.add_child(cl)
+	_code_edit = LineEdit.new()
+	_code_edit.editable = false
+	_code_edit.selecting_enabled = true
+	_code_edit.custom_minimum_size = Vector2(170, 40)
+	_code_edit.add_theme_font_size_override("font_size", 22)
+	_code_row.add_child(_code_edit)
+	_button(_code_row, "복사", func() -> void:
+		DisplayServer.clipboard_set(_code_edit.text)
+		toast("방 코드 %s 를 복사했어요 · 친구에게 붙여넣어 보내요" % _code_edit.text, 2.5), 90.0)
 
 	SettingsPanel.build(box, preload("res://scripts/ui_style.gd").TEXT, preload("res://scripts/ui_style.gd").ACCENT_DARK)
 
@@ -425,6 +445,10 @@ func _build_menu(root: Control) -> void:
 
 func open_menu() -> void:
 	_tutorial_button.visible = get_tree().get_first_node_in_group("tutorial") != null
+	var net := get_tree().root.get_node_or_null("Net")
+	var code := str(net.get("code")) if net != null and bool(net.call("is_open")) else ""
+	_code_row.visible = code != ""
+	_code_edit.text = code
 	_open("menu")
 
 

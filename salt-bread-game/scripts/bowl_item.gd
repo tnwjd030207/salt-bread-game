@@ -669,6 +669,8 @@ func apply_net_state(d: Dictionary) -> void:
 	recipe_pieces = int(d.get("pieces", 0))
 	res_info = (d.get("res", {}) as Dictionary).duplicate(true)
 	is_held = bool(d.get("h", false))
+	if is_held:
+		_pass_players()
 	display_name = str(d.get("n", display_name))
 	_update_tag()
 	_refresh()

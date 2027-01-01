@@ -76,6 +76,7 @@ var net_held := false  ## guest: 방장 쪽에서 뭔가 들고 있음 (손 모�
 
 func _ready() -> void:
 	cfg = GameData.section("player")
+	add_to_group("player_body")  # 누가 든 물건은 모든 사람 몸과 안 부딪힘 (pickable_item.gd)
 	_setup_input()
 	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 

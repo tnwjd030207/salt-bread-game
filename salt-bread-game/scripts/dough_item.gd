@@ -1149,4 +1149,6 @@ func apply_net_state(d: Dictionary) -> void:
 	if age != age_days:
 		set_age(age)
 	is_held = bool(d.get("h", false))
+	if is_held:
+		_pass_players()
 	display_name = str(d.get("n", display_name))

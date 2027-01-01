@@ -54,6 +54,8 @@ func _load_update() -> void:
 		var scr := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REPLACE) as Script
 		if scr != null:
 			node.set_script(scr)
+			if node.has_method("reload"):
+				node.call("reload")  # GameData: 새 게임 파일의 데이터로
 			if node.has_method("_ready"):
 				node.call("_ready")
 

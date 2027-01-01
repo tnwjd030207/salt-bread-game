@@ -86,6 +86,8 @@ func _physics_process(delta: float) -> void:
 				greasy_pending = false
 				var d := preload("res://scripts/dirt.gd").attach(self, "pan", "철판 기름때", Vector2(half_extents.x * 2.0 - 0.04, half_extents.z * 2.0 - 0.04), half_extents.y)
 				d.call("soil", 1.0)
+	if preload("res://scripts/net.gd").is_guest(get_tree()):
+		return  # 들어온 사람 화면: 철판 위 빵 위치도 방장 기준 (여기서 또 옮기면 떨림)
 	for item: Variant in _carried.keys():
 		if not is_instance_valid(item):
 			_carried.erase(item)

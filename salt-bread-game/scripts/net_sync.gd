@@ -26,6 +26,11 @@ var _overlay: Control
 var _overlay_text: Label
 var _last_open := false
 var world: Node  ## net_world.gd
+## 일시정지(Esc 설정 창): 누가 열면 두 사람 다 멈춤. 방장: 연 사람 id -> 이름 / 들어온 사람: 방장이 알려 준 [[id, 이름], …]
+var _pausers: Dictionary = {}
+var _host_pz: Array = []
+var _my_menu_sent := false
+var _pause_label: Label
 
 
 func _ready() -> void:
@@ -105,6 +110,18 @@ func _build_ui() -> void:
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.visible = false
 	layer.add_child(_overlay)
+	# 다른 사람이 일시정지 창을 열었을 때
+	_pause_label = Label.new()
+	_pause_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_pause_label.offset_top = 90
+	_pause_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_pause_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_label.add_theme_font_size_override("font_size", 26)
+	_pause_label.add_theme_color_override("font_color", Color("#fff6dc"))
+	_pause_label.add_theme_color_override("font_outline_color", Color(0.1, 0.08, 0.06, 0.95))
+	_pause_label.add_theme_constant_override("outline_size", 8)
+	_pause_label.visible = false
+	layer.add_child(_pause_label)
 	_overlay_text = Label.new()
 	_overlay_text.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -135,9 +152,7 @@ func _toast(text: String, sec: float = 4.0) -> void:
 # ---------------------------------------------------------------- 주고받기
 
 func _process(delta: float) -> void:
-	# 같이 할 땐 창을 열어도 게임을 멈추지 않음 (다른 사람은 계속 일함). 하루 정산 화면만 예외
-	if get_tree().paused and get_tree().get_first_node_in_group("settlement") == null and bool(net.call("is_open")):
-		get_tree().paused = false
+	_pause_tick()
 	_approval_tick(delta)
 	if not bool(net.call("is_open")):
 		return
@@ -220,7 +235,7 @@ func _send_host_state() -> void:
 	var sh := {"day": shop.get("day"), "phase": shop.get("phase"), "pt": snappedf(float(shop.get("phase_time")), 0.1),
 		"open": shop.get("is_open"), "money": shop.get("money"), "rep": snappedf(float(shop.get("reputation")), 0.01),
 		"sold": shop.get("sold_today"), "rev": shop.get("revenue_today"), "bags": shop.get("bags"), "sk": shop.get("sold_kinds")}
-	net.call("send", {"k": "st", "pl": _player_state(), "sh": sh, "cu": cust, "lk": looks, "sf": staff, "po": world.call("pour_list", player)})
+	net.call("send", {"k": "st", "pz": _pause_list(), "pl": _player_state(), "sh": sh, "cu": cust, "lk": looks, "sf": staff, "po": world.call("pour_list", player)})
 	if str(shop.get("phase")) == "settle" and not _settle_sent:
 		_settle_sent = true
 		net.call("send", {"k": "settle"})
@@ -287,6 +302,12 @@ func _on_message(from: int, d: Dictionary) -> void:
 					pl["held"] = str(h.get("display_name")) if h != null and is_instance_valid(h) else ""
 					pl["act"] = act_of(hand)
 				_avatars[from].call("apply_player", pl)
+		"pz":
+			if is_host():
+				if bool(d.get("on", false)):
+					_pausers[from] = str((net.get("peers") as Dictionary).get(from, "친구"))
+				else:
+					_pausers.erase(from)
 		"shop_req":
 			if is_host():
 				_on_shop_req(from, d)
@@ -344,6 +365,7 @@ func _on_message(from: int, d: Dictionary) -> void:
 # ---------------------------------------------------------------- 들어온 사람: 받은 걸 보여 주기
 
 func _apply_host_state(d: Dictionary) -> void:
+	_host_pz = d.get("pz", [])
 	if _avatars.has(1):
 		_avatars[1].call("apply_player", d.get("pl", {}))
 		world.call("set_other_hold", _avatars[1], (d.get("pl", {}) as Dictionary).get("hold", []))
@@ -564,3 +586,54 @@ func _input(event: InputEvent) -> void:
 	if key == KEY_Y or key == KEY_N:
 		get_viewport().set_input_as_handled()
 		_answer_approval(key == KEY_Y)
+
+
+# ---------------------------------------------------------------- 일시정지 (같이 멈춤)
+## 같이 할 땐 모니터·계산대 같은 창은 게임을 멈추지 않지만, Esc 일시정지 창은 누가 열든 두 사람 다 멈춘다 (하루 정산도 멈춤)
+
+func _my_menu_open() -> bool:
+	var hud := get_tree().get_first_node_in_group("hud")
+	return hud != null and str(hud.get("_overlay")) == "menu"
+
+
+## 방장이 보내는 일시정지 중인 사람들 [[id, 이름], …]
+func _pause_list() -> Array:
+	var out: Array = []
+	for id in _pausers:
+		out.append([int(id), str(_pausers[id])])
+	return out
+
+
+func _pause_tick() -> void:
+	if not bool(net.call("is_open")):
+		if _pause_label != null:
+			_pause_label.visible = false
+		return
+	var mine := _my_menu_open()
+	var my_id := int(net.get("my_id"))
+	var others := PackedStringArray()
+	if is_host():
+		if mine:
+			_pausers[1] = str(net.get("nickname"))
+		else:
+			_pausers.erase(1)
+		for id in _pausers.keys():
+			if int(id) != 1 and not (net.get("peers") as Dictionary).has(id):
+				_pausers.erase(id)  # 나간 사람
+			elif int(id) != 1:
+				others.append(str(_pausers[id]))
+	else:
+		if mine != _my_menu_sent:
+			_my_menu_sent = mine
+			net.call("send", {"k": "pz", "on": mine}, 1)
+		for e in _host_pz:
+			if int(e[0]) != my_id:
+				others.append(str(e[1]))
+	var settling := get_tree().get_first_node_in_group("settlement") != null
+	var want := settling or mine or not others.is_empty()
+	if get_tree().paused != want:
+		get_tree().paused = want
+	if _pause_label != null:
+		_pause_label.visible = not mine and not others.is_empty() and not settling
+		if _pause_label.visible:
+			_pause_label.text = "%s 님이 일시정지했어요 · 그 창을 닫으면 같이 다시 시작해요" % ", ".join(others)

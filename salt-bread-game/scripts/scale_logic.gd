@@ -11,6 +11,7 @@ var _gross := 0.0
 var _beep: AudioStream
 var _on: Array = []
 var _last_shown := 0
+var _net_shown := 0  ## 들어온 사람: 방장 저울이 보여 주는 숫자 (방장 기준으로 같게)
 
 
 func _ready() -> void:
@@ -39,6 +40,8 @@ func _physics_process(delta: float) -> void:
 			_on.append(item)
 	_gross = total
 	var shown := roundi(_gross - _tare)
+	if net_view_only():
+		shown = _net_shown  # 영점·무게는 방장 저울 기준 (누가 영점을 눌러도 두 화면이 같게)
 	if _display != null:
 		_display.text = "%d g" % shown
 	_last_shown = shown
@@ -54,6 +57,18 @@ func reading_text() -> String:
 
 func get_action(held: Object, _hit_pos: Vector3) -> String:
 	return "클릭: 영점 (TARE)" if held == null else ""
+
+
+## 멀티: 방장 저울의 표시 숫자를 친구 화면에
+func net_state() -> Dictionary:
+	return {"w": _last_shown}
+
+
+func apply_net(d: Dictionary) -> void:
+	var w := int(d.get("w", _net_shown))
+	if w != _net_shown and absi(w) <= 1 and absi(_net_shown) > 1:
+		Sfx.play_at(self, _beep, -6.0)  # 상대가 영점을 누름
+	_net_shown = w
 
 
 func interact(_held: Object, _hit_pos: Vector3) -> Dictionary:

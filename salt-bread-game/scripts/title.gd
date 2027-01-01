@@ -32,6 +32,9 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	set_process(true)
 	get_tree().paused = false
+	# PC 설치 버전: 받은 새 게임 파일을 불러온 뒤에도 게임 수치(GameData)가 옛 파일 것으로 남아 있을 수 있어 다시 읽음
+	# (설치 파일에 든 옛 boot.gd 는 스크립트만 바꾸고 데이터는 다시 안 읽었음 → 멀티 서버 주소가 비어 연결 안 됨 등)
+	GameData.reload()
 	ShopScript.use_solo()  # 메인 화면의 이어하기·새로 시작은 혼자 하기 저장
 	# 시작 화면으로 오면 멀티는 끝 (방장이면 방이 닫힘)
 	var net := NetScript.get_net(get_tree())

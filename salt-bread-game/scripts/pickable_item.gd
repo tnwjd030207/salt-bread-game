@@ -44,6 +44,8 @@ var _rest_time := 0.0
 
 func _physics_process(delta: float) -> void:
 	_hit_cool = maxf(_hit_cool - delta, 0.0)
+	if not _passing.is_empty() and not is_held:
+		_unpass_far()
 	_prev_speed = linear_velocity.length()
 	# 바닥 밑으로 빠졌으면 처음 자리로 돌려놓는다
 	if has_home and not is_held and global_position.y < -0.5:
@@ -84,6 +86,8 @@ func _ready() -> void:
 
 func set_held(held: bool) -> void:
 	is_held = held
+	if held:
+		_pass_players()
 	_rest_time = 0.0
 	var ph := GameData.section("item_physics")
 	if held:
@@ -171,7 +175,39 @@ func net_state() -> Dictionary:
 func apply_net_state(d: Dictionary) -> void:
 	display_name = str(d.get("n", display_name))
 	is_held = bool(d.get("h", false))
+	if is_held:
+		_pass_players()
 	if d.has("a") and absf(float(d["a"]) - amount_g) > 0.01:
 		set_amount(float(d["a"]))
 	if bool(d.get("drink", false)) and str(get_meta("service_kind", "")) != "drink":
 		preload("res://scripts/service.gd").fill_cup(self)
+
+
+# ---------------------------------------------------------------- 든 물건은 사람 몸과 안 부딪힘 (멀티: 상대가 든 물건에 길이 막히거나 밀리지 않게)
+
+var _passing: Array = []  ## 충돌 예외를 건 사람 몸들 (놓은 뒤 멀어지면 풂)
+
+
+func _pass_players() -> void:
+	if not is_inside_tree():
+		return
+	for b in get_tree().get_nodes_in_group("player_body"):
+		if b is PhysicsBody3D and not _passing.has(b):
+			add_collision_exception_with(b)
+			(b as PhysicsBody3D).add_collision_exception_with(self)
+			_passing.append(b)
+
+
+func _unpass_far() -> void:
+	for i in range(_passing.size() - 1, -1, -1):
+		var b: Variant = _passing[i]
+		if not is_instance_valid(b):
+			_passing.remove_at(i)
+			continue
+		# 든 사람은 player.gd 가 따로 풂 (_released). 다른 사람은 몸에서 충분히 멀어지면
+		if (b as Node3D).global_position.distance_to(global_position) > 1.0:
+			var rel: Array = b.get("_released") if b.get("_released") != null else []
+			if not rel.has(self) and b.get("held") != self:
+				remove_collision_exception_with(b)
+				(b as PhysicsBody3D).remove_collision_exception_with(self)
+			_passing.remove_at(i)

@@ -48,6 +48,9 @@ func release_item(item: RigidBody3D) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# 들어온 사람 화면: 물건 위치는 방장이 보내 준 대로 (여기서 또 자리로 당기면 둘이 싸워서 철판 등이 떨림)
+	if net_view_only():
+		return
 	for item: Variant in _seated.keys():
 		if not is_instance_valid(item):
 			_seated.erase(item)
