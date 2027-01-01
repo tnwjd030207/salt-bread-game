@@ -511,6 +511,11 @@
     "timeout_sec": 6
   },
 
+  "desktop": {
+    "_note": "PC(Forward+)에서만: 한 프레임에 몰아서 할 수 있는 물리 단계 수 (물리는 초당 120번). 멈칫한 뒤 따라잡느라 더 버벅이지 않게",
+    "max_physics_steps": 3
+  },
+
   "web": {
     "_note": "웹(호환 렌더러)에서만: 물리 횟수, 한 프레임 최대 물리 단계. 화면 품질은 graphics",
     "physics_ticks": 60,

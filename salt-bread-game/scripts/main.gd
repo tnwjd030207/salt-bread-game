@@ -76,6 +76,9 @@ func _ready() -> void:
 
 	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
 		_lighten_for_web()
+	else:
+		# PC: 한 번 멈칫하면 다음 프레임에 물리를 최대 8번 몰아 계산해서 버벅임이 길어지던 것 → 몇 번까지만
+		Engine.max_physics_steps_per_frame = int(GameData.section("desktop").get("max_physics_steps", 3))
 	apply_quality()
 	Settings.quality_changed.connect(apply_quality)
 

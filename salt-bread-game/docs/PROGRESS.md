@@ -544,6 +544,13 @@
 - 확인 (자동): _test/t_round6 (청결·예약 열림·예약 반응·상한 빵 치우기·냉동·영수증), t_rules, t_plate, t_ui(1600×900·1024×600), t_street(시간 4개), t_ovenshot, tools/showcase_customers.gd, tools/showcase_bake.gd + 회귀 (t_reserve, t_reserve2, t_clean, t_early, t_price, t_door, t_grease, t_boxclick, t_spoil, t_staff2, t_resplan, t_carry12·r·l)
 - 확인 (직접): 게임에서 ① 홀 창밖 보기 ② 오븐 문 열고 지글거림 듣기·꺼내서 김 보기 ③ 재료 붓는 소리 비교 ④ 계산대 컴퓨터 발주 ⑤ 하루 마감 정산 ⑥ 손님 표정·몸짓
 
+### 2027-01-02 (22차 · 플레이 중 버벅임 검토) — 확인 전
+- 검토: _test/t_stutter.gd (영업 중 손님 계속 부르며 90초, 긴 프레임 기록)
+  - 화면 없이(headless) 돌리면 손님 있어도 없어도 긴 프레임 없음 (가장 긴 것 12ms) → 게임 계산(손님·물건·기구·물리 스크립트)은 문제 없음. 물리 틱당 스크립트 0.6ms (_test/t_physcost.gd)
+  - 화면 켜고 돌리면 가끔 몇 초씩 GPU 시간이 6ms → 35ms. 손님·거리를 숨겨도 그대로, 새 셰이더 만들기 0번, 그림자도 꺼진 상태(품질 낮음) → 게임 장면 때문이 아니라 같은 그래픽카드를 쓰는 다른 프로그램(열려 있는 Godot 편집기 등) 영향으로 보임
+  - 찾은 것: PC 는 한 번 멈칫하면 다음 프레임에 물리를 최대 8번 몰아 계산해 버벅임이 길어짐 (8번 한 프레임 92개)
+- [ ] PC: 한 프레임 물리 최대 3번 (웹과 같게, game_data desktop.max_physics_steps) → 시험에서 8번 몰아하기 없어짐. 물건 쌓기·철판·오븐 시험 다시 통과
+
 ### 2027-01-02 (21차 · 요청) — 확인 전
 - [ ] 웹페이지 오른쪽 아래에 "⬇ PC 버전 다운로드" 버튼(download/SaltBreadShop.zip)과 작은 글씨 "제작자 류수정". 게임 중 마우스가 잠겨 있을 땐 숨고, 타이틀·메뉴에서 보임 (assets/web/shell.html). 크롬에서 확인: 버튼·글씨 보임, zip 링크 200
 - [ ] 가게에 들어갈 때 웹에서 약 19초 멈추던 것: 시작할 때 글자 866자 × 6가지 크기를 한 프레임에 다 만들던 것(_prewarm_glyphs) → 프레임마다 4ms 씩 나눠 만듦(main.gd _prewarm_glyph_chunks, game_data graphics.prewarm_ms_per_frame). 크롬에서 재 보니 19.4초 → 5.8초 한 번, 그 뒤 초당 약 22프레임으로 움직이며 준비 (다 끝나면 47프레임). 남은 몇 초는 "가게 문 여는 중…"/"다음 날 아침 준비 중…" 화면을 먼저 띄움 (loading_cover.gd: 시작 화면→가게, 정산→다음 날)
