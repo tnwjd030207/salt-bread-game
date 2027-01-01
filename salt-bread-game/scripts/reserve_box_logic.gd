@@ -59,7 +59,7 @@ func _refresh() -> void:
 		return
 	if str(r.get("status", "")) == "leftover":
 		var worst := _worst_age(r)
-		var state := "곰팡이 핀 빵" if worst >= int(GameData.section("spoilage").get("mold_days", 2)) else "딱딱해진 빵"
+		var state := "상한 빵" if worst >= int(GameData.section("spoilage").get("mold_days", 2)) else "딱딱해진 빵"
 		_tag.text = "%s (못 건넨 상자)\n%s %d개\n쓰레기통에 버려요" % [str(r.get("name", "")), state, (r.get("breads", []) as Array).size()]
 		_tag.modulate = Color("#7a2a1a")
 		box.set("display_name", "남은 예약 상자 (%s)" % state)

@@ -4,6 +4,7 @@ extends CanvasLayer
 ## game_over 면 폐업 화면만 보여 준다.
 
 const Props := preload("res://scripts/props.gd")
+const UI := preload("res://scripts/ui_style.gd")
 
 var shop: Node
 var wasted := 0
@@ -25,11 +26,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-	var theme := Theme.new()
 	var hud := get_tree().get_first_node_in_group("hud")
-	if hud != null and hud.get("font") != null:
-		theme.default_font = hud.get("font")
-	theme.default_font_size = 18
+	var theme := UI.theme(hud.get("font") if hud != null else null)
 
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.55)
@@ -38,25 +36,22 @@ func _ready() -> void:
 	add_child(dim)
 
 	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -400
-	panel.offset_right = 400
-	panel.offset_top = -380
-	panel.offset_bottom = 380
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#f6f1e4")
-	style.set_corner_radius_all(6)
-	style.set_content_margin_all(28)
-	panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override("panel", UI.window_box())
 	dim.add_child(panel)
+	UI.keep_fit(panel, Vector2(880, 800))
 
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	panel.add_child(scroll)
+	# 스크롤 막대와 버튼이 붙지 않게 오른쪽 여백
+	var pad := MarginContainer.new()
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pad.add_theme_constant_override("margin_right", 16)
+	scroll.add_child(pad)
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 12)
-	scroll.add_child(box)
+	pad.add_child(box)
 
 	if game_over:
 		_build_game_over(box)
@@ -64,7 +59,7 @@ func _ready() -> void:
 		_build_settlement(box)
 
 
-func _label(parent: Control, text: String, size: int = 18, color: Color = Color("#33302c")) -> Label:
+func _label(parent: Control, text: String, size: int = 18, color: Color = UI.TEXT) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
@@ -85,22 +80,22 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 
 
 func _build_game_over(box: VBoxContainer) -> void:
-	_label(box, "폐업했어요", 34, Color("#8a2a1e"))
+	_label(box, "폐업했어요", 34, UI.WARN)
 	_label(box, "밀린 월세를 낼 돈도, 가져갈 기구도 남지 않아 가게 문을 닫았어요.\n%d일 동안 가게를 꾸렸어요." % int(shop.get("day")))
 	_reset_button = _button(box, "처음부터 다시 시작", _on_reset)
 
 
 func _build_settlement(box: VBoxContainer) -> void:
 	var day := int(shop.get("day"))
-	_label(box, "%d일차 정산" % day, 32, Color("#2a2420"))
+	_label(box, "%d일차 정산" % day, 32, UI.TEXT)
 
-	# 오늘 장사
+	# 오늘 장사: 매출 · 지출 · 순이익 (가장 크게, 이익은 초록 +, 손해는 빨강 -)
 	var sold := int(shop.get("sold_today"))
 	var revenue := int(shop.get("revenue_today"))
+	_build_money_card(box, sold, revenue)
 	var lines := PackedStringArray()
-	lines.append("판매 %d개 · 매출 %s원" % [sold, Props.money_text(revenue)])
 	if wasted > 0:
-		lines.append("팔지 못하고 남은 빵 %d개 (내일이면 딱딱해져요 · 쓰레기통에 버릴 수 있어요)" % wasted)
+		lines.append("팔지 못하고 남은 빵 %d개 (내일이면 상해서 못 팔아요 · 쓰레기통에 버려요)" % wasted)
 	if float(shop.get("cleaning_penalty")) > 0.0:
 		lines.append(str(shop.get("cleaning_note")).replace("어제 ", ""))
 	lines.append(str(shop.call("rating_text")))
@@ -114,14 +109,14 @@ func _build_settlement(box: VBoxContainer) -> void:
 			var line := str(said_line)
 			counts[line] = int(counts.get(line, 0)) + 1
 	if not bool(shop.call("owns", "monitor")):
-		_label(box, "온라인 리뷰는 모니터를 사면 볼 수 있어요 (아래 기구·도구 사기)", 16, Color("#8a8070"))
+		_label(box, "온라인 리뷰는 모니터를 사면 볼 수 있어요 (아래 기구·도구 사기)", 16, UI.MUTED)
 	elif not counts.is_empty():
 		var keys := counts.keys()
 		keys.sort_custom(func(a: Variant, b: Variant) -> bool: return int(counts[a]) > int(counts[b]))
 		var rlines := PackedStringArray(["오늘 리뷰 (모니터에서 자세히)"])
 		for i in mini(keys.size(), 4):
 			rlines.append("  \"%s\" × %d" % [str(keys[i]), int(counts[keys[i]])])
-		_label(box, "\n".join(rlines), 17, Color("#5a4a3a"))
+		_label(box, "\n".join(rlines), 17, UI.MUTED)
 
 	box.add_child(HSeparator.new())
 
@@ -136,10 +131,10 @@ func _build_settlement(box: VBoxContainer) -> void:
 	var price_row := HBoxContainer.new()
 	box.add_child(price_row)
 	_label(price_row, "소금빵 판매가  ")
-	_price_label = _label(price_row, "", 20, Color("#2a2420"))
+	_price_label = _label(price_row, "", 20, UI.TEXT)
 	_price_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_refresh_price()
-	_label(box, "판매가는 계산대 컴퓨터(계산기)에서 언제든 바꿀 수 있어요", 16, Color("#8a8070"))
+	_label(box, "판매가는 계산대 컴퓨터(계산기)에서 언제든 바꿀 수 있어요", 16, UI.MUTED)
 
 	box.add_child(HSeparator.new())
 
@@ -155,8 +150,8 @@ func _build_settlement(box: VBoxContainer) -> void:
 			t += "(곧 버림)"
 		stock_lines.append(t)
 	stock_lines.append("종이봉투 %d장" % int(shop.get("bags")))
-	_label(box, "재고 · " + " · ".join(stock_lines), 16, Color("#5a4a3a"))
-	_label(box, "재료·봉투 주문은 계산대 컴퓨터(계산기)에서 언제든 할 수 있어요", 16, Color("#8a8070"))
+	_label(box, "재고 · " + " · ".join(stock_lines), 16, UI.MUTED)
+	_label(box, "재료·봉투 주문은 계산대 컴퓨터(계산기)에서 언제든 할 수 있어요", 16, UI.MUTED)
 
 	box.add_child(HSeparator.new())
 	_build_shop_extras(box)
@@ -169,6 +164,40 @@ func _build_settlement(box: VBoxContainer) -> void:
 	next.add_theme_font_size_override("font_size", 22)
 	_button(buttons, "메인 화면으로", func() -> void: _on_next(true))
 	_reset_button = _button(buttons, "처음부터 다시", _on_reset)
+
+
+## 매출 · 지출(항목별) · 순이익 카드
+func _build_money_card(box: VBoxContainer, sold: int, revenue: int) -> void:
+	var card := UI.card(box, "오늘 장사")
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 30)
+	card.add_child(top)
+	var spent: Dictionary = shop.get("spent_today")
+	var wages := int(shop.call("wages_due"))
+	# 월세는 한 달(7일)에 한 번이라 하루 순이익에 넣지 않고 아래 월세 줄에 따로 보여 준다
+	var expense := wages
+	for k in spent:
+		expense += int(spent[k])
+	var net := revenue - expense
+	for col in [["매출", revenue, 1], ["지출", -expense, -1], ["순이익", net, 0]]:
+		var v := VBoxContainer.new()
+		top.add_child(v)
+		_label(v, str(col[0]), 16, UI.MUTED)
+		var big := int(col[2]) == 0
+		UI.money(v, int(col[1]), 40 if big else 28, true)
+	var detail := PackedStringArray()
+	detail.append("판매 %d개" % sold)
+	var tips := int(shop.get("tips_today"))
+	if tips > 0:
+		detail.append("예약 팁 %s원 포함" % Props.money_text(tips))
+	_label(card, " · ".join(detail), 16, UI.MUTED)
+	var ex := PackedStringArray()
+	for k in spent:
+		if int(spent[k]) > 0:
+			ex.append("%s %s원" % [k, Props.money_text(int(spent[k]))])
+	if wages > 0:
+		ex.append("알바 일당 %s원 (내일 아침)" % Props.money_text(wages))
+	_label(card, "지출 내역 · " + (" · ".join(ex) if not ex.is_empty() else "없음"), 16, UI.MUTED)
 
 
 # ---------------------------------------------------------------- 동작
@@ -222,13 +251,13 @@ func _refresh_rent() -> void:
 	if debt > 0:
 		var deadline := int(shop.get("notice_deadline"))
 		_rent_label.text = "밀린 월세 %s원 · %d일차까지 안 내면 집주인이 기구를 가져가요" % [Props.money_text(debt), deadline]
-		_rent_label.add_theme_color_override("font_color", Color("#8a2a1e"))
+		_rent_label.add_theme_color_override("font_color", UI.WARN)
 		_pay_button.visible = true
 		_pay_button.disabled = int(shop.get("money")) <= 0
 	else:
 		var when := "내일 아침" if days <= 1 else "%d일 뒤" % days
 		_rent_label.text = "다음 월세·관리비 %s원 · %s (그때 돈이 있으면 자동으로 냄)" % [Props.money_text(rent), when]
-		_rent_label.add_theme_color_override("font_color", Color("#33302c"))
+		_rent_label.add_theme_color_override("font_color", UI.TEXT)
 		_pay_button.visible = false
 
 
@@ -272,9 +301,9 @@ func _refresh_extras() -> void:
 	for c in _extras_box.get_children():
 		c.queue_free()
 	var money := int(shop.get("money"))
-	_extras_msg = _label(_extras_box, "가진 돈 %s원" % Props.money_text(money), 16, Color("#5a4a3a"))
+	_extras_msg = _label(_extras_box, "가진 돈 %s원" % Props.money_text(money), 16, UI.MUTED)
 
-	_label(_extras_box, "기구·도구 사기 (다음 날 아침부터 놓여요)", 20, Color("#2a2420"))
+	_label(_extras_box, "기구·도구 사기 (다음 날 아침부터 놓여요)", 20, UI.TEXT)
 	var stacks_shown: Array = []
 	for e in shop.call("equipment_list"):
 		var ed: Dictionary = e
@@ -300,9 +329,9 @@ func _refresh_extras() -> void:
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if bool(shop.call("owns", id)):
-			_label(row, "있음", 16, Color("#2f8f4e"))
+			_label(row, "있음", 16, UI.PLUS)
 		elif str(ed.get("requires", "")) != "" and not bool(shop.call("owns", str(ed.get("requires")))):
-			_label(row, "%s 먼저" % _equip_name(str(ed.get("requires"))), 15, Color("#8a8070"))
+			_label(row, "%s 먼저" % _equip_name(str(ed.get("requires"))), 15, UI.MUTED)
 		else:
 			var b := _button(row, " 사기 ", func() -> void:
 				if bool(shop.call("buy_equipment", id)):
@@ -311,10 +340,10 @@ func _refresh_extras() -> void:
 			b.disabled = money < int(ed.get("price", 0))
 
 	_extras_box.add_child(HSeparator.new())
-	_label(_extras_box, "알바는 모니터(계산대 위, 기구 사기에서 구매)에서 구할 수 있어요" if not bool(shop.call("owns", "monitor")) else "알바는 계산대 위 모니터의 \"알바\" 탭에서 구해요", 16, Color("#8a8070"))
+	_label(_extras_box, "알바는 모니터(계산대 위, 기구 사기에서 구매)에서 구할 수 있어요" if not bool(shop.call("owns", "monitor")) else "알바는 계산대 위 모니터의 \"알바\" 탭에서 구해요", 16, UI.MUTED)
 
 	_extras_box.add_child(HSeparator.new())
-	_label(_extras_box, "광고 (내일부터 효과)", 20, Color("#2a2420"))
+	_label(_extras_box, "광고 (내일부터 효과)", 20, UI.TEXT)
 	var specs: Dictionary = shop.call("ad_specs")
 	for kind in specs:
 		var s: Dictionary = specs[kind]
@@ -327,10 +356,10 @@ func _refresh_extras() -> void:
 			roundi(float(s.get("boost", 0)) * 100.0), " · %d일차까지" % until if until > 0 else ""], 16)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if not bool(shop.call("unlocked", s)):
-			_label(row, "%d일차부터" % int(s.get("unlock_day", 1)), 15, Color("#8a8070"))
+			_label(row, "%d일차부터" % int(s.get("unlock_day", 1)), 15, UI.MUTED)
 			continue
 		if bool(s.get("needs_monitor", false)) and not bool(shop.call("owns", "monitor")):
-			_label(row, "모니터 필요", 15, Color("#8a8070"))
+			_label(row, "모니터 필요", 15, UI.MUTED)
 			continue
 		var b := _button(row, " 광고하기 ", func() -> void:
 			var why := str(shop.call("buy_ad", key, true))

@@ -48,6 +48,10 @@ func _ready() -> void:
 
 	_build_environment()
 	_build_room()
+	if bool(GameData.section("street").get("enabled", false)):
+		var street := preload("res://scripts/street.gd").new()
+		street.name = "Street"
+		add_child(street)
 	# 월세를 못 내 압류된 기구는 만들지 않는다
 	var save := ShopScript.read_save()
 	var taken: Array = save.get("taken", [])
@@ -104,7 +108,7 @@ func _ready() -> void:
 		tutorial.font = font
 		add_child(tutorial)
 	# 모니터를 처음 갖게 된 날: 예약·리뷰 보는 법 안내
-	elif (shop.get("owned") as Array).has("monitor") and not (shop.get("tut_done") as Array).has("monitor"):
+	elif bool(shop.call("res_open")) and not (shop.get("tut_done") as Array).has("monitor"):
 		var mt := TutorialScript.new()
 		mt.font = font
 		mt.steps_key = "monitor_steps"
@@ -391,7 +395,11 @@ func _build_opening(wall: Node3D, center: Vector3, size: Vector2, t: float, exte
 	sky.material_override = sky_mat
 	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sky.position = center + Vector3(0, 0.8, -t * 0.5 - 2.6)
-	wall.add_child(sky)
+	# 거리 풍경이 있으면 납작한 하늘 판 대신 거리(street.gd)가 보인다
+	if not _street_on(wall):
+		wall.add_child(sky)
+	else:
+		sky.free()
 
 
 ## 벽의 로컬 X (벽을 따라가는 거리). 앞벽은 180도, 옆벽은 90도 돌아 있다.
@@ -517,7 +525,10 @@ func _build_window(wall: Node3D, center: Vector3, size: Vector2, t: float) -> vo
 	sky.material_override = sky_mat
 	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	sky.position = center + Vector3(0, 0, -t * 0.5 - 0.6)
-	wall.add_child(sky)
+	if not _street_on(wall):
+		wall.add_child(sky)
+	else:
+		sky.free()
 	# 바깥에서 들어오는 새벽빛
 	var sun := SpotLight3D.new()
 	sun.light_color = GameData.color(cfg.get("window_light_color"), Color("#9fb4dd"))
@@ -706,3 +717,8 @@ func spawn_recipe_items() -> void:
 			continue
 		if shop != null and bool(shop.call("owns_recipe", rid)):
 			_build_item(spec)
+
+
+## 이 벽 밖에 거리 풍경을 두는지 (홀 앞벽)
+func _street_on(wall: Node3D) -> bool:
+	return bool(GameData.section("street").get("enabled", false)) and wall.name == "Wall_hall_front"

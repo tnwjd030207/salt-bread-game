@@ -617,6 +617,9 @@ func _big_piece() -> DoughScript:
 
 # ---------------------------------------------------------------- 청소
 
+var _threw_spoiled := false
+
+
 func _plan_clean() -> void:
 	var fallen := _fallen_items()
 	if fallen.is_empty():
@@ -624,6 +627,7 @@ func _plan_clean() -> void:
 		return
 	var item: RigidBody3D = fallen[0]
 	_target = item
+	_threw_spoiled = item is DoughScript and (item as DoughScript).is_moldy()
 	var throw := item is DoughScript or item.has_meta("service_kind") or str(item.get("display_name")) == "종이컵"
 	var item_name := str(item.get("display_name"))
 	_steps = [
@@ -634,6 +638,10 @@ func _plan_clean() -> void:
 		["do", func() -> bool:
 			if not is_instance_valid(_target) or bool(_target.get("is_held")) or _target.get("holder") != null:
 				return false
+			# 철판에 실린 상한 빵이면 철판에서 먼저 떼어 낸다 (안 그러면 철판이 계속 붙잡음)
+			for p in get_tree().get_nodes_in_group("items"):
+				if p.has_method("carried_items") and (p.call("carried_items") as Array).has(_target):
+					p.call("release_carried", _target)
 			_pick(_target as RigidBody3D)
 			return true],
 	]
@@ -647,7 +655,7 @@ func _plan_clean() -> void:
 			["do", func() -> bool:
 				Sfx.play_at(self, Sfx.noise_burst(0.3, 0.1, 0.5), -12.0)
 				_drop_carried(null, true)
-				say("바닥에 떨어진 건 버렸어요")
+				say("상한 빵은 버렸어요" if _threw_spoiled else "바닥에 떨어진 건 버렸어요")
 				return true],
 		])
 	else:
@@ -711,7 +719,13 @@ func _fallen_items() -> Array:
 		if not (n is ItemBase):
 			continue
 		var it := n as RigidBody3D
-		if bool(it.get("is_held")) or it.get("holder") != null or it == _carried or on_pans.has(it):
+		if bool(it.get("is_held")) or it.get("holder") != null or it == _carried:
+			continue
+		# 상한 빵은 어디 있든(작업대·철판·바닥) 버린다. 진열대 빵(진열대가 잡고 있음)·예약 상자는 안 건드림
+		if it is DoughScript and (it as DoughScript).is_moldy() and it.linear_velocity.length() < 0.1:
+			out.push_front(it)
+			continue
+		if on_pans.has(it):
 			continue
 		if it.global_position.y < 0.25 and it.linear_velocity.length() < 0.1:
 			if it is DoughScript or it.has_meta("service_kind") or bool(it.get("has_home")):

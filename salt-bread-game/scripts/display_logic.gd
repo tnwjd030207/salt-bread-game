@@ -2,6 +2,7 @@ extends "res://scripts/fixture_logic.gd"
 ## 진열대. 구운 빵을 들고 클릭하면 빈 자리에 놓이고, 철판째 들고 클릭하면 철판 위 빵을 모두 옮긴다.
 ## 빈손으로 빵을 클릭하면 다시 꺼낸다. 손님은 take_for_customer() 로 빵을 가져간다.
 
+const Service := preload("res://scripts/service.gd")
 const DoughScript := preload("res://scripts/dough_item.gd")
 const PanScript := preload("res://scripts/pan_item.gd")
 const Props := preload("res://scripts/props.gd")
@@ -144,6 +145,43 @@ func available_count() -> int:
 
 
 ## 손님이 빵을 최대 count 개 가져간다 (앞줄부터). 가져간 빵 정보를 돌려준다.
+## 손님이 원하는 종류별 개수(wish: 종류 -> 개수)대로 담는다. 갓 구운 빵부터.
+## 돌려주는 것: {taken: [bread_info...], short: {종류: 모자란 개수}}
+func take_basket(wish: Dictionary) -> Dictionary:
+	var taken: Array = []
+	var short := {}
+	for kind in wish:
+		var need := int(wish[kind])
+		for stale_pass in 2:
+			for i in slots.size():
+				if need <= 0:
+					break
+				var sb: Variant = slots[i]
+				if sb == null or not is_instance_valid(sb) or not _sellable(sb):
+					continue
+				var d := sb as DoughScript
+				if Service.kind_of(d.bread_info()) != str(kind) or d.is_stale() != (stale_pass == 1):
+					continue
+				taken.append(d.bread_info())
+				slots[i] = null
+				release_item(sb)
+				d.queue_free()
+				need -= 1
+		if need > 0:
+			short[kind] = need
+	return {"taken": taken, "short": short}
+
+
+## 진열대에 있는(팔 수 있는) 종류별 개수
+func available_by_kind() -> Dictionary:
+	var out := {}
+	for sb in slots:
+		if sb != null and is_instance_valid(sb) and _sellable(sb):
+			var k := Service.kind_of((sb as DoughScript).bread_info())
+			out[k] = int(out.get(k, 0)) + 1
+	return out
+
+
 func take_for_customer(count: int, prefer_cheese: bool = false) -> Array:
 	var taken: Array = []
 	# 치즈 소금빵을 좋아하는 손님은 치즈 소금빵부터, 아니면 플레인부터 (없으면 아무거나)
@@ -169,8 +207,32 @@ func take_for_customer(count: int, prefer_cheese: bool = false) -> Array:
 	return taken
 
 
+## 손님이 눈으로 보고 고르는 빵: 상한 빵·탄 빵·덜 익은(하얀) 빵은 안 집는다
 func _sellable(b: DoughScript) -> bool:
-	return not b.is_moldy() and str(DoughScript.bake_result(b.baked_sec).get("result", "")) != "burnt"
+	return bad_reason(b) == ""
+
+
+## 눈으로 보이는 문제 ("spoiled" / "burnt" / "undercooked" / "")
+static func bad_reason(b: DoughScript) -> String:
+	if b.is_moldy():
+		return "spoiled"
+	if b.baked_sec <= 0.0:
+		return "undercooked"
+	var res := str(DoughScript.bake_result(b.baked_sec).get("result", ""))
+	if res == "burnt" or res == "undercooked":
+		return res
+	return ""
+
+
+## 진열대에 놓인 눈에 띄게 잘못된 빵 종류들
+func bad_kinds() -> Array:
+	var out: Array = []
+	for sb in slots:
+		if sb != null and is_instance_valid(sb):
+			var r := bad_reason(sb as DoughScript)
+			if r != "" and not out.has(r):
+				out.append(r)
+	return out
 
 
 func _full_text() -> String:

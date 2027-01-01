@@ -8,6 +8,7 @@ const Props := preload("res://scripts/props.gd")
 const PanScript := preload("res://scripts/pan_item.gd")
 const DirtScript := preload("res://scripts/dirt.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const PourAudio := preload("res://scripts/pour_audio.gd")
 
 const DOOR_OPEN_DEG := 88.0
 
@@ -31,7 +32,15 @@ func _ready() -> void:
 			if marker != null:
 				seat = marker.transform
 			door = model.get_node_or_null("Door%d" % i) as Node3D
-		_state.append({"open": false, "pan": null, "door": door, "seat": seat, "tween": null})
+		# 버터가 녹아 철판에서 지글지글: 소리 + 튀는 기름 방울
+		var sz := PourAudio.new()
+		sz.kind = "sizzle"
+		add_child(sz)
+		sz.position = seat.origin + Vector3(0, 0.04, 0)
+		var drops := _make_drops()
+		drops.position = seat.origin + Vector3(0, 0.03, 0)
+		add_child(drops)
+		_state.append({"open": false, "pan": null, "door": door, "seat": seat, "tween": null, "sizzle": sz, "drops": drops})
 		if door != null:
 			var door_body := door.get_node_or_null("DoorBody")
 			if door_body != null:
@@ -152,11 +161,16 @@ func _physics_process(delta: float) -> void:
 	for st in _state:
 		var pan: Variant = st["pan"]
 		if pan == null or not is_instance_valid(pan):
+			_set_sizzle(st, 0.0)
 			continue
 		var rate := open_rate if bool(st["open"]) else 1.0
+		var hot := 0.0
 		for dough in (pan as PanScript).carried_items():
 			if dough.has_method("bake"):
 				dough.call("bake", delta * rate)
+				if float(dough.get("butter_g")) > 0.0 and bool(dough.get("rolled")):
+					hot = maxf(hot, sizzle_amount(float(dough.get("baked_sec"))))
+		_set_sizzle(st, hot * (1.0 if bool(st["open"]) else 0.5))
 
 
 ## 이 철판을 오븐 칸에 넣어 두었는지
@@ -170,3 +184,53 @@ func holds_pan(pan: Object) -> bool:
 func _dirty(pan: Object) -> bool:
 	var d := DirtScript.of(pan as Node)
 	return d != null and bool(d.call("is_dirty"))
+
+
+## 구운 시간 → 지글거림 세기 0~1: 버터가 녹기 시작하면(약 6초) 커지고, 다 배어 나오면(50초 넘어) 잦아든다
+static func sizzle_amount(sec: float) -> float:
+	var sp: Dictionary = GameData.section("process").get("sizzle", {})
+	var on := smoothstep(float(sp.get("start_sec", 6.0)), float(sp.get("full_sec", 16.0)), sec)
+	var off := 1.0 - smoothstep(float(sp.get("fade_sec", 48.0)), float(sp.get("end_sec", 70.0)), sec)
+	return on * off
+
+
+func _set_sizzle(st: Dictionary, amount: float) -> void:
+	var sz: Variant = st.get("sizzle")
+	if sz != null:
+		(sz as Node).set("intensity", amount)
+	var drops: Variant = st.get("drops")
+	if drops is CPUParticles3D:
+		var p := drops as CPUParticles3D
+		p.emitting = amount > 0.15
+		p.speed_scale = lerpf(0.6, 1.2, clampf(amount, 0.0, 1.0))
+
+
+## 철판 위에서 톡톡 튀는 작은 버터 방울
+func _make_drops() -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 14
+	p.lifetime = 0.35
+	p.emitting = false
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(0.2, 0.004, 0.14)
+	p.direction = Vector3.UP
+	p.spread = 35.0
+	p.initial_velocity_min = 0.15
+	p.initial_velocity_max = 0.4
+	p.gravity = Vector3(0, -3.0, 0)
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.0
+	var m := SphereMesh.new()
+	m.radius = 0.0022
+	m.height = 0.0044
+	m.radial_segments = 6
+	m.rings = 3
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#ffe9a8")
+	mat.emission_enabled = true
+	mat.emission = Color("#ffcf70")
+	mat.emission_energy_multiplier = 0.4
+	mat.roughness = 0.2
+	m.material = mat
+	p.mesh = m
+	return p

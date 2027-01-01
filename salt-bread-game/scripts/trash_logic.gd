@@ -9,7 +9,7 @@ const PanScript := preload("res://scripts/pan_item.gd")
 
 func _what(item: DoughScript) -> String:
 	if item.is_moldy():
-		return "곰팡이 핀 빵"
+		return "상한 빵"
 	if item.is_bread():
 		return "빵"
 	return "반죽"

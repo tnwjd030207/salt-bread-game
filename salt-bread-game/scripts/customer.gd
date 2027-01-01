@@ -20,6 +20,8 @@ var _timer := 0.0
 var _want := 1
 ## 치즈 소금빵을 먼저 고르는 손님 (customers.cheese_fan_chance)
 var likes_cheese := false
+## 사고 싶은 종류별 개수 (종류 id -> 개수). 파는 종류가 늘면 자동으로 섞임
+var _wish: Dictionary = {}
 var _res_said := false
 var _speed := 1.1
 var _walk_phase := 0.0
@@ -70,6 +72,9 @@ var _mood_goal := 0.0
 var _mouth_l: Node3D
 var _mouth_r: Node3D
 var _brows: Array[Node3D] = []
+var _look: Dictionary = {}
+var _mouth_w := 1.0
+var _mouth_in: MeshInstance3D
 var _wallet: Node3D
 var _wallet_t := 0.0
 var _bow_t := 0.0
@@ -99,6 +104,7 @@ func _ready() -> void:
 	elif ratio <= float(pr.get("cheap_from", 0.85)) and _rng.randf() < float(pr.get("extra_chance", 0.4)):
 		_want += 1
 	likes_cheese = _rng.randf() < float(shop.call("cfg").get("cheese_fan_chance", 0.4))
+	_wish = _make_wish()
 	eat_in = _rng.randf() < float(c.get("eat_in_chance", 0.4))
 	_drink = bool(shop.call("owns", "coffee_machine")) and _rng.randf() < float(GameData.section("coffee").get("drink_chance", 0.4))
 	if not reservation.is_empty():
@@ -142,6 +148,25 @@ func is_ready_to_pay() -> bool:
 
 func bread_count() -> int:
 	return breads.size()
+
+
+## 계산 화면 줄: [[종류 이름, 개수, 단가], ...] (종류별로 묶음)
+func receipt_lines() -> Array:
+	var order: Array = []
+	var rows := {}
+	for b in breads:
+		var info: Dictionary = b if b is Dictionary else {}
+		var k := str(preload("res://scripts/service.gd").kind_of(info))
+		if not rows.has(k):
+			order.append(k)
+			rows[k] = [preload("res://scripts/service.gd").short_name(k), 0, int(shop.call("bread_price", info))]
+		rows[k][1] = int(rows[k][1]) + 1
+	var out: Array = []
+	for k in order:
+		out.append(rows[k])
+	if _drink:
+		out.append(["아메리카노", 1, int(shop.call("drink_price"))])
+	return out
 
 
 func total_price() -> int:
@@ -342,8 +367,20 @@ func _all_received() -> void:
 func _set_mood_from_review() -> void:
 	if _review_lines.is_empty():
 		return
-	var good: Array = GameData.section("reactions").get("good", [])
-	_mood_goal = 1.0 if good.has(_review_lines[0]) else -0.8
+	# 칭찬만 했으면 웃고, 한 마디라도 불만(소금 없음 등)이 있으면 찡그린다
+	var rx := GameData.section("reactions")
+	var good: Array = []
+	for k in ["good", "cheese_good", "cheap_good", "smile_good", "thanks"]:
+		good.append_array(rx.get(k, []))
+	var all_good := true
+	for l in _review_lines:
+		if not good.has(l):
+			all_good = false
+	_mood_goal = 1.0 if all_good else -0.8
+	if all_good:
+		_nod_t = 1.05
+		if _rng.randf() < 0.5:
+			_wow_t = 2.0
 
 
 ## 접시를 받아 들고 자리로 (접시에 산 빵 모형)
@@ -352,12 +389,7 @@ func _show_plate() -> void:
 	for ch in _carry_plate.get_children():
 		if ch.has_meta("bread"):
 			ch.queue_free()
-	for i in mini(breads.size(), 3):
-		var tb := _bread_mesh(breads[i])
-		tb.position = Vector3((float(i) - 1.0) * 0.065, 0.012, 0)
-		tb.rotation.y = PI * 0.5
-		tb.set_meta("bread", true)
-		_carry_plate.add_child(tb)
+	preload("res://scripts/service.gd").fill_plate(_carry_plate, breads, 0.012)
 
 
 ## 여러 마디를 차례로 말한다 (말풍선 + 화면 알림)
@@ -428,6 +460,22 @@ func _physics_process(delta: float) -> void:
 				return
 			_state = "browse"
 			_timer = _rng.randf_range(1.8, 3.2)
+			# 탄 빵·덜 익은 빵이 진열대에 보이면 실망 (그 빵은 안 사고 평판 ↓)
+			var disp_b: Node = shop.call("display")
+			var bad: Array = disp_b.call("bad_kinds") if disp_b != null else []
+			if reservation.is_empty() and (bad.has("burnt") or bad.has("undercooked")):
+				_mood_goal = -0.7
+				_surprise_t = 1.2
+				say(str(shop.call("bad_seen", "burnt_seen" if bad.has("burnt") else "undercooked_seen")))
+				_say_later = ""
+			elif reservation.is_empty() and str(shop.call("dirty_line", _rng.randf())) != "":
+				_mood_goal = -0.6
+				say(str((shop.get("reviews") as Array).back().get("line", "")))
+				_say_later = ""
+			elif reservation.is_empty() and bool(shop.call("low_rep_grumble", _rng.randf())):
+				_mood_goal = -0.5
+				say(str(shop.call("pick_line", "low_rep")))
+				_say_later = ""
 			if _say_later != "":
 				say(_say_later)
 				_say_later = ""
@@ -528,12 +576,8 @@ func _sit_down() -> void:
 	_plate.position = Vector3(0, float(shop.call("cfg").get("table_top_y", 0.755)), 0.3)
 	add_child(_plate)
 	Props.cyl(_plate, 0.11, 0.008, Vector3.ZERO, Props.mi_("plastic_white"), Vector3.ZERO, 32)
-	var n := mini(breads.size(), 3)
-	for i in n:
-		var mi := _bread_mesh(breads[i])
-		mi.position = Vector3((float(i) - float(n - 1) * 0.5) * 0.06, 0.004, 0.0)
-		mi.rotation.y = PI * 0.5 + _rng.randf_range(-0.3, 0.3)
-		_plate.add_child(mi)
+	var n := breads.size()
+	for mi in preload("res://scripts/service.gd").fill_plate(_plate, breads, 0.004):
 		_plate_breads.append(mi)
 	_eat_total = float(shop.call("cfg").get("eat_sec_per_bread", 7.0)) * float(maxi(n, 1))
 	_timer = _eat_total
@@ -594,9 +638,59 @@ func _stand_up() -> void:
 	_path = [_seat["approach"], _seat["lane"]]
 
 
+## 살 빵 고르기: 좋아하는 종류 하나를 정하고, 한 개씩 mix_chance 확률로 다른 종류를 섞는다
+## (예: 플레인1+치즈1, 치즈3). 치즈 좋아하는 손님은 치즈가 좋아하는 종류
+func _make_wish() -> Dictionary:
+	var kinds: Array = shop.call("sale_kinds")
+	var fav: String = str(kinds[_rng.randi_range(0, kinds.size() - 1)])
+	if likes_cheese and kinds.has("cheese_salt_bread"):
+		fav = "cheese_salt_bread"
+	elif not likes_cheese and kinds.has("plain_salt_bread") and _rng.randf() < 0.6:
+		fav = "plain_salt_bread"
+	var mix := float(shop.call("cfg").get("mix_chance", 0.35))
+	var w := {}
+	for i in _want:
+		var k := fav
+		if kinds.size() > 1 and _rng.randf() < mix:
+			k = str(kinds[_rng.randi_range(0, kinds.size() - 1)])
+		w[k] = int(w.get(k, 0)) + 1
+	return w
+
+
 func _try_take(first: bool = true) -> void:
 	var display: Node = shop.call("display")
-	var got: Array = display.call("take_for_customer", _want, likes_cheese) if display != null else []
+	var got: Array = []
+	if display != null:
+		var res: Dictionary = display.call("take_basket", _wish)
+		got = res.get("taken", [])
+		var short: Dictionary = res.get("short", {})
+		var miss := 0
+		for k in short:
+			miss += int(short[k])
+		# 원하는 종류가 없으면: 다른 종류로 채우거나(substitute_chance), 적게 사거나, (하나도 없으면) 기다리다 그냥 감
+		if miss > 0 and not got.is_empty():
+			if _rng.randf() < float(shop.call("cfg").get("substitute_chance", 0.5)):
+				var avail: Dictionary = display.call("available_by_kind")
+				var sub := {}
+				for k in avail:
+					if miss <= 0:
+						break
+					var n := mini(int(avail[k]), miss)
+					sub[k] = n
+					miss -= n
+				if not sub.is_empty():
+					got.append_array((display.call("take_basket", sub) as Dictionary).get("taken", []))
+					say(str(shop.call("pick_line", "substitute")))
+			else:
+				say(str(shop.call("pick_line", "sold_out_less")))
+		elif miss > 0 and got.is_empty() and not first:
+			# 다시 봐도 원하는 게 없으면 있는 걸로 바꿔 볼지
+			var avail2: Dictionary = display.call("available_by_kind")
+			if not avail2.is_empty() and _rng.randf() < float(shop.call("cfg").get("substitute_chance", 0.5)):
+				var k2: String = str(avail2.keys()[0])
+				got = (display.call("take_basket", {k2: mini(int(avail2[k2]), _want)}) as Dictionary).get("taken", [])
+				if not got.is_empty():
+					say(str(shop.call("pick_line", "substitute")))
 	if not got.is_empty():
 		breads = got
 		_show_tray()
@@ -677,12 +771,7 @@ func _animate(delta: float, moving: bool) -> void:
 	var closed := _blink < 0.0
 	if _blink < -0.12:
 		_blink = _rng.randf_range(2.0, 5.0)
-	for e in _eyes:
-		e.scale.y = 0.15 if closed else 1.0
-	# 말할 때 입이 움직인다
-	if _mouth != null:
-		var talking := _speech != null and _speech.visible
-		_mouth.scale.y = (1.0 + 1.8 * absf(sin(_idle_t * 14.0))) if talking else 1.0
+	_blink_closed = closed
 	# 가까이 있거나 말할 때 플레이어 쪽으로 고개를 돌린다
 	if _head != null:
 		var yaw_goal := 0.0
@@ -702,23 +791,100 @@ func _pick_color(c: Dictionary, key: String, fallback: String) -> Color:
 	return GameData.color(list[_rng.randi_range(0, list.size() - 1)], Color(fallback))
 
 
+## 지금 계절 (한 달 = days_per_month 일, 봄→여름→가을→겨울)
+func _season() -> String:
+	var dpm := maxi(int(GameData.section("day").get("days_per_month", 7)), 1)
+	var d := int(shop.get("day")) if shop != null else 1
+	return ["spring", "summer", "autumn", "winter"][((d - 1) / dpm) % 4]
+
+
+func _pick_one(list: Array, fallback: Variant) -> Variant:
+	return list[_rng.randi_range(0, list.size() - 1)] if not list.is_empty() else fallback
+
+
+## 겉모습 고르기: 얼굴형·눈·눈썹·입·피부·머리·계절 옷·소품. 바로 앞 손님들과 너무 비슷하면 다시 고름
+func _roll_look(c: Dictionary) -> Dictionary:
+	var looks: Dictionary = c.get("looks", {})
+	var seasons: Dictionary = looks.get("seasons", {})
+	var season := _season()
+	var sp: Dictionary = seasons.get(season, {})
+	var recent: Array = shop.get("recent_looks") if shop != null and shop.get("recent_looks") is Array else []
+	var lk := {}
+	for attempt in 8:
+		lk = {"season": season}
+		lk["face"] = str(_pick_one(looks.get("faces", ["oval"]), "oval"))
+		lk["eye"] = str(_pick_one(looks.get("eyes", ["round"]), "round"))
+		lk["brow"] = str(_pick_one(looks.get("brows", ["straight"]), "straight"))
+		lk["eye_gap"] = _rng.randf_range(0.044, 0.052)
+		lk["mouth_w"] = _rng.randf_range(0.8, 1.2)
+		lk["eye_color"] = str(_pick_one(looks.get("eye_colors", ["#1c1612"]), "#1c1612"))
+		lk["skin"] = _pick_color(c, "skin_colors", "#e8c3a4")
+		var hc := _pick_color(c, "hair_colors", "#2a2a2a")
+		if age == "elder":
+			hc = Color(str(_pick_one(looks.get("elder_hair", ["#b9b4ad"]), "#b9b4ad")))
+		lk["hair_c"] = hc
+		# 머리 모양: 나이대별 후보 + 계절 모자
+		var styles: Array = (looks.get("hair_by_age", {}) as Dictionary).get(age, [0, 1, 2, 3, 4, 5, 7, 8, 9])
+		var st := int(_pick_one(styles, 0))
+		if _rng.randf() < float(sp.get("hat_chance", 0.1)):
+			st = int(_pick_one(sp.get("hats", [3]), 3))
+		lk["hair"] = st
+		lk["shirt_c"] = Color(str(_pick_one(sp.get("shirt_colors", c.get("shirt_colors", ["#5b7aa6"])), "#5b7aa6")))
+		lk["pants_c"] = _pick_color(c, "pants_colors", "#2f3640")
+		lk["jacket"] = _rng.randf() < float(sp.get("jacket_chance", c.get("jacket_chance", 0.45)))
+		lk["jacket_c"] = Color(str(_pick_one(sp.get("jacket_colors", c.get("jacket_colors", ["#6b5a48"])), "#6b5a48")))
+		lk["coat"] = bool(lk["jacket"]) and _rng.randf() < float(sp.get("coat_chance", 0.0))  # 긴 코트 (겨울)
+		lk["short_sleeve"] = not bool(lk["jacket"]) and _rng.randf() < float(sp.get("short_chance", 0.35))
+		lk["scarf"] = _rng.randf() < float(sp.get("scarf_chance", c.get("scarf_chance", 0.15)))
+		var gl := ""
+		if _rng.randf() < float(c.get("glasses_chance", 0.25)) + (0.15 if age == "elder" else 0.0):
+			gl = str(_pick_one(["round", "square", "square"], "square"))
+		if gl == "" and _rng.randf() < float(sp.get("sunglasses_chance", 0.0)):
+			gl = "sun"
+		lk["glasses"] = gl
+		lk["frame_color"] = str(_pick_one(looks.get("frame_colors", ["#1f1f1f"]), "#1f1f1f"))
+		lk["bag"] = str(_pick_one(["", "", "cross", "tote", "shoulder"], "")) if _rng.randf() < float(c.get("bag_chance", 0.3)) * 2.0 else ""
+		lk["blush"] = _rng.randf() < 0.45
+		lk["freckles"] = _rng.randf() < 0.12
+		lk["beard"] = age != "student" and _rng.randf() < float(looks.get("beard_chance", 0.12))
+		lk["tie_color"] = str(_pick_one(["#c0392b", "#2d4a6b", "#f2c14e", "#1f1f1f"], "#c0392b"))
+		var key := "%s|%d|%s|%s|%s" % [lk["face"], lk["hair"], (lk["hair_c"] as Color).to_html(false), (lk["shirt_c"] as Color).to_html(false), lk["glasses"]]
+		lk["key"] = key
+		var too_close := recent.has(key) and unique_look
+		if not recent.is_empty():
+			var last: Dictionary = recent.back() if recent.back() is Dictionary else {}
+			var same := 0
+			for f in ["face", "hair", "hair_c", "shirt_c", "glasses"]:
+				if last.get(f) == lk.get(f):
+					same += 1
+			too_close = too_close or (same >= 3 and unique_look)
+		if not too_close:
+			break
+	lk.merge(look_override, true)
+	if shop != null and shop.get("recent_looks") is Array:
+		var rl: Array = shop.get("recent_looks")
+		rl.append(lk["key"])
+		rl.append(lk)
+		while rl.size() > 12:
+			rl.remove_at(0)
+	return lk
+
+
 func _build_body(c: Dictionary) -> void:
-	var shirt_c := _pick_color(c, "shirt_colors", "#5b7aa6")
+	_look = _roll_look(c)
+	var shirt_c: Color = _look["shirt_c"]
 	var shirt := Props.mi_("sleeve", shirt_c)
-	var pants := Props.mi_("sleeve", _pick_color(c, "pants_colors", "#2f3640"))
-	var skin_c := _pick_color(c, "skin_colors", "#e8c3a4")
+	var pants := Props.mi_("sleeve", _look["pants_c"])
+	var skin_c: Color = _look["skin"]
 	var skin := Props.mi_("skin", skin_c)
-	var hair_c := _pick_color(c, "hair_colors", "#2a2a2a")
-	if age == "elder":
-		hair_c = Color(["#b9b4ad", "#d8d4cc", "#8f8a84", "#e6e2da"][_rng.randi() % 4])
+	var hair_c: Color = _look["hair_c"]
 	var hair := Props.mi_("sleeve", hair_c)
 	var shoe := Props.mi_("rubber", _pick_color(c, "shoe_colors", "#3a3a3a"))
 	var sole := Props.mi_("plastic_white")
-	var dark := Props.mi_("plastic_dark")
-	var lip := Props.mi_("skin", skin_c.darkened(0.25).lerp(Color("#b5615a"), 0.35))
-	var has_jacket := _rng.randf() < float(c.get("jacket_chance", 0.45))
-	var jacket := Props.mi_("sleeve", _pick_color(c, "jacket_colors", "#6b5a48"))
-	var short_sleeve := not has_jacket and _rng.randf() < 0.35
+	var lip := Props.mi_("skin", skin_c.darkened(0.4).lerp(Color("#9a3f3a"), 0.45))
+	var has_jacket: bool = _look["jacket"]
+	var jacket := Props.mi_("sleeve", _look["jacket_c"])
+	var short_sleeve: bool = _look["short_sleeve"]
 	var height := _rng.randf_range(0.94, 1.06)
 	if age == "student":
 		height = _rng.randf_range(0.88, 0.97)
@@ -765,7 +931,10 @@ func _build_body(c: Dictionary) -> void:
 		for k in 3:
 			Props.box(body, Vector3(0.012, 0.012, 0.006), Vector3(0, 1.36 - k * 0.12, 0.112), Props.mi_("plastic_white"), 0.003)
 		Props.box(body, Vector3(0.08, 0.07, 0.006), Vector3(0.09, 1.3, 0.112), Props.mi_("sleeve", shirt_c.darkened(0.12)), 0.004)
-	if _rng.randf() < float(c.get("scarf_chance", 0.15)):
+	if bool(_look.get("coat", false)):
+		# 긴 겨울 코트: 무릎 위까지
+		Props.box(body, Vector3(0.41, 0.34, 0.25), Vector3(0, 0.72, 0), jacket, 0.05)
+	if bool(_look.get("scarf", false)):
 		var scarf := Props.mi_("sleeve", _pick_color(c, "scarf_colors", "#b04a3a"))
 		Props.box(body, Vector3(0.2, 0.07, 0.19), Vector3(0, 1.47, 0), scarf, 0.03)
 		Props.box(body, Vector3(0.06, 0.22, 0.02), Vector3(0.06, 1.35, 0.115), scarf, 0.01)
@@ -787,40 +956,91 @@ func _build_body(c: Dictionary) -> void:
 		_arms.append(shoulder)
 
 	# 머리: 고개를 돌릴 수 있게 따로
+	var lk := _look
 	Props.cyl(body, 0.048, 0.08, Vector3(0, 1.49, 0), skin)
 	_head = Node3D.new()
 	_head.position = Vector3(0, 1.53, 0)
 	body.add_child(_head)
 	var hd := _head
-	Props.box(hd, Vector3(0.2, 0.245, 0.215), Vector3(0, 0.115, 0), skin, 0.075)
-	Props.box(hd, Vector3(0.17, 0.06, 0.19), Vector3(0, 0.015, 0.01), skin, 0.03)  # 턱
+	# 얼굴형: 둥근 / 갸름한 / 각진 / 긴 (머리 크기·턱·모서리 둥글기가 다름)
+	var face := str(lk.get("face", "oval"))
+	var fw := 0.2
+	var fh := 0.245
+	var fr := 0.075
+	var chin_w := 0.17
+	var chin_r := 0.03
+	match face:
+		"round":
+			fw = 0.212; fh = 0.232; fr = 0.095; chin_w = 0.18; chin_r = 0.05
+		"square":
+			fw = 0.208; fh = 0.24; fr = 0.045; chin_w = 0.19; chin_r = 0.015
+		"long":
+			fw = 0.19; fh = 0.262; fr = 0.07; chin_w = 0.15; chin_r = 0.03
+	Props.box(hd, Vector3(fw, fh, 0.215), Vector3(0, 0.115 + (fh - 0.245) * 0.3, 0), skin, fr)
+	Props.box(hd, Vector3(chin_w, 0.06, 0.19), Vector3(0, 0.015 - (0.012 if face == "long" else 0.0), 0.01), skin, chin_r)  # 턱
+	var eye_gap := float(lk.get("eye_gap", 0.048))
+	var eye_shape := str(lk.get("eye", "round"))
+	var brow_shape := str(lk.get("brow", "straight"))
+	var pupil_c := Props.mi_("plastic_dark", str(lk.get("eye_color", "#1c1612")))
 	for side: float in [-1.0, 1.0]:
-		Props.box(hd, Vector3(0.025, 0.06, 0.04), Vector3(side * 0.104, 0.11, -0.005), skin, 0.012)  # 귀
-		# 눈: 흰자 + 눈동자, 눈썹
+		Props.box(hd, Vector3(0.025, 0.06, 0.04), Vector3(side * (fw * 0.5 + 0.004), 0.11, -0.005), skin, 0.012)  # 귀
+		# 눈: 흰자 + 눈동자(+반짝임), 모양마다 크기·기울기가 다름
 		var eye := Node3D.new()
-		eye.position = Vector3(side * 0.048, 0.135, 0.107)
+		eye.position = Vector3(side * eye_gap, 0.135, 0.107)
 		hd.add_child(eye)
-		Props.box(eye, Vector3(0.032, 0.02, 0.006), Vector3.ZERO, Props.mi_("plastic_white"), 0.004)
-		Props.box(eye, Vector3(0.016, 0.018, 0.006), Vector3(0, -0.001, 0.003), dark, 0.004)
+		var ew := 0.032
+		var eh := 0.02
+		var tilt := 0.0
+		match eye_shape:
+			"big": ew = 0.036; eh = 0.026
+			"narrow": ew = 0.034; eh = 0.012
+			"droopy": tilt = side * -9.0
+			"upturned": tilt = side * 9.0; eh = 0.017
+		eye.rotation_degrees.z = tilt
+		Props.box(eye, Vector3(ew, eh, 0.006), Vector3.ZERO, Props.mi_("plastic_white"), minf(eh * 0.45, 0.006))
+		var pupil := Props.box(eye, Vector3(ew * 0.5, minf(eh * 0.95, 0.019), 0.006), Vector3(0, -0.001, 0.003), pupil_c, 0.004)
+		pupil.name = "Pupil"
+		Props.box(eye, Vector3(0.004, 0.004, 0.002), Vector3(ew * 0.1, eh * 0.2, 0.0065), Props.mi_("plastic_white"), 0.001)
 		_eyes.append(eye)
+		# 눈썹: 곧은 / 둥근(아치) / 짙은 / 가는
 		var brow := Node3D.new()
-		brow.position = Vector3(side * 0.048, 0.165, 0.106)
+		brow.position = Vector3(side * eye_gap, 0.165, 0.106)
 		hd.add_child(brow)
-		Props.box(brow, Vector3(0.038, 0.009, 0.008), Vector3.ZERO, hair, 0.003, Vector3(0, 0, -side * _rng.randf_range(-6.0, 10.0)))
+		var bw := 0.038
+		var bh := 0.009
+		match brow_shape:
+			"thick": bh = 0.014; bw = 0.042
+			"thin": bh = 0.005
+		if brow_shape == "arched":
+			Props.box(brow, Vector3(bw * 0.55, bh, 0.008), Vector3(side * 0.008, 0.002, 0), hair, 0.003, Vector3(0, 0, side * 14.0))
+			Props.box(brow, Vector3(bw * 0.55, bh, 0.008), Vector3(-side * 0.009, 0.0, 0), hair, 0.003, Vector3(0, 0, -side * 10.0))
+		else:
+			Props.box(brow, Vector3(bw, bh, 0.008), Vector3.ZERO, hair, 0.003, Vector3(0, 0, -side * _rng.randf_range(-6.0, 8.0)))
 		_brows.append(brow)
-		if _rng.randf() < 0.5:
+		if bool(lk.get("blush", false)):
 			Props.box(hd, Vector3(0.03, 0.018, 0.004), Vector3(side * 0.06, 0.085, 0.106), Props.mi_("skin", skin_c.lerp(Color("#e08a7a"), 0.35)), 0.006)  # 볼
-	Props.box(hd, Vector3(0.026, 0.045, 0.028), Vector3(0, 0.1, 0.115), skin, 0.01)  # 코
-	_mouth = Props.box(hd, Vector3(0.05, 0.012, 0.008), Vector3(0, 0.055, 0.106), lip, 0.004)
+		if bool(lk.get("freckles", false)):
+			for fi in 3:
+				Props.box(hd, Vector3(0.004, 0.004, 0.002), Vector3(side * (0.045 + fi * 0.009), 0.095 + (fi % 2) * 0.006, 0.108), Props.mi_("skin", skin_c.darkened(0.3)), 0.001)
+	var nose_w := 0.026 if face != "round" else 0.03
+	Props.box(hd, Vector3(nose_w, 0.045, 0.028), Vector3(0, 0.1, 0.115), skin, 0.01)  # 코
+	_mouth_w = float(lk.get("mouth_w", 1.0))
+	_mouth = Props.box(hd, Vector3(0.05, 0.014, 0.008), Vector3(0, 0.055, 0.106), lip, 0.004)
+	_mouth.scale.x = _mouth_w
+	# 벌린 입 안쪽 (놀람·감탄 때 보임)
+	_mouth_in = Props.box(hd, Vector3(0.03, 0.02, 0.004), Vector3(0, 0.053, 0.108), Props.mi_("plastic_dark", "#4a1f1a"), 0.006)
+	_mouth_in.visible = false
+	if bool(lk.get("beard", false)):
+		Props.box(hd, Vector3(chin_w * 0.9, 0.04, 0.02), Vector3(0, 0.025, 0.1), hair, 0.012)
+		Props.box(hd, Vector3(0.05, 0.012, 0.01), Vector3(0, 0.072, 0.11), hair, 0.004)  # 콧수염
 
-	# 머리 모양 (짧은 머리 / 긴 머리 / 묶은 머리 / 모자)
-	var style := _rng.randi_range(0, 5)
-	if age == "elder" and _rng.randf() < 0.4:
-		style = 6
-	Props.box(hd, Vector3(0.218, 0.075, 0.232), Vector3(0, 0.235, -0.005), hair, 0.035)  # 정수리
-	Props.box(hd, Vector3(0.218, 0.17, 0.05), Vector3(0, 0.16, -0.098), hair, 0.02)  # 뒤
+	# 머리 모양
+	var style := int(lk.get("hair", 0))
+	if style != 6 and style != 9:
+		Props.box(hd, Vector3(fw + 0.018, 0.075, 0.232), Vector3(0, 0.235, -0.005), hair, 0.035)  # 정수리
+	Props.box(hd, Vector3(fw + 0.018, 0.17, 0.05), Vector3(0, 0.16, -0.098), hair, 0.02)  # 뒤
 	for side: float in [-1.0, 1.0]:
-		Props.box(hd, Vector3(0.02, 0.1, 0.12), Vector3(side * 0.104, 0.18, -0.04), hair, 0.008)  # 옆
+		Props.box(hd, Vector3(0.02, 0.1, 0.12), Vector3(side * (fw * 0.5 + 0.004), 0.18, -0.04), hair, 0.008)  # 옆
 	match style:
 		0:  # 짧은 머리 + 앞머리 살짝
 			Props.box(hd, Vector3(0.2, 0.035, 0.03), Vector3(0, 0.205, 0.1), hair, 0.012, Vector3(-12, 0, 0))
@@ -847,14 +1067,44 @@ func _build_body(c: Dictionary) -> void:
 				Props.box(hd, Vector3(0.06, 0.06, 0.06), Vector3(cos(a) * 0.1, 0.2 + 0.03 * sin(a * 3.0), sin(a) * 0.1 - 0.01), hair, 0.025)
 		6:  # 정수리가 휑한 짧은 머리
 			Props.box(hd, Vector3(0.2, 0.05, 0.2), Vector3(0, 0.235, -0.005), Props.mi_("skin", skin_c), 0.03)
-	if _rng.randf() < float(c.get("glasses_chance", 0.25)):
-		var frame := Props.mi_("plastic_dark")
+		7:  # 옆 가르마: 한쪽으로 넘긴 앞머리
+			Props.box(hd, Vector3(0.16, 0.045, 0.04), Vector3(0.025, 0.215, 0.095), hair, 0.015, Vector3(-14, 0, -10))
+			Props.box(hd, Vector3(0.05, 0.05, 0.2), Vector3(-0.07, 0.245, 0.0), hair, 0.02)
+		8:  # 포니테일: 뒤로 묶어 늘어뜨림
+			Props.box(hd, Vector3(0.2, 0.03, 0.03), Vector3(0, 0.212, 0.1), hair, 0.012, Vector3(-14, 0, 0))
+			Props.cyl(hd, 0.02, 0.03, Vector3(0, 0.19, -0.13), Props.mi_("plastic", str(lk.get("tie_color", "#c0392b"))), Vector3(90, 0, 0), 12)
+			Props.box(hd, Vector3(0.05, 0.2, 0.045), Vector3(0, 0.08, -0.15), hair, 0.02, Vector3(10, 0, 0))
+		9:  # 아주 짧은 머리 (까까머리)
+			Props.box(hd, Vector3(fw + 0.008, 0.05, 0.222), Vector3(0, 0.235, -0.005), hair, 0.03)
+		10:  # 비니 (겨울)
+			var knit := Props.mi_("sleeve", _pick_color(c, "beanie_colors", "#8a3b36"))
+			Props.box(hd, Vector3(0.232, 0.11, 0.242), Vector3(0, 0.255, -0.006), knit, 0.05)
+			Props.box(hd, Vector3(0.236, 0.035, 0.246), Vector3(0, 0.2, -0.006), Props.mi_("sleeve", (knit.albedo_color as Color).darkened(0.15)), 0.015)
+			Props.cyl(hd, 0.025, 0.04, Vector3(0, 0.32, -0.005), knit, Vector3.ZERO, 12)
+		11:  # 벙거지 모자
+			var bucket := Props.mi_("sleeve", _pick_color(c, "cap_colors", "#b8a888"))
+			Props.box(hd, Vector3(0.22, 0.09, 0.23), Vector3(0, 0.262, -0.005), bucket, 0.045)
+			Props.cyl(hd, 0.15, 0.012, Vector3(0, 0.225, -0.005), bucket, Vector3.ZERO, 24)
+		12:  # 양갈래 (학생)
+			Props.box(hd, Vector3(0.2, 0.035, 0.03), Vector3(0, 0.205, 0.1), hair, 0.012, Vector3(-12, 0, 0))
+			for side: float in [-1.0, 1.0]:
+				Props.cyl(hd, 0.03, 0.12, Vector3(side * 0.12, 0.1, -0.06), hair, Vector3(0, 0, side * 10.0), 12)
+	# 안경: 동그란 / 네모 / 선글라스
+	var glasses := str(lk.get("glasses", ""))
+	if glasses != "":
+		var frame := Props.mi_("plastic_dark", str(lk.get("frame_color", "#1f1f1f")))
+		var lens := Props.m("glass_clear") if glasses != "sun" else Props.mi_("plastic_dark", "#1a1a1a")
 		for side: float in [-1.0, 1.0]:
-			Props.box(hd, Vector3(0.05, 0.034, 0.005), Vector3(side * 0.048, 0.135, 0.114), Props.m("glass_clear"), 0.003)
-			Props.box(hd, Vector3(0.054, 0.006, 0.006), Vector3(side * 0.048, 0.153, 0.115), frame, 0.002)
-			Props.box(hd, Vector3(0.054, 0.005, 0.006), Vector3(side * 0.048, 0.118, 0.115), frame, 0.002)
-			Props.box(hd, Vector3(0.005, 0.005, 0.11), Vector3(side * 0.103, 0.145, 0.06), frame, 0.002)
-		Props.box(hd, Vector3(0.02, 0.005, 0.006), Vector3(0, 0.145, 0.115), frame, 0.002)
+			var ex := side * eye_gap
+			if glasses == "round":
+				Props.cyl(hd, 0.024, 0.005, Vector3(ex, 0.135, 0.114), lens, Vector3(90, 0, 0), 16)
+				Props.cyl(hd, 0.026, 0.004, Vector3(ex, 0.135, 0.113), frame, Vector3(90, 0, 0), 16)
+			else:
+				Props.box(hd, Vector3(0.05, 0.034 if glasses == "square" else 0.03, 0.005), Vector3(ex, 0.135, 0.114), lens, 0.003)
+				Props.box(hd, Vector3(0.054, 0.006, 0.006), Vector3(ex, 0.153, 0.115), frame, 0.002)
+				Props.box(hd, Vector3(0.054, 0.005, 0.006), Vector3(ex, 0.118, 0.115), frame, 0.002)
+			Props.box(hd, Vector3(0.005, 0.005, 0.11), Vector3(side * (fw * 0.5 + 0.003), 0.145, 0.06), frame, 0.002)
+		Props.box(hd, Vector3(eye_gap * 2.0 - 0.05, 0.005, 0.006), Vector3(0, 0.145, 0.115), frame, 0.002)
 
 	_build_extras(c, hd, body, hair, skin_c)
 	if _rng.randf() < 0.22 and age != "elder":
@@ -863,12 +1113,23 @@ func _build_body(c: Dictionary) -> void:
 	if age == "student" and _rng.randf() < 0.5:
 		# 후드 모자 (등 뒤로)
 		Props.box(body, Vector3(0.24, 0.12, 0.1), Vector3(0, 1.47, -0.12), sleeve, 0.04)
-	# 크로스백
-	if _rng.randf() < float(c.get("bag_chance", 0.3)):
+	# 가방: 크로스백 / 에코백(어깨에) / 숄더백
+	var bag_kind := str(_look.get("bag", ""))
+	if bag_kind != "" and age != "student":
 		var leather := Props.mi_("sleeve", _pick_color(c, "bag_colors", "#7a5236"))
-		Props.box(body, Vector3(0.03, 0.62, 0.008), Vector3(0, 1.2, 0.118), leather, 0.003, Vector3(0, 0, 38))
-		Props.box(body, Vector3(0.03, 0.62, 0.008), Vector3(0, 1.2, -0.118), leather, 0.003, Vector3(0, 0, 38))
-		Props.box(body, Vector3(0.05, 0.17, 0.13), Vector3(-0.2, 0.98, 0.0), leather, 0.02)
+		match bag_kind:
+			"cross":
+				Props.box(body, Vector3(0.03, 0.62, 0.008), Vector3(0, 1.2, 0.118), leather, 0.003, Vector3(0, 0, 38))
+				Props.box(body, Vector3(0.03, 0.62, 0.008), Vector3(0, 1.2, -0.118), leather, 0.003, Vector3(0, 0, 38))
+				Props.box(body, Vector3(0.05, 0.17, 0.13), Vector3(-0.2, 0.98, 0.0), leather, 0.02)
+			"tote":
+				var canvas := Props.mi_("sleeve", str(_pick_one(["#e8dcc4", "#d9c8a8", "#c4d0c0", "#f0e6d6"], "#e8dcc4")))
+				Props.box(body, Vector3(0.02, 0.36, 0.01), Vector3(0.23, 1.25, 0.05), canvas, 0.003, Vector3(0, 0, -6))
+				Props.box(body, Vector3(0.02, 0.36, 0.01), Vector3(0.23, 1.25, -0.05), canvas, 0.003, Vector3(0, 0, -6))
+				Props.box(body, Vector3(0.05, 0.3, 0.28), Vector3(0.26, 0.98, 0.0), canvas, 0.01)
+			"shoulder":
+				Props.box(body, Vector3(0.02, 0.22, 0.01), Vector3(-0.23, 1.32, 0.0), leather, 0.003)
+				Props.box(body, Vector3(0.07, 0.14, 0.2), Vector3(-0.25, 1.16, 0.0), leather, 0.025)
 
 	# 종이봉투 (빵을 사면 보임)
 	_bag = Node3D.new()
@@ -995,26 +1256,161 @@ func _animate_detail(delta: float) -> void:
 				_arms[0].rotation.x = lerpf(_arms[0].rotation.x, -1.1, k)
 		else:
 			_wallet.visible = false
-	# 표정
+	# 표정: 기분(_mood)과 상황으로 고른 표정의 눈·눈썹·입 모양을 부드럽게 따라감
 	_mood = lerpf(_mood, _mood_goal, clampf(delta * 3.0, 0.0, 1.0))
-	if _mouth_l != null:
-		_mouth_l.rotation.z = -0.5 * _mood
-		_mouth_r.rotation.z = 0.5 * _mood
+	_apply_expression(delta)
+	_gestures(delta, browsing)
+
+
+# ---------------------------------------------------------------- 표정·몸짓
+
+var _blink_closed := false
+var forced_expr := ""  ## 비교 화면·테스트용: 정하면 이 표정으로 고정
+var look_override: Dictionary = {}  ## 비교 화면용: 겉모습 일부를 고정
+var unique_look := true  ## false 면 앞 손님과 비슷해도 다시 고르지 않음 (비교 화면에서 같은 얼굴)
+var _surprise_t := 0.0
+var _wow_t := 0.0
+var _nod_t := 0.0
+var _watch_t := 0.0
+var _sniff_t := 0.0
+var _tilt_t := 0.0
+var _queue_t := 0.0
+var _expr_cur: Dictionary = {}
+
+## 표정 9가지: 눈 크기(ex, ey), 눈썹 안쪽 올림(br, +면 걱정·슬픔, -면 찡그림)·높이(by), 입꼬리(mc, +웃음), 입 벌림(mo), 입 폭(mw), 눈동자 옆보기(px)
+const EXPRESSIONS := {
+	"neutral": {"ex": 1.0, "ey": 1.0, "br": 0.0, "by": 0.0, "mc": 0.0, "mo": 0.0, "mw": 1.0, "px": 0.0},
+	"expect": {"ex": 1.05, "ey": 1.2, "br": 0.08, "by": 0.006, "mc": 0.35, "mo": 0.15, "mw": 1.0, "px": 0.0},
+	"wow": {"ex": 1.1, "ey": 1.45, "br": 0.1, "by": 0.013, "mc": 0.7, "mo": 0.85, "mw": 1.15, "px": 0.0},
+	"satisfied": {"ex": 1.05, "ey": 0.45, "br": 0.05, "by": 0.005, "mc": 1.0, "mo": 0.1, "mw": 1.2, "px": 0.0},
+	"meh": {"ex": 1.0, "ey": 0.8, "br": 0.0, "by": -0.002, "mc": -0.2, "mo": 0.0, "mw": 0.75, "px": 0.35},
+	"disappointed": {"ex": 0.95, "ey": 0.75, "br": 0.42, "by": -0.002, "mc": -0.75, "mo": 0.0, "mw": 0.9, "px": 0.0},
+	"angry": {"ex": 1.0, "ey": 0.7, "br": -0.5, "by": -0.008, "mc": -0.9, "mo": 0.2, "mw": 1.1, "px": 0.0},
+	"surprised": {"ex": 1.15, "ey": 1.55, "br": 0.15, "by": 0.017, "mc": 0.0, "mo": 1.0, "mw": 0.7, "px": 0.0},
+	"bored": {"ex": 1.0, "ey": 0.42, "br": -0.05, "by": -0.004, "mc": -0.25, "mo": 0.0, "mw": 0.85, "px": -0.5},
+}
+
+
+## 지금 표정 이름 (기분 + 상황)
+func current_expression() -> String:
+	if forced_expr != "":
+		return forced_expr
+	if _surprise_t > 0.0:
+		return "surprised"
+	if _wow_t > 0.0:
+		return "wow"
+	if _mood_goal <= -0.9:
+		return "angry"
+	if _mood_goal <= -0.65:
+		return "disappointed"
+	if _mood_goal <= -0.3:
+		return "meh"
+	if _mood_goal >= 0.6:
+		return "satisfied"
+	if _state == "browse" or _state == "to_display":
+		return "expect"
+	if (_state == "queue" or _state == "wait_hand" or _state == "wait_bread") and _queue_t > 9.0:
+		return "bored"
+	return "neutral"
+
+
+## 표정 이름 하나를 정해 기분을 맞춘다 (밖에서 부를 때)
+func feel(name: String) -> void:
+	match name:
+		"surprised": _surprise_t = 1.2
+		"wow": _wow_t = 2.2; _mood_goal = 1.0
+		"satisfied": _mood_goal = 1.0
+		"meh": _mood_goal = -0.4
+		"disappointed": _mood_goal = -0.75
+		"angry": _mood_goal = -1.0
+
+
+func _apply_expression(delta: float) -> void:
+	_surprise_t = maxf(_surprise_t - delta, 0.0)
+	_wow_t = maxf(_wow_t - delta, 0.0)
+	var goal: Dictionary = EXPRESSIONS.get(current_expression(), EXPRESSIONS["neutral"])
+	var k := clampf(delta * 8.0, 0.0, 1.0)
+	if _expr_cur.is_empty():
+		_expr_cur = (EXPRESSIONS["neutral"] as Dictionary).duplicate()
+	for key in goal:
+		_expr_cur[key] = lerpf(float(_expr_cur.get(key, 0.0)), float(goal[key]), k)
+	var e := _expr_cur
+	var talking := _speech != null and _speech.visible
+	for i in _eyes.size():
+		var ey := float(e["ey"]) * (0.12 if _blink_closed else 1.0)
+		_eyes[i].scale = Vector3(float(e["ex"]), ey, 1.0)
+		var pupil := _eyes[i].get_node_or_null("Pupil") as Node3D
+		if pupil != null:
+			pupil.position.x = float(e["px"]) * 0.006
 	for i in _brows.size():
 		var side := -1.0 if i == 0 else 1.0
-		_brows[i].rotation.z = side * 0.35 * minf(_mood, 0.0)
-		_brows[i].position.y = 0.165 + 0.006 * maxf(_mood, 0.0)
+		_brows[i].rotation.z = -side * float(e["br"]) * 1.5
+		_brows[i].position.y = 0.165 + float(e["by"]) * 1.4
+	var curve := float(e["mc"])
+	var open := float(e["mo"])
+	if talking:
+		open = maxf(open, 0.35 + 0.45 * absf(sin(_idle_t * 14.0)))
+	if _mouth != null:
+		_mouth.scale = Vector3(_mouth_w * float(e["mw"]), 1.0 + open * 1.2, 1.0)
+		_mouth.position.y = 0.055 + curve * 0.002 - open * 0.004
+	if _mouth_in != null:
+		_mouth_in.visible = open > 0.12
+		_mouth_in.scale = Vector3(clampf(float(e["mw"]) * 0.9, 0.5, 1.3), clampf(open * 1.2, 0.1, 1.3), 1.0)
+		_mouth_in.position.y = 0.05 - open * 0.004
+	if _mouth_l != null:
+		var mw := 0.025 * _mouth_w * float(e["mw"])
+		_mouth_l.position = Vector3(-mw, 0.055 + curve * 0.008, 0.107)
+		_mouth_r.position = Vector3(mw, 0.055 + curve * 0.008, 0.107)
+		_mouth_l.rotation.z = -0.9 * curve
+		_mouth_r.rotation.z = 0.9 * curve
+
+
+## 몸짓: 고를 때 갸웃·냄새 맡기, 오래 기다리면 시계 보기, 만족하면 고개 끄덕이기
+func _gestures(delta: float, browsing: bool) -> void:
+	if _head == null:
+		return
+	var k := clampf(delta * 6.0, 0.0, 1.0)
+	var waiting := _state == "queue" or _state == "wait_hand" or _state == "wait_bread" or _state == "wait_reserved"
+	_queue_t = _queue_t + delta if waiting else 0.0
+	# 고르기 시작할 때 냄새 맡기 (고개를 살짝 들고 킁킁)
+	if _state == "browse" and _sniff_t <= 0.0 and _browse_t < 0.2:
+		_sniff_t = 1.3
+	if _sniff_t > 0.0:
+		_sniff_t -= delta
+		_head.rotation.x = lerpf(_head.rotation.x, -0.18 + 0.05 * sin(_sniff_t * 30.0), k)
+	# 고르는 중 가끔 고개를 갸웃
+	var tilt_goal := 0.0
+	if browsing:
+		_tilt_t += delta
+		if fmod(_tilt_t, 4.5) > 2.8:
+			tilt_goal = 0.2 * (1.0 if int(_tilt_t / 4.5) % 2 == 0 else -1.0)
+	_head.rotation.z = lerpf(_head.rotation.z, tilt_goal, k)
+	# 오래 기다리면 손목시계를 본다 (왼팔을 들어 올리고 고개를 숙임)
+	if waiting and _queue_t > 8.0 and not (_tray.visible or _carry_plate.visible or _bag.visible):
+		_watch_t += delta
+		if fmod(_watch_t, 7.0) < 1.6 and _arms.size() > 1:
+			_arms[1].rotation.x = lerpf(_arms[1].rotation.x, -1.5, k)
+			_arms[1].rotation.z = lerpf(_arms[1].rotation.z, 0.5, k)
+			_head.rotation.x = lerpf(_head.rotation.x, 0.45, k)
+		elif _arms.size() > 1:
+			_arms[1].rotation.z = lerpf(_arms[1].rotation.z, 0.0, k)
+	elif _arms.size() > 1:
+		_arms[1].rotation.z = lerpf(_arms[1].rotation.z, 0.0, k)
+	# 만족하면 고개를 두 번 끄덕
+	if _nod_t > 0.0:
+		_nod_t -= delta
+		_head.rotation.x = 0.22 * maxf(sin(_nod_t * 12.0), 0.0)
 
 
 ## 나이대·종류에 따른 겉모습 (몸을 만든 뒤 덧붙임)
 func _build_extras(c: Dictionary, hd: Node3D, body: Node3D, hair: Material, skin_c: Color) -> void:
-	var lip := Props.mi_("skin", skin_c.darkened(0.25).lerp(Color("#b5615a"), 0.35))
+	var lip := Props.mi_("skin", skin_c.darkened(0.4).lerp(Color("#9a3f3a"), 0.45))
 	# 입꼬리 (웃으면 올라가고 찡그리면 내려감)
 	for side: float in [-1.0, 1.0]:
 		var corner := Node3D.new()
 		corner.position = Vector3(side * 0.025, 0.055, 0.106)
 		hd.add_child(corner)
-		Props.box(corner, Vector3(0.016, 0.01, 0.008), Vector3(side * 0.007, 0, 0), lip, 0.003)
+		Props.box(corner, Vector3(0.02, 0.011, 0.008), Vector3(side * 0.009, 0, 0), lip, 0.003)
 		if side < 0.0:
 			_mouth_l = corner
 		else:

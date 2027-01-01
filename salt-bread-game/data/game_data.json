@@ -298,7 +298,11 @@
     "unroll_speed": 0.6,
     "_bake_note": "굽기: 문을 열어 두면 이 비율로만 구워짐, 처음 20초 동안 부푸는 정도. 구운 색·점수는 bake_colors",
     "bake_open_rate": 0.3,
-    "bake_rise": 0.22,
+    "bake_rise": 0.28,
+    "bake_rise_sec": 24.0,
+    "_steam_note": "steam_sec: 갓 구운 빵에서 김이 나는 초 (점점 옅어짐). sizzle: 버터 지글거림이 시작(start)·최대(full)·잦아듦(fade)·끝(end) 되는 굽기 초",
+    "steam_sec": 45.0,
+    "sizzle": { "start_sec": 6.0, "full_sec": 16.0, "fade_sec": 48.0, "end_sec": 70.0 },
     "salt_flakes": 13,
     "_display_note": "진열대 자리 (가로 × 세로 줄)",
     "display_columns": 7,
@@ -346,7 +350,7 @@
     { "until_sec": 35, "color": "#ecd58e", "label": "연노랑", "result": "low", "score": 50 },
     { "until_sec": 45, "color": "#d49a3c", "label": "황금색", "result": "best", "score": 100 },
     { "until_sec": 55, "color": "#7a4a22", "label": "진갈색", "result": "low", "score": 50 },
-    { "until_sec": 99999, "color": "#1f1713", "label": "검정", "result": "burnt", "score": 0 }
+    { "until_sec": 99999, "color": "#1f1713", "label": "탐", "result": "burnt", "score": 0 }
   ],
 
   "tutorial": {
@@ -400,11 +404,58 @@
     "step_length": 0.62,
     "step_db": -21.0,
     "water_db": -18.0,
+    "_pour_note": "붓는 소리 (pour_audio.gd). 재료 id → voice(소리 모양)·db(크기). 녹음 파일 없이 실시간으로 만들어서 같은 소리가 반복되지 않음. 물은 다른 재료보다 작게",
+    "pour": {
+      "flour": { "voice": "powder", "db": -6.0 },
+      "sugar": { "voice": "grain", "db": -9.0 },
+      "salt": { "voice": "grain_fine", "db": -11.0 },
+      "yeast": { "voice": "grain_fine", "db": -13.0 },
+      "water": { "voice": "liquid", "db": -15.0 },
+      "powder": { "voice": "powder", "db": -6.0 },
+      "liquid": { "voice": "liquid", "db": -15.0 },
+      "motor": { "voice": "motor", "db": 0.0 },
+      "roll": { "voice": "roll", "db": 0.0 },
+      "sizzle": { "voice": "sizzle", "db": -12.0 }
+    },
     "bird_spots": [[-4.2, 2.2, 0.2], [1.2, 2.6, 8.8], [-3.6, 2.4, 6.2]],
     "bird_interval_sec": [12.0, 30.0],
     "clock_tick": false,
     "street_spot": [-1.8, 1.4, 8.8],
     "hall_spot": [-0.5, 1.2, 4.8]
+  },
+  "street": {
+    "_note": "가게 앞 거리 (street.gd). 창밖으로 보이는 풍경. sky_keys: [게임 시각(분), 하늘 위·가운데·지평선 색, 밤 정도 0~1, 붐빔 0~1] — 새벽 5시부터 밤 9시까지. night_light: 밤 바깥 밝기. walkers·cars: 지나가는 사람·차 수 (붐빔이 낮으면 일부만 보임)",
+    "enabled": true,
+    "near_walk_z": 7.16,
+    "road_z": [9.8, 16.2],
+    "far_walk_end_z": 18.4,
+    "span_x": 44.0,
+    "night_light": 0.22,
+    "walkers": 8,
+    "cars": 4,
+    "tree_x": [-4.6, 0.6, 4.4],
+    "far_tree_x": [-8.0, 1.5, 8.5],
+    "lamp_x": [-7.0, 2.6, 8.0],
+    "leaf_colors": ["#5b8a4a", "#6f9a52", "#4d7a44"],
+    "car_colors": ["#c0392b", "#ecf0f1", "#2c3e50", "#7f8c8d", "#2d6a4f", "#d9a441"],
+    "neighbor_names": ["세탁소", "문구점"],
+    "shops": [
+      { "name": "꽃집", "width": 4.5, "floors": 3, "wall": "#d8c8b0", "awning": "#6a9a5b", "board": "#f4efe4", "text": "#4a6b3a", "inside": "#f6e2c0" },
+      { "name": "카페 온기", "width": 5.5, "floors": 4, "wall": "#b89a7a", "awning": "#3d2e26", "board": "#2b211c", "text": "#f0d2a0", "inside": "#ffd9a0" },
+      { "name": "동네서점", "width": 4.8, "floors": 3, "wall": "#c4b2a0", "awning": "#2d4a6b", "board": "#2d4a6b", "text": "#ffffff", "inside": "#f4e6c8" },
+      { "name": "약국", "width": 4.0, "floors": 5, "wall": "#e4e0d8", "awning": "#2f8a5a", "board": "#2f8a5a", "text": "#ffffff", "inside": "#eef4f0" },
+      { "name": "편의점", "width": 5.2, "floors": 3, "wall": "#a9b2b8", "awning": "#d9822b", "board": "#f4f4f0", "text": "#2a5aa8", "inside": "#f8f8f0" },
+      { "name": "분식", "width": 4.2, "floors": 2, "wall": "#d6b890", "awning": "#c0392b", "board": "#f2c14e", "text": "#7a2e1e", "inside": "#ffe2b0" }
+    ],
+    "sky_keys": [
+      [300, "#1f2b47", "#5a6d96", "#e9ad83", 0.75, 0.15],
+      [420, "#5f8ecb", "#a9c4e2", "#f4d4b0", 0.15, 0.5],
+      [600, "#4f86cf", "#9cc0e6", "#dcebf5", 0.0, 0.8],
+      [900, "#4a82cc", "#98bde4", "#e0ecf4", 0.0, 1.0],
+      [1080, "#3e5f9a", "#c99a8a", "#f4a46a", 0.35, 0.9],
+      [1170, "#1e2548", "#4a3d6a", "#c0705a", 0.8, 0.5],
+      [1260, "#0c1226", "#1c2240", "#3a3050", 1.0, 0.2]
+    ]
   },
   "updater": {
     "_note": "PC(설치) 버전 자동 업데이트 (scripts/updater.gd). 켤 때 url 의 version.json 을 보고 새 버전이면 같은 폴더의 game.pck 를 받아 다시 실행. timeout_sec: 확인을 기다리는 초 (인터넷이 없으면 지금 버전으로 시작)",
@@ -433,7 +484,11 @@
     "_note": "6단계 손님. 위치는 월드 좌표(m), 시간은 현실 초",
     "spawn_interval_sec": [14, 28],
     "_pricing_note": "판매가 효과 (기본값 대비 비율 = 판매가 / economy.default_prices). 비싸면: 손님이 덜 오고(spawn_power 제곱만큼 간격이 길어짐, 최대 spawn_max 배), 비율이 walkout_from 를 넘으면 진열대 앞에서 walkout_per 만큼 확률이 올라 그냥 나감(최대 walkout_max), 사도 개수가 줄고 pricey_from 부터 비싸다고 한마디·만족도 깎임. 싸면(cheap_from 이하): 더 자주 오고(최소 spawn_min 배) 가끔 한 개 더 사며(extra_chance) 칭찬(cheap_good)·만족도 조금 오름",
-    "pricing": { "spawn_power": 1.6, "spawn_max": 2.5, "spawn_min": 0.6, "walkout_from": 1.2, "walkout_per": 1.6, "walkout_max": 0.8, "pricey_from": 1.15, "pricey_score": 60, "fewer_from": 1.3, "cheap_from": 0.85, "cheap_score": 40, "extra_chance": 0.4, "cheap_praise_chance": 0.6 },
+    "pricing": { "rep_forgive_low": 0.0, "rep_forgive_high": 0.15, "spawn_power": 1.6, "spawn_max": 2.5, "spawn_min": 0.6, "walkout_from": 1.2, "walkout_per": 1.6, "walkout_max": 0.8, "pricey_from": 1.15, "pricey_score": 60, "fewer_from": 1.3, "cheap_from": 0.85, "cheap_score": 40, "extra_chance": 0.4, "cheap_praise_chance": 0.6 },
+    "_feel_note": "bad_seen_score: 진열대에서 탄·덜 익은 빵을 본 손님의 점수(평판에 반영). low_rep_from: 평판(0~100)이 이 아래면 손님이 불만을 말하기 시작, 0에 가까울수록 대부분(최대 low_rep_max_chance + 0.15). no_salt_penalty: 소금 안 뿌린 빵 점수 감점. pricing.rep_forgive_*: 평판 50→100 일 때 이만큼(비율) 비싸도 괜찮게 느낌",
+    "bad_seen_score": 20, "low_rep_from": 30, "low_rep_max_chance": 0.7, "no_salt_penalty": 30,
+    "_mix_note": "mix_chance: 손님이 한 개씩 좋아하는 종류 말고 다른 종류를 섞을 확률 (파는 종류가 둘 이상일 때). substitute_chance: 원하는 종류가 모자라면 다른 종류로 채울 확률 (아니면 적게 사거나, 하나도 없으면 기다리다 감)",
+    "mix_chance": 0.35, "substitute_chance": 0.5,
     "max_in_shop": 4,
     "closed_light_ratio": 0.3,
     "want_count": [1, 3],
@@ -459,8 +514,26 @@
     "queue_step": [0.0, 0.0, 0.75],
     "shirt_colors": ["#5b7aa6", "#a65b5b", "#6a8f5e", "#c9a24a", "#7d6aa0", "#d0d0cc", "#3d3f44"],
     "pants_colors": ["#2f3640", "#4a3f35", "#5d6470", "#1f2226"],
-    "hair_colors": ["#1e1713", "#3b2a1e", "#6b4a2e", "#2a2a2a", "#8a6a48", "#b9b4ad"],
-    "skin_colors": ["#e8c3a4", "#d9a988", "#c69276", "#f0d2b8", "#a87556"],
+    "hair_colors": ["#1e1713", "#3b2a1e", "#6b4a2e", "#2a2a2a", "#8a6a48", "#4a3428", "#7a4a3a", "#c49a6c", "#5a5550"],
+    "_looks_note": "손님 겉모습 (customer.gd _roll_look). faces·eyes·brows: 얼굴형·눈·눈썹 모양 후보. hair_by_age: 나이대별 머리 번호 (0 짧은 1 긴 2 똥머리 3 야구모자 4 단발 5 파마 6 정수리 휑 7 옆가르마 8 포니테일 9 까까 10 비니 11 벙거지 12 양갈래). seasons: 계절별(한 달 = day.days_per_month 일, 봄→여름→가을→겨울) 옷 색·겉옷·반팔·목도리·모자·선글라스 확률. 바로 앞 손님들과 얼굴형·머리·머리색·옷색·안경 중 3가지 이상 같으면 다시 고름",
+    "looks": {
+      "faces": ["oval", "round", "square", "long"],
+      "eyes": ["round", "big", "narrow", "droopy", "upturned"],
+      "brows": ["straight", "arched", "thick", "thin"],
+      "eye_colors": ["#1c1612", "#2e1f14", "#3a2a1c"],
+      "frame_colors": ["#1f1f1f", "#6b4a2e", "#a8a29a", "#8a2a2a"],
+      "elder_hair": ["#b9b4ad", "#d8d4cc", "#8f8a84", "#e6e2da"],
+      "beard_chance": 0.12,
+      "hair_by_age": { "student": [0, 1, 2, 4, 7, 8, 9, 12, 3], "adult": [0, 1, 2, 3, 4, 5, 7, 8, 9, 11], "elder": [0, 4, 5, 6, 9, 11] },
+      "seasons": {
+        "spring": { "shirt_colors": ["#f2c6c2", "#c8dcb4", "#f6e7a8", "#b9cfe6", "#e8dcc4", "#d6c2e6", "#ffffff"], "jacket_chance": 0.5, "jacket_colors": ["#c8b89a", "#8a9bb0", "#e6d3b3", "#7a8f6a"], "short_chance": 0.15, "scarf_chance": 0.08, "hat_chance": 0.12, "hats": [3, 11], "sunglasses_chance": 0.03 },
+        "summer": { "shirt_colors": ["#ffffff", "#8fd0e8", "#f4d35e", "#f28c6b", "#9ed6a0", "#f7b2c4", "#3d6b9a"], "jacket_chance": 0.05, "jacket_colors": ["#e8dcc4"], "short_chance": 0.85, "scarf_chance": 0.0, "hat_chance": 0.25, "hats": [3, 11, 11], "sunglasses_chance": 0.18 },
+        "autumn": { "shirt_colors": ["#b5651d", "#7a3b36", "#c9a24a", "#5b6b3a", "#8a6a48", "#d0c2a8", "#3d3f44"], "jacket_chance": 0.6, "jacket_colors": ["#6b5a48", "#2f3b4c", "#8a8f7a", "#7a3b36", "#a0785a"], "short_chance": 0.05, "scarf_chance": 0.2, "hat_chance": 0.12, "hats": [3, 11, 10], "sunglasses_chance": 0.02 },
+        "winter": { "shirt_colors": ["#3d3f44", "#e3ddd2", "#7d6aa0", "#2f3b4c", "#8a3b36", "#d0d0cc"], "jacket_chance": 0.95, "coat_chance": 0.55, "jacket_colors": ["#2b2b2b", "#3a4a5c", "#7a6550", "#b8a888", "#6b2a2a", "#e6e2da"], "short_chance": 0.0, "scarf_chance": 0.55, "hat_chance": 0.35, "hats": [10, 10, 3], "sunglasses_chance": 0.0 }
+      }
+    },
+    "beanie_colors": ["#8a3b36", "#2d4a6b", "#d9c27a", "#3d3d3d", "#e3ddd2"],
+    "skin_colors": ["#f3dac4", "#e8c3a4", "#e0b593", "#d9a988", "#c69276", "#b0805f", "#a87556", "#8a5a3e"],
     "shoe_colors": ["#3a3a3a", "#e9e6df", "#6b4a32", "#2c3a52"],
     "jacket_colors": ["#6b5a48", "#2f3b4c", "#8a8f7a", "#c8b89a", "#3d3d3d", "#7a3b36"],
     "scarf_colors": ["#b04a3a", "#d9c27a", "#4a6b8a", "#e3ddd2"],
@@ -512,7 +585,13 @@
     "reserve_ok": ["예약한 거 찾으러 왔어요", "예약했던 빵이요!"],
     "reserve_fail": ["예약했는데 준비가 안 됐네요…"],
     "stale": ["빵이 딱딱해요… 어제 거 아니에요?", "겉이 말라서 질겨요", "오늘 구운 빵 맞아요?"],
-    "mold_seen": ["진열대에 곰팡이 핀 빵이 있어요! 그냥 갈게요", "날파리가… 여긴 좀 아닌 것 같아요"],
+    "burnt_seen": ["진열대에 탄 빵이 있네요… 그건 빼고 볼게요", "저 까만 빵은 좀…", "탄 빵을 그냥 올려 두셨네요"],
+    "undercooked_seen": ["저 빵은 아직 하얗네요, 덜 구운 거 아니에요?", "덜 익은 빵이 섞여 있어요", "이건 덜 구워진 것 같은데요"],
+    "dirty_hall": ["테이블이 좀 지저분하네요…", "바닥이 끈적해요", "청소는 좀 하셨으면 좋겠어요", "여기 얼룩이 그대로네요", "가게가 좀 더러운 것 같아요"],
+    "substitute": ["찾던 게 없어서 이걸로 할게요", "원하던 건 없지만 이것도 맛있어 보이네요", "그럼 이걸로 주세요"],
+    "sold_out_less": ["다 팔렸네요… 있는 것만 살게요", "아쉽지만 이것만 살게요", "원하던 게 없어서 조금만 살게요"],
+    "low_rep": ["여기 리뷰가 별로던데…", "요즘 이 집 평이 안 좋더라고요", "한번 와 봤는데, 글쎄요", "소문이 안 좋던데 괜찮으려나"],
+    "mold_seen": ["진열대에 상한 빵이 있어요… 그냥 갈게요", "어제 빵이 그대로 있네요. 여긴 좀 아닌 것 같아요", "빵 색이 이상해요. 다음에 올게요"],
     "reserve_wait": ["예약한 빵 아직 준비 중이에요? 조금 기다릴게요", "예약 상자 아직인가요?"],
     "wrong_box": ["제 예약 상자가 아닌 것 같아요", "이름이 다른데요?"],
     "smile_good": ["음~ 맛있어요"],
@@ -544,19 +623,22 @@
     "cup_cost": 500
   },
   "spoilage": {
-    "_note": "남은 빵은 그 자리에 남아 다음 날로 넘어간다. stale_days 지나면 딱딱함(팔면 평판 깎임), mold_days 지나면 곰팡이·날파리(못 팖, 진열대에 있으면 손님이 그냥 나감). 냉동실 반죽은 상하지 않음",
+    "_note": "남은 빵은 그 자리(진열대·작업대·철판·바닥)에 남아 다음 날이 되면 상한 빵이 된다 (mold_days 1). 상한 빵은 못 팔고, 진열대에 있으면 본 손님이 실망해 평판이 깎임. 벌레·날파리는 없음(flies 0). 청소 알바는 진열대 빵·예약 상자 말고는 상한 빵을 버려 줌, 진열대 빵은 직접 버리기. 냉동실 반죽은 상하지 않음. stale_days 는 mold_days 와 같게(딱딱한 단계 없음)",
     "stale_days": 1,
-    "mold_days": 2,
+    "mold_days": 1,
     "_score_note": "stale_score_penalty: 딱딱한 빵 점수에서 빼는 값 (0~100)",
     "stale_score_penalty": 40,
     "stale_color": "#8a7a62",
     "mold_color": "#7f9a6a",
     "mold_spots": 7,
-    "flies": 3
+    "flies": 0
   },
   "reservations": {
     "_note": "모니터가 있으면 들어오는 예약 문의 (모두 내일 찾으러 옴). interval_sec: 다음 문의까지 현실 초 [최소, 최대], answer_sec: 이 안에 수락·거절 안 하면 사라짐(거절·놓쳐도 벌점 없음), max_open: 동시에 떠 있는 문의 수, pickup_minutes: 내일 찾으러 오는 시각 범위(게임 분, 600 = 10:00), wait_sec: 찾으러 왔는데 상자가 안 찼을 때 기다려 주는 현실 초, fail_score: 끝내 못 받으면 평판 점수",
     "_per_day_note": "하루에 들어오는 예약 문의 수. 평판이 high_from 보다 낮으면 low [최소, 최대] (하루 1~3번 꼴), 높을수록 high 까지 늘어남 (평판 100 = high). offer_minutes: 문의가 오는 게임 시각 범위 (310 = 05:10, 1140 = 19:00). 예약을 많이 받으면 돈은 벌지만 그만큼 진열대 빵이 모자라 빈 진열대를 본 손님이 실망(평판 ↓)",
+    "_open_note": "open_after_days: 모니터를 산 날부터 이 날 수가 지나야 예약 문의가 옴 (그날 예약 튜토리얼). count_grow: 평판 50→100 에 따라 주문 최대 개수 배율. feedback: 찾으러 온 손님 만족도(0~100)가 liked_from 이상이면 평판 +liked_rep + 팁 tip_percent%, okay_from 이상이면 +okay_rep, 아래면 bad_rep",
+    "open_after_days": 3, "count_grow": 1.6,
+    "feedback": { "liked_from": 75, "liked_rep": 3, "tip_percent": 10, "okay_from": 50, "okay_rep": 1, "bad_rep": -4 },
     "per_day": { "low": [1, 3], "high": [4, 6], "high_from": 60 },
     "offer_minutes": [310, 1140],
     "_answer_note": "문의는 수락·거절할 때까지 남음 (max_open 개까지 떠 있고, 답해야 다음 문의가 옴). 하루가 끝날 때까지 답이 없으면 거절",
@@ -568,9 +650,9 @@
     "slots_start": 2,
     "_kinds_note": "종류. chance: 나올 비율, count: 빵 개수, min_reputation: 평판이 이만큼 돼야 나옴. 맞춤: 맛 요청을 맞추면 tip_percent 만큼 팁 + 평판 regular_rep (단골). 단체: price_mult 배 값 + 평판 rep_bonus, request_chance 확률로 맛 요청",
     "kinds": {
-      "normal": { "name": "일반", "chance": 0.55, "count": [3, 8] },
-      "custom": { "name": "맞춤", "chance": 0.3, "count": [3, 8], "tip_percent": 20, "regular_rep": 3 },
-      "group": { "name": "단체", "chance": 0.15, "count": [12, 20], "min_reputation": 55, "price_mult": 1.1, "rep_bonus": 6, "request_chance": 0.4 }
+      "normal": { "name": "일반", "chance": 0.6, "count": [2, 5] },
+      "custom": { "name": "맞춤", "chance": 0.28, "count": [3, 6], "min_reputation": 45, "tip_percent": 20, "regular_rep": 3 },
+      "group": { "name": "단체", "chance": 0.12, "count": [10, 16], "min_reputation": 65, "price_mult": 1.1, "rep_bonus": 6, "request_chance": 0.4 }
     },
     "_requests_note": "맛 요청. adjust: 재료 배율 (소금 0.7 = 30% 덜). match_percent: 밀가루 대비 비율이 요청한 배율에서 이만큼(%) 안이면 맞춘 것",
     "requests": {
@@ -607,6 +689,8 @@
     "_bench_note": "한 번 쓰고 바로 더러워지는 건 철판(빵을 다 내리면)과 홀 테이블(손님이 먹고 가면). 작업대·기구·진열대·바닥은 하루 동안 수시로 랜덤(random_targets). bench_per_cut·bench_per_shape: 자르거나 밀 때마다 작업대에 묻는 밀가루(0 = 안 묻음), table_after_meal: 손님이 먹고 간 테이블 얼룩 진하기(1 = 바로 더러움, 닦기 전엔 다른 손님이 안 앉음)",
     "bench_per_cut": 0,
     "bench_per_shape": 0,
+    "_hygiene_note": "영업 중 실시간 청결 (마감 때 남은 얼룩 감점과 따로). check_sec 마다 얼룩 진하기 합으로: 홀(z > hall_from_z) × hall_loss + 주방 × kitchen_loss 만큼 평판(0~100) ↓ (한 번에 최대 max_loss), 얼룩이 하나도 없고 손님이 있으면 clean_gain ↑. 손님이 들어와 홀 얼룩을 보면 (진하기 합 × complain_per_level, 최대 complain_max) 확률로 한마디 + 만족도 complain_score. 철판 기름때는 안 셈",
+    "hygiene": { "check_sec": 20, "hall_from_z": 2.5, "hall_loss": 0.6, "kitchen_loss": 0.15, "max_loss": 2.0, "clean_gain": 0.3, "complain_per_level": 0.5, "complain_max": 0.8, "complain_score": 30 },
     "table_after_meal": 1.0,
     "_random_note": "영업 준비·영업 중에 random_interval_sec 마다 (최소~최대, 현실 초) 기구 하나에 얼룩이 random_amount 만큼 조금씩 생김 (있는 기구만, 아침엔 깨끗). kitchen_floor_chance 확률로 주방 바닥(kitchen_floor_area)에도. 마감 청소 시간엔 안 생김",
     "random_interval_sec": [25, 60],
@@ -645,11 +729,11 @@
       "expert": { "name": "숙련", "wage_mult": 1.9, "min_reputation": 75, "speed": 0.6, "walk_mult": 1.3, "measure_spread": 0.005, "divide_sec": 40, "divide_spread": 0.03, "divider_sec": 5 }
     },
     "jobs": {
-      "cashier": { "name": "계산·포장", "wage": 30000, "unlock_day": 4, "spot": [1.0, 0.0, 3.35], "yaw_deg": 0, "delay_sec": 3.0 },
-      "barista": { "name": "음료", "wage": 30000, "unlock_day": 5, "spot": [2.15, 0.0, 3.0], "yaw_deg": 90, "delay_sec": 2.0 },
-      "measure": { "name": "계량", "wage": 25000, "unlock_day": 6, "spot": [-1.6, 0.0, -1.5], "yaw_deg": 180, "delay_sec": 15.0 },
-      "divide": { "name": "분할", "wage": 25000, "unlock_day": 6, "spot": [-0.2, 0.0, -1.35], "yaw_deg": 180, "delay_sec": 4.0 },
-      "clean": { "name": "청소", "wage": 20000, "unlock_day": 3, "spot": [-2.2, 0.0, 1.6], "yaw_deg": 90, "delay_sec": 5.0 }
+      "cashier": { "name": "계산·포장", "wage": 22000, "unlock_day": 4, "spot": [1.0, 0.0, 3.35], "yaw_deg": 0, "delay_sec": 3.0 },
+      "barista": { "name": "음료", "wage": 10000, "unlock_day": 5, "spot": [2.15, 0.0, 3.0], "yaw_deg": 90, "delay_sec": 2.0 },
+      "measure": { "name": "계량", "wage": 18000, "unlock_day": 6, "spot": [-1.6, 0.0, -1.5], "yaw_deg": 180, "delay_sec": 15.0 },
+      "divide": { "name": "분할", "wage": 18000, "unlock_day": 6, "spot": [-0.2, 0.0, -1.35], "yaw_deg": 180, "delay_sec": 4.0 },
+      "clean": { "name": "청소", "wage": 15000, "unlock_day": 3, "spot": [-2.2, 0.0, 1.6], "yaw_deg": 90, "delay_sec": 5.0 }
     },
     "apron_color": "#2f4a3a"
   },
@@ -674,7 +758,7 @@
       { "id": "freezer", "name": "냉동실", "price": 250000, "desc": "성형한 반죽을 넣어 두고 다음 날 굽기" },
       { "id": "hall_table_3", "name": "홀 테이블", "price": 150000, "desc": "매장 손님 자리 하나 더" },
       { "id": "bowl_2", "name": "반죽기 볼", "price": 30000, "desc": "볼 하나 더 (반죽 두 개를 같이 만들 때)" },
-      { "id": "divider", "name": "분할기", "price": 1200000, "desc": "큰 반죽을 올리고 누르면 5초 만에 똑같은 무게로 나눔. 분할 알바가 쓰면 내 손이 필요 없음" },
+      { "id": "divider", "name": "분할기", "price": 900000, "desc": "큰 반죽을 올리고 누르면 5초 만에 똑같은 무게로 나눔. 분할 알바가 쓰면 내 손이 필요 없음" },
       { "id": "mixer_2", "name": "반죽기", "price": 350000, "desc": "반죽기 하나 더 (첫 반죽기 옆)" },
       { "id": "baking_pan_3", "name": "철판", "price": 20000, "desc": "철판 1개 (팬 랙에 꽂혀 와요)", "stack": "pan" },
       { "id": "baking_pan_4", "name": "철판", "price": 20000, "desc": "철판 1개", "stack": "pan" },
@@ -686,6 +770,7 @@
     ]
   },
   "economy": {
+    "_balance_note": "초반 기준(평판 50): 영업 6분에 손님 약 15명·빵 약 30개 → 하루 2~3판(12개씩). 빵 1개 재료비 약 370원, 판매가 3,000원 → 하루 이익 약 6~8만 원, 한 주 약 44~55만 원. 고정비는 월세(7일 350,000원)뿐이라 기구·광고·알바 없이도 월세를 내고 주에 10~20만 원씩 모임. 알바 일당은 그 알바 덕분에 더 굽거나 파는 양(판당 약 3만 원, 커피 한 잔 약 2,000원 남음)보다 낮게. 분할기(900,000원)는 4~8주 모아야 삼",
     "_note": "다음 단계용 임시값 (원)",
     "starting_money": 300000,
     "rent_per_month": 350000,

@@ -50,10 +50,7 @@ var _recipe_logic: Node = null
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var theme := Theme.new()
-	if font != null:
-		theme.default_font = font
-	theme.default_font_size = 18
+	var theme := preload("res://scripts/ui_style.gd").theme(font)
 
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -317,13 +314,17 @@ func _panel(root: Control, w: float, h: float, bg: Color) -> PanelContainer:
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	var style := StyleBoxFlat.new()
 	style.bg_color = bg
-	style.set_corner_radius_all(10)
+	style.set_corner_radius_all(14)
 	style.set_content_margin_all(22)
+	style.border_color = Color("#d8c3a2")
+	style.set_border_width_all(2)
 	style.shadow_color = Color(0, 0, 0, 0.45)
 	style.shadow_size = 18
 	p.add_theme_stylebox_override("panel", style)
 	p.visible = false
 	root.add_child(p)
+	# 창이 작으면 줄여서 잘리지 않게
+	preload("res://scripts/ui_style.gd").keep_fit(p, Vector2(w, h))
 	return p
 
 
@@ -354,14 +355,14 @@ func _button(parent: Control, text: String, on_press: Callable, min_w: float = 0
 # ---------------------------------------------------------------- 설정 창 (Esc)
 
 func _build_menu(root: Control) -> void:
-	_menu = _panel(root, 480, 520, Color(0.13, 0.11, 0.1, 0.95))
+	_menu = _panel(root, 480, 560, preload("res://scripts/ui_style.gd").BG)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
 	_menu.add_child(box)
-	_text(box, "일시 정지 · 설정", 28, Color("#f6e8cc"), true)
+	_text(box, "일시 정지 · 설정", 28, preload("res://scripts/ui_style.gd").TEXT, true)
 	box.add_child(HSeparator.new())
 
-	SettingsPanel.build(box, Color("#e8dcc4"), Color("#f6e8cc"))
+	SettingsPanel.build(box, preload("res://scripts/ui_style.gd").TEXT, preload("res://scripts/ui_style.gd").ACCENT_DARK)
 
 	box.add_child(HSeparator.new())
 	_button(box, "계속하기", close_overlay)

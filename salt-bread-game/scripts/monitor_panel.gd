@@ -5,6 +5,7 @@ extends CanvasLayer
 ## 닫기 버튼이나 Esc 로 닫는다.
 
 const Props := preload("res://scripts/props.gd")
+const UI := preload("res://scripts/ui_style.gd")
 
 
 ## "monitor" 또는 "pos"
@@ -13,6 +14,9 @@ var _shop: Node
 var _tab := "reserve"
 var _body: VBoxContainer
 var _msg: Label
+var _tab_buttons: Dictionary = {}
+var _footer: VBoxContainer  ## 스크롤 밖 아래에 늘 보이는 줄 (발주 합계)
+var _cart: Dictionary = {}  ## 발주 장바구니: 재료 id(또는 "bags") -> 봉 수
 
 
 func _ready() -> void:
@@ -28,11 +32,8 @@ func _ready() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-	var theme := Theme.new()
 	var hud := get_tree().get_first_node_in_group("hud")
-	if hud != null and hud.get("font") != null:
-		theme.default_font = hud.get("font")
-	theme.default_font_size = 18
+	var theme := UI.theme(hud.get("font") if hud != null else null)
 
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.5)
@@ -41,22 +42,22 @@ func _ready() -> void:
 	add_child(dim)
 
 	# 모니터 테두리 + 화면
+	# 모니터 테두리(짙은 베젤) 안에 크림색 화면. 창이 작으면 줄어든다 (잘리지 않게)
 	var frame := PanelContainer.new()
-	frame.set_anchors_preset(Control.PRESET_CENTER)
-	frame.offset_left = -440
-	frame.offset_right = 440
-	frame.offset_top = -300
-	frame.offset_bottom = 300
 	var fs := StyleBoxFlat.new()
-	fs.bg_color = Color("#1e1f22")
-	fs.set_corner_radius_all(10)
-	fs.set_content_margin_all(14)
+	fs.bg_color = Color("#2b2420")
+	fs.set_corner_radius_all(16)
+	fs.set_content_margin_all(12)
+	fs.shadow_color = Color(0, 0, 0, 0.4)
+	fs.shadow_size = 20
 	frame.add_theme_stylebox_override("panel", fs)
 	dim.add_child(frame)
+	UI.keep_fit(frame, Vector2(960, 660))
 
 	var screen := PanelContainer.new()
 	var ss := StyleBoxFlat.new()
-	ss.bg_color = Color("#f3f5f8")
+	ss.bg_color = UI.BG
+	ss.set_corner_radius_all(8)
 	ss.set_content_margin_all(18)
 	screen.add_theme_stylebox_override("panel", ss)
 	frame.add_child(screen)
@@ -72,13 +73,14 @@ func _ready() -> void:
 	var tab_list := [["order", "재료·봉투 발주"], ["price", "판매가"], ["recipe", "레시피" + ("  NEW" if new_n > 0 else "")]] if mode == "pos" else [["reserve", "예약 주문"], ["ads", "광고"], ["staff", "알바"], ["reviews", "리뷰"], ["internet", "인터넷"]]
 	for t in tab_list:
 		var key: String = t[0]
-		_button(tabs, "  %s  " % t[1], func() -> void: _show(key))
+		_tab_buttons[key] = _button(tabs, "  %s  " % t[1], func() -> void: _show(key))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.add_child(spacer)
-	_button(tabs, "  닫기 (Esc)  ", _close)
+	UI.ghost_button(_button(tabs, "  닫기  ", _close))
+	outer.add_child(HSeparator.new())
 
-	_msg = _label(outer, "", 16, Color("#8a2a1e"))
+	_msg = _label(outer, "", 16, UI.WARN)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -87,7 +89,13 @@ func _ready() -> void:
 	_body = VBoxContainer.new()
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 10)
-	scroll.add_child(_body)
+	var pad := MarginContainer.new()
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pad.add_theme_constant_override("margin_right", 14)
+	scroll.add_child(pad)
+	pad.add_child(_body)
+	_footer = VBoxContainer.new()
+	outer.add_child(_footer)
 	_show(str(tab_list[0][0]))
 
 
@@ -106,9 +114,14 @@ func _close() -> void:
 
 func _show(tab: String) -> void:
 	_tab = tab
+	for k in _tab_buttons:
+		UI.tab_button(_tab_buttons[k], k == tab)
 	get_tree().call_group("tutorial", "on_event", "monitor_" + tab)
 	_msg.text = ""
+	_msg.add_theme_color_override("font_color", UI.WARN)
 	for c in _body.get_children():
+		c.queue_free()
+	for c in _footer.get_children():
 		c.queue_free()
 	match tab:
 		"reserve": _build_reserve()
@@ -119,16 +132,20 @@ func _show(tab: String) -> void:
 		"recipe": _build_recipes()
 		"staff": _build_staff()
 		"internet":
-			_label(_body, "인터넷 (구글 검색·유튜브)", 22, Color("#2a2420"))
-			_label(_body, "인터넷은 PC 버전에서 넣을 예정이에요. 웹 버전에서는 쓸 수 없어요.", 17, Color("#5a5f66"))
+			_label(_body, "인터넷 (구글 검색·유튜브)", 22, UI.TEXT)
+			_label(_body, "인터넷은 PC 버전에서 넣을 예정이에요. 웹 버전에서는 쓸 수 없어요.", 17, UI.MUTED)
 
 
 # ---------------------------------------------------------------- 예약 주문
 
 func _build_reserve() -> void:
 	var day := int(_shop.get("day"))
-	_label(_body, "예약 주문 · 지금 %s · 예약 선반 %d칸" % [str(_shop.call("clock_text")), int(_shop.call("reserve_slots"))], 22, Color("#2a2420"))
-	_label(_body, "예약은 모두 내일 찾으러 와요. 수락하면 내일 아침 예약 선반에 이름표 붙은 상자가 놓여요. 벽 레시피 종이에서 예약을 골라 만들고 (맞춤·단체만 맛 조절), 상자에 담아 두었다가 손님에게 상자를 건네요. 거절해도 벌점은 없어요.", 15, Color("#5a5f66"))
+	if not bool(_shop.call("res_open")):
+		_label(_body, "예약 주문 · %d일차부터 열려요" % int(_shop.call("res_open_day")), 22, UI.TEXT)
+		_label(_body, "모니터를 산 지 %d일 뒤부터 예약 문의가 들어와요. 그날 예약 받는 법을 알려 드릴게요. 광고·알바·리뷰 탭은 지금 바로 쓸 수 있어요." % int(GameData.section("reservations").get("open_after_days", 3)), 17, UI.MUTED)
+		return
+	_label(_body, "예약 주문 · 지금 %s · 예약 선반 %d칸" % [str(_shop.call("clock_text")), int(_shop.call("reserve_slots"))], 22, UI.TEXT)
+	_label(_body, "예약은 모두 내일 찾으러 와요. 수락하면 내일 아침 예약 선반에 이름표 붙은 상자가 놓여요. 벽 레시피 종이에서 예약을 골라 만들고 (맞춤·단체만 맛 조절), 상자에 담아 두었다가 손님에게 상자를 건네요. 거절해도 벌점은 없어요.", 15, UI.MUTED)
 	var list: Array = _shop.get("reservations")
 	var sections := [
 		["새 예약 문의 (내일)", func(r: Dictionary) -> bool: return str(r.get("status", "")) == "new"],
@@ -145,7 +162,7 @@ func _build_reserve() -> void:
 		for r in rows:
 			_reserve_row(r as Dictionary)
 	if not any:
-		_label(_body, "아직 들어온 예약이 없어요. 새 문의가 오면 띵 소리와 함께 알려 줘요.", 17, Color("#5a5f66"))
+		_label(_body, "아직 들어온 예약이 없어요. 새 문의가 오면 띵 소리와 함께 알려 줘요.", 17, UI.MUTED)
 
 
 const RES_STATUS := {
@@ -159,7 +176,7 @@ func _reserve_row(rd: Dictionary) -> void:
 	var row := PanelContainer.new()
 	var st := StyleBoxFlat.new()
 	var kind := str(rd.get("kind", "normal"))
-	st.bg_color = Color("#fff8e8") if kind == "group" else (Color("#f4f8ff") if kind == "custom" else Color("#ffffff"))
+	st.bg_color = Color("#fdf0d8") if kind == "group" else (Color("#f6f0e6") if kind == "custom" else UI.CARD)
 	st.set_corner_radius_all(6)
 	st.set_content_margin_all(10)
 	row.add_theme_stylebox_override("panel", st)
@@ -184,7 +201,7 @@ func _reserve_row(rd: Dictionary) -> void:
 		if status == "accepted" and int(rd.get("day", 0)) == int(_shop.get("day")):
 			line3 += " (%d/%d)" % [have, int(rd.get("count", 0))]
 	var text := "[%s] %s\n%s\n%s" % [str(_shop.call("res_kind_name", rd)), str(rd.get("name", "")), line2, line3]
-	var l := _label(h, text, 16, Color("#2a2420") if status in ["new", "accepted", "ready"] else Color("#8a9099"))
+	var l := _label(h, text, 16, UI.TEXT if status in ["new", "accepted", "ready"] else Color("#8a9099"))
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if status == "new":
@@ -201,8 +218,8 @@ func _reserve_row(rd: Dictionary) -> void:
 # ---------------------------------------------------------------- 광고
 
 func _build_ads() -> void:
-	_label(_body, "광고 · 가진 돈 %s원" % Props.money_text(int(_shop.get("money"))), 22, Color("#2a2420"))
-	_label(_body, "광고하는 동안 손님이 더 자주, 더 많이 와요. 같은 광고를 또 하면 기간이 늘어나요.", 16, Color("#5a5f66"))
+	_label(_body, "광고 · 가진 돈 %s원" % Props.money_text(int(_shop.get("money"))), 22, UI.TEXT)
+	_label(_body, "광고하는 동안 손님이 더 자주, 더 많이 와요. 같은 광고를 또 하면 기간이 늘어나요.", 16, UI.MUTED)
 	var specs: Dictionary = _shop.call("ad_specs")
 	for kind in specs:
 		var s: Dictionary = specs[kind]
@@ -216,7 +233,7 @@ func _build_ads() -> void:
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		if not bool(_shop.call("unlocked", s)):
-			_label(h, "%d일차부터" % int(s.get("unlock_day", 1)), 16, Color("#8a8070"))
+			_label(h, "%d일차부터" % int(s.get("unlock_day", 1)), 16, UI.MUTED)
 			continue
 		var key: String = kind
 		_button(h, " 광고하기 ", func() -> void:
@@ -233,10 +250,10 @@ func _build_reviews() -> void:
 	for r in log:
 		total += float((r as Dictionary).get("stars", 3))
 	var avg := total / maxf(float(log.size()), 1.0)
-	_label(_body, "온라인 리뷰 · 평균 %s %.1f / 5.0 (%d개) · 가게 %s" % [_stars(roundi(avg)), avg, log.size(), str(_shop.call("rating_text"))] if not log.is_empty() else "온라인 리뷰 · 가게 %s" % str(_shop.call("rating_text")), 22, Color("#2a2420"))
-	_label(_body, "가게 평판과 리뷰는 둘 다 5.0 만점이에요. 평판은 손님 반응이 쌓여 조금씩 움직여요.", 15, Color("#5a5f66"))
+	_label(_body, "온라인 리뷰 · 평균 %s %.1f / 5.0 (%d개) · 가게 %s" % [_stars(roundi(avg)), avg, log.size(), str(_shop.call("rating_text"))] if not log.is_empty() else "온라인 리뷰 · 가게 %s" % str(_shop.call("rating_text")), 22, UI.TEXT)
+	_label(_body, "가게 평판과 리뷰는 둘 다 5.0 만점이에요. 평판은 손님 반응이 쌓여 조금씩 움직여요.", 15, UI.MUTED)
 	if log.is_empty():
-		_label(_body, "아직 리뷰가 없어요.", 17, Color("#5a5f66"))
+		_label(_body, "아직 리뷰가 없어요.", 17, UI.MUTED)
 	for r in log:
 		var rd: Dictionary = r
 		_label(_body, "%s %d.0  %d일차\n%s" % [_stars(int(rd.get("stars", 3))), clampi(int(rd.get("stars", 3)), 0, 5), int(rd.get("day", 1)), str(rd.get("text", ""))], 17)
@@ -248,7 +265,7 @@ func _stars(n: int) -> String:
 
 # ---------------------------------------------------------------- 도우미
 
-func _label(parent: Control, text: String, size: int = 18, color: Color = Color("#33302c")) -> Label:
+func _label(parent: Control, text: String, size: int = 18, color: Color = UI.TEXT) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
@@ -272,8 +289,8 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 func _build_price() -> void:
 	var p := int(_shop.get("price"))
 	var base := int(_shop.call("price_of", "plain_salt_bread"))
-	_label(_body, "소금빵 판매가 · 지금 %s원 (기본 %s원)" % [Props.money_text(p), Props.money_text(base)], 22, Color("#2a2420"))
-	_label(_body, "언제든 바꿀 수 있고, 진열대 가격표도 바로 바뀌어요. 치즈 소금빵은 판매가에 치즈값이 더해져요.", 16, Color("#5a5f66"))
+	_label(_body, "소금빵 판매가 · 지금 %s원 (기본 %s원)" % [Props.money_text(p), Props.money_text(base)], 22, UI.TEXT)
+	_label(_body, "언제든 바꿀 수 있고, 진열대 가격표도 바로 바뀌어요. 치즈 소금빵은 판매가에 치즈값이 더해져요.", 16, UI.MUTED)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	_body.add_child(row)
@@ -295,59 +312,123 @@ func _build_price() -> void:
 		note = "싸요: 손님이 더 오고 칭찬해요 · 남는 돈은 줄어요"
 	elif r < 1.0:
 		note = "조금 싸요"
-	_label(_body, note, 18, Color("#8a2a1e") if r > 1.0 else Color("#33302c"))
+	_label(_body, note, 18, UI.WARN if r > 1.0 else UI.TEXT)
 
 
 func _build_order() -> void:
-	_label(_body, "재료·봉투 발주 · 가진 돈 %s원" % Props.money_text(int(_shop.get("money"))), 22, Color("#2a2420"))
-	_label(_body, "주문하면 바로 들어와요. 재료는 유통기한이 있으니 쓸 만큼만.", 16, Color("#5a5f66"))
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 18)
-	grid.add_theme_constant_override("v_separation", 8)
-	_body.add_child(grid)
-	for head in ["재료", "재고", "한 봉", ""]:
-		_label(grid, head, 15, Color("#8a8070"))
+	var money := int(_shop.get("money"))
+	_label(_body, "재료·봉투 발주", 24, UI.TEXT)
+	_label(_body, "수량을 정하고 [주문하기]를 누르면 바로 들어와요. 재료는 유통기한이 있으니 쓸 만큼만.", 16, UI.MUTED)
 	var names := GameData.section("ingredients")
 	var supplies: Dictionary = _shop.call("supplies")
+	var rows: Array = []  # [id, 이름, 재고 글, 재고 경고, 단위 글, 단가]
 	for id in supplies:
 		if not bool(_shop.call("supply_available", id)):
 			continue
-		var s: Dictionary = supplies[id]
-		var key: String = id
-		_label(grid, str((names.get(id, {}) as Dictionary).get("name", id)), 17)
-		var stock_text := "%sg" % Props.num(float(_shop.call("stock_g", id)))
+		var sp: Dictionary = supplies[id]
+		var stock := "%sg" % Props.num(float(_shop.call("stock_g", id)))
 		var expiring := float(_shop.call("expiring_g", id))
 		if expiring > 0.0:
-			stock_text += " (오늘 지나면 %sg 버림)" % Props.num(expiring)
-		_label(grid, stock_text, 16, Color("#8a2a1e") if expiring > 0.0 else Color("#33302c"))
-		_label(grid, "%sg · %s원" % [Props.num(float(s.get("pack_g", 0))), Props.money_text(int(s.get("price", 0)))], 16)
-		var b := _button(grid, " 한 봉 주문 ", func() -> void:
-			if bool(_shop.call("buy", key, 1)):
-				_show("order")
-				_msg.text = "주문했어요"
-			else:
-				_msg.text = "돈이 모자라요")
-		b.disabled = int(_shop.get("money")) < int(s.get("price", 0))
-	# 종이봉투
+			stock += "\n(오늘 지나면 %sg 버림)" % Props.num(expiring)
+		rows.append([id, str((names.get(id, {}) as Dictionary).get("name", id)), stock, expiring > 0.0, "%sg 한 봉" % Props.num(float(sp.get("pack_g", 0))), int(sp.get("price", 0))])
 	var bspec: Dictionary = GameData.section("service").get("bags", {})
-	_label(grid, "종이봉투", 17)
-	_label(grid, "%d장" % int(_shop.get("bags")), 16, Color("#8a2a1e") if int(_shop.get("bags")) < 5 else Color("#33302c"))
-	_label(grid, "%d장 · %s원" % [int(bspec.get("pack", 0)), Props.money_text(int(bspec.get("price", 0)))], 16)
-	var bb := _button(grid, " 한 묶음 주문 ", func() -> void:
-		if bool(_shop.call("buy_bags")):
-			_show("order")
-			_msg.text = "봉투를 주문했어요"
+	var bag_rows: Array = [["bags", "종이봉투", "%d장" % int(_shop.get("bags")), int(_shop.get("bags")) < 5, "%d장 한 묶음" % int(bspec.get("pack", 0)), int(bspec.get("price", 0))]]
+	for group in [["재료", rows], ["포장", bag_rows]]:
+		var card := UI.card(_body, str(group[0]), 16)
+		var grid := GridContainer.new()
+		grid.columns = 6
+		grid.add_theme_constant_override("h_separation", 16)
+		grid.add_theme_constant_override("v_separation", 8)
+		card.add_child(grid)
+		var widths := [110, 150, 130, 90, 130, 110]
+		var hi := 0
+		for head in ["품목", "재고", "단위", "단가", "수량", "금액"]:
+			var hl := _label(grid, head, 14, UI.MUTED)
+			hl.custom_minimum_size.x = widths[hi]
+			hi += 1
+		for r in group[1]:
+			var rid := str(r[0])
+			var n := int(_cart.get(rid, 0))
+			_label(grid, str(r[1]), 18)
+			var st := _label(grid, str(r[2]), 16, UI.WARN if bool(r[3]) else UI.TEXT)
+			st.autowrap_mode = TextServer.AUTOWRAP_OFF
+			_label(grid, str(r[4]), 16, UI.MUTED)
+			_label(grid, "%s원" % Props.money_text(int(r[5])), 16)
+			var qty := HBoxContainer.new()
+			qty.add_theme_constant_override("separation", 6)
+			grid.add_child(qty)
+			var minus := _button(qty, " − ", func() -> void: _cart_add(rid, -1))
+			minus.disabled = n <= 0
+			var ql := _label(qty, "%d" % n, 18)
+			ql.custom_minimum_size.x = 30
+			ql.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_button(qty, " + ", func() -> void: _cart_add(rid, 1))
+			_label(grid, ("%s원" % Props.money_text(n * int(r[5]))) if n > 0 else "-", 17, UI.TEXT if n > 0 else UI.MUTED)
+	# 합계 줄: 가진 돈 - 합계 = 남는 돈
+	var total := _cart_total()
+	var sum := UI.card(_footer)
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 14)
+	sum.add_child(line)
+	_label(line, "가진 돈", 16, UI.MUTED)
+	UI.money(line, money, 20)
+	_label(line, "−  합계", 16, UI.MUTED)
+	UI.money(line, total, 22)
+	_label(line, "=  남는 돈", 16, UI.MUTED)
+	var left := UI.money(line, money - total, 22)
+	left.add_theme_color_override("font_color", UI.MINUS if money - total < 0 else UI.PLUS)
+	var sp2 := Control.new()
+	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(sp2)
+	var go := _button(line, "  주문하기  ", _cart_buy)
+	go.add_theme_font_size_override("font_size", 20)
+	go.disabled = total <= 0 or total > money
+	if total > money:
+		_label(sum, "돈이 %s원 모자라요" % Props.money_text(total - money), 16, UI.MINUS)
+
+
+func _cart_add(id: String, d: int) -> void:
+	_cart[id] = maxi(int(_cart.get(id, 0)) + d, 0)
+	_show("order")
+
+
+func _cart_total() -> int:
+	var supplies: Dictionary = _shop.call("supplies")
+	var total := 0
+	for id in _cart:
+		if id == "bags":
+			total += int(_cart[id]) * int((GameData.section("service").get("bags", {}) as Dictionary).get("price", 0))
 		else:
-			_msg.text = "돈이 모자라요")
-	bb.disabled = int(_shop.get("money")) < int(bspec.get("price", 0))
+			total += int(_cart[id]) * int((supplies.get(id, {}) as Dictionary).get("price", 0))
+	return total
+
+
+func _cart_buy() -> void:
+	if _cart_total() > int(_shop.get("money")):
+		_msg.text = "돈이 모자라요"
+		return
+	var done := PackedStringArray()
+	for id in _cart.keys():
+		var n := int(_cart[id])
+		if n <= 0:
+			continue
+		if id == "bags":
+			for k in n:
+				_shop.call("buy_bags")
+		else:
+			_shop.call("buy", id, n)
+		done.append("%s %d" % ["봉투" if id == "bags" else str((GameData.section("ingredients").get(id, {}) as Dictionary).get("name", id)), n])
+	_cart.clear()
+	_show("order")
+	_msg.text = "주문했어요: " + ", ".join(done)
+	_msg.add_theme_color_override("font_color", UI.PLUS)
 
 
 # ---------------------------------------------------------------- 알바 (모니터)
 
 func _build_staff() -> void:
-	_label(_body, "알바 구하기 · 가진 돈 %s원 · %s" % [Props.money_text(int(_shop.get("money"))), str(_shop.call("rating_text"))], 22, Color("#2a2420"))
-	_label(_body, "한 명에 한 가지 일. 고용하면 다음 날 아침부터 출근하고, 일당은 일한 날 밤에 나가요. 숙련도가 높을수록 빠르고 정확하지만 일당이 비싸요. 중급·숙련 지원자는 평판이 오르면 와요.", 16, Color("#5a5f66"))
+	_label(_body, "알바 구하기 · 가진 돈 %s원 · %s" % [Props.money_text(int(_shop.get("money"))), str(_shop.call("rating_text"))], 22, UI.TEXT)
+	_label(_body, "한 명에 한 가지 일. 고용하면 다음 날 아침부터 출근하고, 일당은 일한 날 밤에 나가요. 숙련도가 높을수록 빠르고 정확하지만 일당이 비싸요. 중급·숙련 지원자는 평판이 오르면 와요.", 16, UI.MUTED)
 	var jobs: Dictionary = _shop.call("staff_jobs")
 	var skills: Dictionary = _shop.call("skill_specs")
 	for job in jobs:
@@ -371,10 +452,10 @@ func _build_staff() -> void:
 		var l := _label(h, str(j.get("name", key)) + state, 18)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if not bool(_shop.call("unlocked", j)):
-			_label(h, "%d일차부터" % int(j.get("unlock_day", 1)), 16, Color("#8a8070"))
+			_label(h, "%d일차부터" % int(j.get("unlock_day", 1)), 16, UI.MUTED)
 			continue
 		if key == "barista" and not bool(_shop.call("owns", "coffee_machine")):
-			_label(h, "커피머신 필요", 16, Color("#8a8070"))
+			_label(h, "커피머신 필요", 16, UI.MUTED)
 			continue
 		if hired:
 			_button(h, " 내보내기 ", func() -> void:
@@ -427,8 +508,8 @@ func _ro(word: String) -> String:
 # ---------------------------------------------------------------- 레시피 (계산대 컴퓨터)
 
 func _build_recipes() -> void:
-	_label(_body, "레시피 · 가진 돈 %s원" % Props.money_text(int(_shop.get("money"))), 22, Color("#2a2420"))
-	_label(_body, "새 레시피는 날이 지나면 나와요. 사면 벽 레시피 종이를 크게 볼 때 위쪽 탭에서 고를 수 있어요. 배합은 레시피에 적힌 기본 배합 그대로예요.", 16, Color("#5a5f66"))
+	_label(_body, "레시피 · 가진 돈 %s원" % Props.money_text(int(_shop.get("money"))), 22, UI.TEXT)
+	_label(_body, "새 레시피는 날이 지나면 나와요. 사면 벽 레시피 종이를 크게 볼 때 위쪽 탭에서 고를 수 있어요. 배합은 레시피에 적힌 기본 배합 그대로예요.", 16, UI.MUTED)
 	for id in GameData.recipe_ids():
 		var rid: String = id
 		var r := GameData.recipe(rid)
@@ -438,7 +519,7 @@ func _build_recipes() -> void:
 		var released := bool(_shop.call("recipe_released", rid))
 		var owned := bool(_shop.call("owns_recipe", rid))
 		if not released:
-			var l0 := _label(h, "?  ·  %d일차에 나와요" % int(r.get("unlock_day", 1)), 18, Color("#8a8070"))
+			var l0 := _label(h, "?  ·  %d일차에 나와요" % int(r.get("unlock_day", 1)), 18, UI.MUTED)
 			l0.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			continue
 		var name_text := str(r.get("name", rid))

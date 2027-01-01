@@ -220,6 +220,7 @@ func weight_grams() -> float:
 
 
 func _physics_process(delta: float) -> void:
+	_steam_tick(delta)
 	super._physics_process(delta)
 	# 겹쳐 있다 튕겨 나가도 멀리 날아가 사라지지 않게 속도를 묶는다
 	if not freeze and linear_velocity.length() > 3.0:
@@ -647,7 +648,9 @@ func bake(dt: float) -> void:
 		_log_mi.material_override = _bake_mat
 		if _tail_mi != null:
 			_tail_mi.material_override = _bake_mat
-	var rise := 1.0 + float(GameData.section("process").get("bake_rise", 0.22)) * clampf(baked_sec / 20.0, 0.0, 1.0)
+	# 오븐 열에 반죽이 부푼다: 처음엔 빠르게, 점점 느리게 (rise_sec 동안)
+	var rise_t := clampf(baked_sec / float(GameData.section("process").get("bake_rise_sec", 24.0)), 0.0, 1.0)
+	var rise := 1.0 + float(GameData.section("process").get("bake_rise", 0.22)) * (1.0 - pow(1.0 - rise_t, 2.0))
 	# 오븐에서 위로 더 부풀고 길이는 조금만 늘어난다
 	var k := rise - 1.0
 	_shape_root.scale = Vector3(1.0 + k * 0.4, 1.0 + k * 1.3, 1.0 + k * 0.9)
@@ -656,12 +659,15 @@ func bake(dt: float) -> void:
 	if rolled:
 		_update_skirt()
 	var brown := clampf((baked_sec - 20.0) / 25.0, 0.0, 1.0)
-	_bake_mat.roughness = lerpf(0.6, 0.5, brown)
-	_bake_mat.normal_scale = lerpf(0.2, 0.45, brown)
-	# 버터가 배어 나와 겉이 반질반질해진다
+	var burn := clampf((baked_sec - 45.0) / 15.0, 0.0, 1.0)
+	_bake_mat.roughness = lerpf(0.6, 0.45, brown) + 0.25 * burn
+	# 겉껍질이 바삭하게 굳으면서 잔결(노멀)이 또렷해진다
+	_bake_mat.normal_scale = lerpf(0.2, 0.75, brown)
+	# 버터가 배어 나와 겉이 반질반질해진다 (타면 윤기가 죽음)
 	_bake_mat.clearcoat_enabled = true
-	_bake_mat.clearcoat = lerpf(0.0, 0.3, brown)
-	_bake_mat.clearcoat_roughness = 0.5
+	_bake_mat.clearcoat = lerpf(0.0, 0.55, brown) * (1.0 - 0.7 * burn)
+	_bake_mat.clearcoat_roughness = lerpf(0.5, 0.28, brown)
+	_bake_mat.metallic_specular = lerpf(0.5, 0.65, brown)
 	_bake_mat.subsurf_scatter_strength = lerpf(0.3, 0.05, brown)
 	if not rolled:
 		display_name = "굽는 반죽"
@@ -697,6 +703,36 @@ func _update_tail(on: bool) -> void:
 
 ## 소금빵 바닥: 말아 넣은 버터가 녹아 흘러나와 철판에서 튀겨진 얇고 바삭한 테두리.
 ## 빵보다 조금 넓게 깔리고, 빵보다 먼저·진하게 구워진다.
+var _rim_mat: StandardMaterial3D
+
+
+## 테두리 outline 의 안쪽(k_in)~바깥(k_out) 띠 모양 고리 (높이 h 의 윗면 + 바깥 옆면)
+static func _ring(outline: PackedVector2Array, k_in: float, k_out: float, h: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := outline.size()
+	for i in n:
+		var a := outline[i]
+		var b := outline[(i + 1) % n]
+		var ai := Vector3(a.x * k_in, h, a.y * k_in)
+		var bi := Vector3(b.x * k_in, h, b.y * k_in)
+		var ao := Vector3(a.x * k_out, h * 0.5, a.y * k_out)
+		var bo := Vector3(b.x * k_out, h * 0.5, b.y * k_out)
+		var ag := Vector3(a.x * k_out, 0.0, a.y * k_out)
+		var bg := Vector3(b.x * k_out, 0.0, b.y * k_out)
+		Kit._tri(st, ai, bi, bo, Vector3.UP, Vector3.UP, Vector3.UP)
+		Kit._tri(st, ai, bo, ao, Vector3.UP, Vector3.UP, Vector3.UP)
+		var out := Vector3(a.x, 0, a.y).normalized()
+		Kit._tri(st, ao, bo, bg, out, out, out)
+		Kit._tri(st, ao, bg, ag, out, out, out)
+		# 바닥면 (뒤집었을 때 보이는 쪽)
+		var ain := Vector3(a.x * k_in, 0.0, a.y * k_in)
+		var bin := Vector3(b.x * k_in, 0.0, b.y * k_in)
+		Kit._tri(st, ain, bg, bin, Vector3.DOWN, Vector3.DOWN, Vector3.DOWN)
+		Kit._tri(st, ain, ag, bg, Vector3.DOWN, Vector3.DOWN, Vector3.DOWN)
+	return st.commit()
+
+
 func _update_skirt() -> void:
 	if _log_r <= 0.0:
 		return
@@ -719,6 +755,13 @@ func _update_skirt() -> void:
 		_skirt_mi.mesh = _pillow(outline, 0.0016)
 		_skirt_mi.material_override = _skirt_mat
 		_shape_root.add_child(_skirt_mi)
+		# 가장자리: 버터가 얇게 퍼져 먼저 튀겨진 바삭한 테두리 (더 진하고 거칠게)
+		_rim_mat = StandardMaterial3D.new()
+		_rim_mat.roughness = 0.55
+		var rim_mi := MeshInstance3D.new()
+		rim_mi.mesh = _ring(outline, 0.9, 1.07, 0.0012)
+		rim_mi.material_override = _rim_mat
+		_skirt_mi.add_child(rim_mi)
 	var grow := clampf(baked_sec / 18.0, 0.0, 1.0)
 	_skirt_mi.visible = baked_sec > 3.0 and butter_g > 0.0
 	_skirt_mi.position = _log_mi.position
@@ -727,6 +770,93 @@ func _update_skirt() -> void:
 	_skirt_mi.scale = Vector3(lerpf(0.75, 1.0, grow), 1.0 / maxf(sr.y, 0.01), lerpf(0.75, 1.0, grow))
 	var c := bake_color(baked_sec + 14.0)
 	_skirt_mat.albedo_color = Color(c.r * 0.92, c.g * 0.8, c.b * 0.62)
+	if _rim_mat != null:
+		var c2 := bake_color(baked_sec + 24.0)
+		_rim_mat.albedo_color = Color(c2.r * 0.85, c2.g * 0.7, c2.b * 0.5)
+
+
+## 갓 구운 빵에서 김이 모락모락: 꺼낸 뒤 steam_sec 동안 점점 옅어지다 사라진다
+var _steam: CPUParticles3D
+var _steam_t := 0.0
+
+
+func start_steam() -> void:
+	var sec := float(GameData.section("process").get("steam_sec", 45.0))
+	if sec <= 0.0 or not is_inside_tree():
+		return
+	if _steam == null:
+		_steam = CPUParticles3D.new()
+		_steam.amount = 12
+		_steam.lifetime = 1.8
+		_steam.local_coords = false
+		_steam.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		_steam.emission_sphere_radius = maxf(half_extents.x, 0.03) * 0.6
+		_steam.direction = Vector3.UP
+		_steam.spread = 12.0
+		_steam.initial_velocity_min = 0.03
+		_steam.initial_velocity_max = 0.07
+		_steam.gravity = Vector3(0, 0.02, 0)
+		_steam.damping_min = 0.01
+		_steam.damping_max = 0.03
+		_steam.scale_amount_min = 0.6
+		_steam.scale_amount_max = 1.2
+		var curve := Curve.new()
+		curve.add_point(Vector2(0, 0.3))
+		curve.add_point(Vector2(1, 1.6))
+		_steam.scale_amount_curve = curve
+		var grad := Gradient.new()
+		grad.set_color(0, Color(1, 1, 1, 0.0))
+		grad.add_point(0.2, Color(1, 1, 1, 0.38))
+		grad.set_color(grad.get_point_count() - 1, Color(1, 1, 1, 0.0))
+		_steam.color_ramp = grad
+		var q := QuadMesh.new()
+		q.size = Vector2(0.07, 0.07)
+		var mat := StandardMaterial3D.new()
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		mat.vertex_color_use_as_albedo = true
+		mat.albedo_texture = _soft_dot()
+		mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		q.material = mat
+		_steam.mesh = q
+		add_child(_steam)
+		_steam.position = Vector3(0, half_extents.y * 0.8, 0)
+	_steam_t = sec
+	_steam.emitting = true
+	_set_steam_alpha(1.0)
+
+
+static var _dot_tex: Texture2D
+
+
+## 가운데가 진하고 가장자리로 흐려지는 둥근 점 (김 한 조각)
+static func _soft_dot() -> Texture2D:
+	if _dot_tex != null:
+		return _dot_tex
+	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	for y in 32:
+		for x in 32:
+			var d := Vector2(x - 15.5, y - 15.5).length() / 16.0
+			img.set_pixel(x, y, Color(1, 1, 1, clampf(1.0 - d, 0.0, 1.0) ** 2.0))
+	_dot_tex = ImageTexture.create_from_image(img)
+	return _dot_tex
+
+
+func _set_steam_alpha(a: float) -> void:
+	var mat := (_steam.mesh as QuadMesh).material as StandardMaterial3D
+	mat.albedo_color = Color(1, 1, 1, a)
+
+
+func _steam_tick(delta: float) -> void:
+	if _steam == null or _steam_t <= 0.0:
+		return
+	_steam_t -= delta
+	var total := float(GameData.section("process").get("steam_sec", 45.0))
+	var k := clampf(_steam_t / maxf(total, 0.01), 0.0, 1.0)
+	_set_steam_alpha(clampf(k * 1.3, 0.0, 1.0))
+	if _steam_t <= 0.0:
+		_steam.emitting = false
 
 
 ## 오븐에서 꺼낼 때: 굽기 결과를 품질에 저장
@@ -734,6 +864,8 @@ func finish_bake() -> void:
 	if baked_sec <= 0.0:
 		return
 	var r := bake_result(baked_sec)
+	if baked_sec > 20.0:
+		start_steam()
 	quality["bake"] = float(r.get("score", 0.0))
 	quality["bake_result"] = str(r.get("result", ""))
 	quality["bake_sec"] = baked_sec
@@ -910,7 +1042,7 @@ func set_age(age: int) -> void:
 	_bake_mat.roughness = 0.95
 	if is_moldy():
 		_add_mold(sp)
-		display_name = "곰팡이 핀 빵"
+		display_name = "상한 " + ("치즈 소금빵" if cheese_g > 0.0 else "소금빵")
 	else:
 		display_name = "딱딱해진 " + ("치즈 소금빵" if cheese_g > 0.0 else "소금빵")
 

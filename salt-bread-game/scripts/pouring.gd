@@ -76,6 +76,7 @@ func update_pour(item: Node3D, bowl: Node3D, ingredient_id: String, pour_offset:
 	var pour_point := item.global_transform * pour_offset
 	global_position = pour_point
 	_audio.kind = kind
+	_audio.ingredient = ingredient_id
 	_audio.intensity = flow
 
 	if flow <= 0.0:

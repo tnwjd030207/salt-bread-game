@@ -108,7 +108,22 @@ func _process(_delta: float) -> void:
 	if _screen == null:
 		return
 	var c := _front()
-	_screen.text = Props.money_text(int(c.call("total_price"))) if c != null else "0"
+	if c == null:
+		_screen.text = "0"
+		_screen.font_size = 52
+		return
+	# 종류별 개수 × 단가, 합계 (여러 종류를 섞어 사면 줄마다)
+	var rows: Array = c.call("receipt_lines")
+	if not (c.get("reservation") as Dictionary).is_empty() or rows.size() <= 0:
+		_screen.text = Props.money_text(int(c.call("total_price")))
+		_screen.font_size = 52
+		return
+	var lines := PackedStringArray()
+	for row in rows:
+		lines.append("%s %d × %s" % [str(row[0]), int(row[1]), Props.money_text(int(row[2]))])
+	lines.append("합계 %s원" % Props.money_text(int(c.call("total_price"))))
+	_screen.text = "\n".join(lines)
+	_screen.font_size = clampi(int(150.0 / float(lines.size() + 1)), 22, 40)
 
 
 func _front() -> Node:
