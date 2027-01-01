@@ -80,6 +80,11 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if net_puppet:
+		_puppet_process(delta)
+		_animate_work(delta)
+		_carry.visible = _net_carry
+		return
 	var walking := _move(delta)
 	_animate(delta, walking)
 	_animate_detail(delta)
@@ -225,6 +230,26 @@ func _go_home() -> void:
 	_steps.append(["walk", _home])
 	_steps.append(["face_home"])
 	_steps.append(["status", "대기 중"])
+
+
+var _net_carry := false
+
+
+## 멀티: 방장이 보내는 알바 모습 (손님과 같고 + 하는 일)
+func net_state() -> Dictionary:
+	var d := super.net_state()
+	d["job"] = job
+	d["status"] = _status.text if _status != null else ""
+	d["anim"] = _anim
+	d["carry"] = _carry != null and _carry.visible or _carried != null
+	return d
+
+
+func apply_net(d: Dictionary) -> void:
+	super.apply_net(d)
+	_set_status(str(d.get("status", "")))
+	_anim = str(d.get("anim", ""))
+	_net_carry = bool(d.get("carry", false))
 
 
 func _set_status(text: String) -> void:

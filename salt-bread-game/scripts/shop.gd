@@ -12,6 +12,7 @@ const Props := preload("res://scripts/props.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const SettlementScript := preload("res://scripts/settlement.gd")
 const DirtScript := preload("res://scripts/dirt.gd")
+const NetScript := preload("res://scripts/net.gd")
 
 const PRODUCT := "plain_salt_bread"
 const SAVE_PATH := "user://save.json"
@@ -107,7 +108,12 @@ var drinks_today := 0
 var pickup_line: Array[Node] = []
 
 
+## 멀티로 들어온 사람: 방장 가게를 보여 주기만 (저장·손님·시각 계산 안 함, net_sync.gd)
+var net_guest := false
+
+
 func _ready() -> void:
+	net_guest = NetScript.is_guest(get_tree())
 	add_to_group("shop")
 	_rng.randomize()
 	_load_or_new()
@@ -126,6 +132,9 @@ func econ() -> Dictionary:
 
 
 func set_open(open: bool) -> void:
+	if net_guest:
+		_toast("영업 팻말은 방장만 돌릴 수 있어요")
+		return
 	if open and phase == "cleanup":
 		_toast("영업 시간이 끝났어요. 손님이 다 나가면 출입문을 클릭해 하루를 마감해요")
 		return
@@ -149,6 +158,9 @@ func set_open(open: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	if net_guest:
+		_guest_process(delta)
+		return
 	_guard_t -= delta
 	Sfx.warm_step()  # 시작 화면에서 다 못 만든 소리를 하나씩
 	if phase == "prep" or phase == "sales":
@@ -278,7 +290,7 @@ func _start_sales() -> void:
 
 ## 하루를 마치고 정산 화면을 연다 (영업이 끝나거나 가게를 닫은 뒤, 손님이 다 나가고 출입문을 클릭하면)
 func end_day() -> void:
-	if phase == "settle":
+	if phase == "settle" or net_guest:
 		return
 	get_tree().call_group("tutorial", "on_event", "day_end")
 	phase = "settle"
@@ -552,19 +564,29 @@ func _seize() -> void:
 # ---------------------------------------------------------------- 저장
 
 func save_game() -> void:
-	var data := {
+	if net_guest:
+		return  # 들어온 사람은 저장하지 않음 (방장 저장에만 남음)
+	var data := save_dict()
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(data, "  "))
+
+
+## 저장 내용 (멀티: 들어온 사람에게도 이걸 보내 같은 가게를 만듦)
+func save_dict() -> Dictionary:
+	return {
 		"version": 1, "day": day, "money": money, "price": price, "prices": prices, "reputation": reputation,
 		"days_to_rent": days_to_rent, "debt": debt, "notice_deadline": notice_deadline,
 		"revisit_day": revisit_day, "taken": taken, "stock": stock, "bankrupt": bankrupt,
 		"morning_news": morning_news, "recipe_pieces_by": GameData.recipe_pieces_by, "selected_recipe": GameData.selected_recipe, "recipes_owned": recipes_owned, "reservations": reservations, "res_seq": _res_seq, "leftover_breads": leftover_breads,
 		"owned": owned, "tut_done": tut_done, "bought_day": bought_day, "hired": hired, "staff_skills": staff_skills, "pending_skills": pending_skills, "skill_news": skill_news, "ads": ads, "freezer": freezer, "review_log": review_log, "bags": bags,
 	}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(data, "  "))
 
 
 static func read_save() -> Dictionary:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null and NetScript.is_guest(tree):
+		return (tree.root.get_node("Net").get("guest_save") as Dictionary).duplicate(true)
 	if not FileAccess.file_exists(SAVE_PATH):
 		return {}
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
@@ -631,6 +653,10 @@ func _load_or_new() -> void:
 
 
 func _show_morning_news() -> void:
+	if net_guest:
+		var host := str(get_tree().root.get_node("Net").get("host_name"))
+		_toast("%s 님의 가게에 들어왔어요 · %d일차\n손님·돈·시간은 방장 화면을 따라가요. 반죽·빵 같은 물건은 아직 각자 화면에만 있어요" % [host, day], 8.0)
+		return
 	if bankrupt:
 		_settlement = SettlementScript.new()
 		_settlement.shop = self
@@ -1770,6 +1796,8 @@ func buy_bags() -> bool:
 
 ## 출입문을 닫아 하루를 마감할 수 있는지. 안 되면 이유, 되면 ""
 func close_door_reason() -> String:
+	if net_guest:
+		return "하루 마감은 방장이 해요"
 	if phase == "prep":
 		return "아직 영업 전이에요. 영업 팻말을 클릭해 가게를 열어요"
 	if is_open:
@@ -2073,3 +2101,37 @@ func _bring_back_outside_items() -> void:
 		brought += 1
 	if brought > 0:
 		_toast("가게 밖으로 나간 물건은 안으로 들여 놨어요", 2.5)
+
+
+# ---------------------------------------------------------------- 멀티 (들어온 사람)
+
+func _guest_process(delta: float) -> void:
+	_guard_t -= delta
+	Sfx.warm_step()
+	if _guard_t <= 0.0:
+		_guard_t = 0.25
+		_bring_back_outside_items()
+	_hud_timer -= delta
+	if _hud_timer <= 0.0:
+		_hud_timer = 0.5
+		_update_hud()
+
+
+## 방장이 보낸 가게 상태 (시각·영업·돈·평판·판 개수)
+func apply_net_state(sh: Dictionary) -> void:
+	day = int(sh.get("day", day))
+	phase = str(sh.get("phase", phase))
+	phase_time = float(sh.get("pt", phase_time))
+	money = int(sh.get("money", money))
+	reputation = float(sh.get("rep", reputation))
+	sold_today = int(sh.get("sold", sold_today))
+	revenue_today = int(sh.get("rev", revenue_today))
+	bags = int(sh.get("bags", bags))
+	var sk: Variant = sh.get("sk", {})
+	if sk is Dictionary:
+		sold_kinds = sk
+	var open := bool(sh.get("open", is_open))
+	if open != is_open:
+		is_open = open
+		_apply_open_look(open, true)
+		_update_hud()

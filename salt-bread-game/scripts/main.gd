@@ -105,6 +105,15 @@ func _ready() -> void:
 		add_child(staff)
 	_build_poster.call_deferred(shop)
 
+	# 멀티: 방장 ↔ 들어온 사람 화면 맞추기 (net_sync.gd). 들어온 사람은 튜토리얼 없음
+	var net_guest := bool(shop.get("net_guest"))
+	if preload("res://scripts/net.gd").active(get_tree()):
+		var sync := preload("res://scripts/net_sync.gd").new()
+		sync.name = "NetSync"
+		add_child(sync)
+	if net_guest:
+		return
+
 	# 1일차를 처음 시작하면 튜토리얼을 할지 묻는다 (저장 파일이 없을 때)
 	if ShopScript.read_save().is_empty():
 		var tutorial := TutorialScript.new()

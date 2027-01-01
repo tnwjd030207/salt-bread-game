@@ -28,6 +28,13 @@
     "run_speed_scale": 1.7
   },
 
+  "multiplayer": {
+    "_note": "멀티 1단계 (2027-01-01). 중계 서버(server/relay.js)가 방 코드로 두 게임을 이어 메시지를 전달. server_url: 실제 서버 주소, local_url: 웹을 127.0.0.1 로 열었을 때. tick_hz: 초당 몇 번 모습을 보내는지. apron_color: 같이 하는 사람 앞치마",
+    "server_url": "wss://ryu.io.kr/studio/salt-bread-relay/",
+    "local_url": "ws://127.0.0.1:8790/",
+    "tick_hz": 10,
+    "apron_color": "#8a5a2b"
+  },
   "ingredients": {
     "_note": "kind: powder(가루) liquid(물) chunk(떼어 넣기). min/max_rate: 초당 g (조금 기울였을 때 ~ 끝까지). tilt_deg: 끝까지 기울인 각도. flow_start: 이만큼(0~1) 기울여야 쏟아지기 시작. flow_curve: 클수록 조금 기울였을 때 천천히 나옴(기본 1.5). density: g/ml (볼 안 부피 계산)",
     "flour": { "name": "강력분", "kind": "powder", "color": "#f2eee4", "density": 0.55, "min_rate": 3, "max_rate": 140, "flow_curve": 2.2, "tilt_deg": 85, "flow_start": 0.4, "verb": "붓기" },

@@ -25,6 +25,12 @@ func _ready() -> void:
 	add_to_group("modal")
 	add_to_group("monitor_panel")
 	_shop = get_tree().get_first_node_in_group("shop")
+	if _shop != null and bool(_shop.get("net_guest")):
+		# 멀티로 들어온 사람: 돈이 드는 일·가격은 방장 화면에서 (1단계)
+		_shop.call("_toast", "사기·알바·광고·예약·가격은 방장 화면에서 해요 (멀티 1단계)", 4.0)
+		remove_from_group("modal")
+		queue_free.call_deferred()
+		return
 	var scene := get_tree().current_scene
 	var player := scene.get_node_or_null("Player") if scene != null else null
 	if player != null and player.has_method("cancel_actions"):

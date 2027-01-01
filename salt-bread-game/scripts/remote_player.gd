@@ -1,0 +1,98 @@
+extends "res://scripts/customer.gd"
+## 멀티: 같이 하는 사람 (방장 화면에선 들어온 친구, 들어온 사람 화면에선 방장).
+## 손님 몸을 그대로 쓰고 제빵사 앞치마·모자, 머리 위 닉네임, 들고 있는 물건 이름을 단다. 움직임은 받은 값을 부드럽게 따라감
+
+var nick := ""
+var _name_tag: Label3D
+var _held_tag: Label3D
+var _held_box: MeshInstance3D
+var _pitch := 0.0
+
+
+func _ready() -> void:
+	net_puppet = true
+	seed_value = hash(nick) & 0x7fffffff
+	net_ctype = "normal"
+	net_age = "adult"
+	unique_look = false
+	look_override = {"hair": 0}  # 모자를 쓰니 짧은 머리로
+	super._ready()
+	_state = "player"
+	visible = false  # 첫 위치를 받기 전엔 안 보임
+	set_meta("fixture_name", "%s (같이 하는 사람)" % nick)
+	var mp := GameData.section("multiplayer")
+	var apron := Props.mi_("sleeve", GameData.color(mp.get("apron_color"), Color("#8a5a2b")))
+	Props.box(_body, Vector3(0.3, 0.6, 0.012), Vector3(0, 1.02, 0.118), apron, 0.004)
+	Props.box(_body, Vector3(0.36, 0.03, 0.2), Vector3(0, 1.0, 0), apron, 0.008)
+	# 흰 제빵사 모자
+	if _head != null:
+		var white := Props.mi_("plastic_white")
+		Props.cyl(_head, 0.112, 0.07, Vector3(0, 0.27, 0), white, Vector3.ZERO, 20)  # 띠
+		Props.cyl(_head, 0.13, 0.12, Vector3(0, 0.36, 0), white, Vector3.ZERO, 20)  # 위 부푼 곳
+	_name_tag = Label3D.new()
+	_name_tag.text = nick
+	_name_tag.position = Vector3(0, 2.2 * _height, 0)
+	_name_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_name_tag.font_size = 52
+	_name_tag.pixel_size = 0.0019
+	_name_tag.outline_size = 10
+	_name_tag.modulate = Color("#ffe9a8")
+	_name_tag.outline_modulate = Color(0.15, 0.1, 0.06, 0.95)
+	_name_tag.no_depth_test = true
+	if Props.font != null:
+		_name_tag.font = Props.font
+	add_child(_name_tag)
+	_held_tag = Label3D.new()
+	_held_tag.position = Vector3(0, 1.98 * _height, 0)
+	_held_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_held_tag.font_size = 34
+	_held_tag.pixel_size = 0.0019
+	_held_tag.outline_size = 8
+	_held_tag.modulate = Color("#fff6dc")
+	_held_tag.outline_modulate = Color(0.15, 0.12, 0.1, 0.9)
+	_held_tag.visible = false
+	if Props.font != null:
+		_held_tag.font = Props.font
+	add_child(_held_tag)
+	# 들고 있는 물건 (모양은 아직 상자 하나로)
+	_held_box = MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.16, 0.1, 0.12)
+	_held_box.mesh = bm
+	_held_box.material_override = Props.mi_("plastic_white")
+	_held_box.visible = false
+	if _arms.size() > 1:
+		_arms[1].add_child(_held_box)
+		_held_box.position = Vector3(0.12, -0.6, 0.12)
+
+
+func apply_player(d: Dictionary) -> void:
+	if d.is_empty():
+		return
+	var pa: Array = d.get("p", [0, 0, 0])
+	_net_pos = Vector3(float(pa[0]), float(pa[1]), float(pa[2]))
+	# 플레이어 시선은 -Z, 몸은 +Z 가 앞 → 반 바퀴
+	_net_yaw = float(d.get("y", 0.0)) + PI
+	_pitch = float(d.get("pitch", 0.0))
+	if not _net_has:
+		_net_has = true
+		visible = true
+		global_position = _net_pos
+		rotation.y = _net_yaw
+	var held := str(d.get("held", ""))
+	_held_tag.visible = held != ""
+	_held_tag.text = held
+	_held_box.visible = held != ""
+	var nm := str(d.get("name", ""))
+	if nm != "" and nm != nick:
+		nick = nm
+		_name_tag.text = nm
+
+
+func _puppet_process(delta: float) -> void:
+	super._puppet_process(delta)
+	# 든 물건이 있으면 한 팔을 앞으로, 고개는 보는 쪽으로
+	if _held_box != null and _held_box.visible and _arms.size() > 1:
+		_arms[1].rotation.x = lerpf(_arms[1].rotation.x, -1.2, clampf(delta * 10.0, 0.0, 1.0))
+	if _head != null:
+		_head.rotation.x = lerpf(_head.rotation.x, -_pitch * 0.6, clampf(delta * 8.0, 0.0, 1.0))

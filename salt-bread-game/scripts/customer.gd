@@ -94,6 +94,18 @@ var _carry_plate: Node3D
 var _cup: Node3D
 var _say_later := ""
 
+## 멀티: 들어온 사람 화면의 손님·알바는 방장 화면을 따라 움직이기만 한다 (net_sync.gd 가 값을 넣음)
+var net_puppet := false
+var net_id := 0
+var net_ctype := ""
+var net_age := ""
+var _net_pos := Vector3.ZERO
+var _net_yaw := 0.0
+var _net_has := false
+var _net_front := false
+var _net_say := -1
+var say_count := 0  ## 말할 때마다 +1 (방장이 보내서 같은 말을 한 번만 하게)
+
 
 func _ready() -> void:
 	_rng.seed = seed_value
@@ -101,6 +113,10 @@ func _ready() -> void:
 	set_meta("fixture_name", "손님")
 	var c: Dictionary = shop.call("cfg")
 	_pick_type()
+	if net_puppet and net_ctype != "":
+		ctype = net_ctype
+		age = net_age
+		_type_spec = GameData.section("customer_types").get(ctype, {})
 	_speed = float(c.get("walk_speed", 1.1)) * _rng.randf_range(0.85, 1.15) * float(_type_spec.get("speed", 1.0))
 	if age == "elder":
 		_speed *= 0.8
@@ -226,6 +242,8 @@ func receipt_text() -> String:
 
 ## 플레이어가 물건을 들고 손님을 볼 때 (player.gd 가 meta "logic" 으로 부름)
 func get_action(held: Object, _hit_pos: Vector3) -> String:
+	if net_puppet:
+		return ""
 	if held == null or not (held as Node).has_meta("service_kind"):
 		return ""
 	if _state != "wait_hand" and _state != "to_pickup":
@@ -234,6 +252,8 @@ func get_action(held: Object, _hit_pos: Vector3) -> String:
 
 
 func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
+	if net_puppet:
+		return {}
 	if held == null or not (held as Node).has_meta("service_kind"):
 		return {}
 	if _state != "wait_hand" and _state != "to_pickup":
@@ -419,6 +439,7 @@ func _next_line() -> void:
 
 
 func say(line: String) -> void:
+	say_count += 1
 	_speech.text = line
 	_speech.visible = true
 	_speech_time = 5.0
@@ -437,7 +458,7 @@ func _update_order_tag() -> void:
 		return
 	var handing := _need.has("bag") or _need.has("plate") or _need.has("drink")
 	var show: bool = reservation.is_empty() and (handing \
-		or (_state == "queue" and shop.call("front_customer_ready") == self))
+		or (_state == "queue" and (_net_front if net_puppet else shop.call("front_customer_ready") == self)))
 	_order_tag.visible = show
 	# 카드가 있으면 말풍선은 그 위로
 	_speech.position.y = 2.32 if show else 2.05
@@ -476,6 +497,9 @@ func _update_order_tag() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if net_puppet:
+		_puppet_process(delta)
+		return
 	_update_order_tag()
 	var c: Dictionary = shop.call("cfg") if is_instance_valid(shop) else {}
 	if _state == "wait_hand":
@@ -959,6 +983,7 @@ func _roll_look(c: Dictionary) -> Dictionary:
 
 func _build_body(c: Dictionary) -> void:
 	_look = _roll_look(c)
+	_rng.seed = seed_value + 7919  # 키·체격은 씨앗만으로 (멀티에서 두 화면이 같게)
 	var shirt_c: Color = _look["shirt_c"]
 	var shirt := Props.mi_("sleeve", shirt_c)
 	var pants := Props.mi_("sleeve", _look["pants_c"])
@@ -1651,3 +1676,128 @@ class OrderIcon extends Control:
 			for i in 3:
 				var x := s.x * (0.36 + 0.14 * float(i))
 				draw_line(Vector2(x, s.y * 0.14), Vector2(x + 4.0, s.y * 0.3), w, 4.0, true)
+
+
+# ---------------------------------------------------------------- 멀티 (방장 화면 따라 하기)
+
+const _NET_COLORS := ["shirt_c", "pants_c", "skin", "hair_c", "jacket_c"]
+
+
+## 겉모습을 보낼 수 있게 (색은 글자로)
+static func look_to_net(lk: Dictionary) -> Dictionary:
+	var out := {}
+	for k in lk:
+		var v: Variant = lk[k]
+		out[k] = "#" + (v as Color).to_html(false) if v is Color else v
+	return out
+
+
+static func look_from_net(d: Dictionary) -> Dictionary:
+	var out := {}
+	for k in d:
+		var v: Variant = d[k]
+		if _NET_COLORS.has(str(k)):
+			out[k] = Color(str(v))
+		elif str(k) == "hair":
+			out[k] = int(v)
+		else:
+			out[k] = v
+	return out
+
+
+static func _r(v: float) -> float:
+	return snappedf(v, 0.01)
+
+
+## 방장: 이 손님 지금 모습 (10번/초 보냄)
+func net_state() -> Dictionary:
+	var small: Array = []
+	for b in breads:
+		var bd: Dictionary = b if b is Dictionary else {}
+		small.append({"recipe_id": str(bd.get("recipe_id", "")), "cheese_g": float(bd.get("cheese_g", 0.0)), "baked_sec": _r(float(bd.get("baked_sec", 30.0)))})
+	var p := global_position
+	return {
+		"id": net_id, "p": [_r(p.x), _r(p.y), _r(p.z)], "y": _r(rotation.y), "st": _state, "sit": _sitting,
+		"tray": _tray != null and _tray.visible, "bag": _bag != null and _bag.visible,
+		"plate": _carry_plate != null and _carry_plate.visible, "tplate": _plate != null and is_instance_valid(_plate),
+		"b": small, "need": _need, "eat": eat_in, "dr": _drink, "res": not reservation.is_empty(),
+		"front": is_instance_valid(shop) and shop.call("front_customer_ready") == self,
+		"say": [say_count, _speech.text if _speech != null else ""], "mood": _r(_mood_goal),
+	}
+
+
+## 방장이 처음 보낼 때 같이 보내는 겉모습
+func net_spawn_info() -> Dictionary:
+	return {"seed": seed_value, "ctype": ctype, "age": age, "look": look_to_net(_look)}
+
+
+## 들어온 사람: 받은 모습 적용
+func apply_net(d: Dictionary) -> void:
+	var pa: Array = d.get("p", [0, 0, 0])
+	_net_pos = Vector3(float(pa[0]), float(pa[1]), float(pa[2]))
+	_net_yaw = float(d.get("y", 0.0))
+	if not _net_has:
+		_net_has = true
+		global_position = _net_pos
+		rotation.y = _net_yaw
+	_state = str(d.get("st", _state))
+	var was_tray := _tray.visible
+	breads = d.get("b", [])
+	_need = d.get("need", [])
+	eat_in = bool(d.get("eat", false))
+	_drink = bool(d.get("dr", false))
+	_net_front = bool(d.get("front", false))
+	_mood_goal = float(d.get("mood", 0.0))
+	_tray.visible = bool(d.get("tray", false))
+	if _tray.visible and not was_tray:
+		_show_tray()
+	_bag.visible = bool(d.get("bag", false))
+	var want_plate := bool(d.get("plate", false))
+	if want_plate and not _carry_plate.visible:
+		_show_plate()
+	_carry_plate.visible = want_plate
+	var sit := bool(d.get("sit", false))
+	if sit != _sitting:
+		_sitting = sit
+		if _col != null:
+			_col.disabled = sit
+	var tplate := bool(d.get("tplate", false))
+	if tplate and (_plate == null or not is_instance_valid(_plate)):
+		_plate = Node3D.new()
+		_plate.position = Vector3(0, float(shop.call("cfg").get("table_top_y", 0.755)), 0.3)
+		add_child(_plate)
+		Props.cyl(_plate, 0.11, 0.008, Vector3.ZERO, Props.mi_("plastic_white"), Vector3.ZERO, 32)
+		for mi in preload("res://scripts/service.gd").fill_plate(_plate, breads, 0.004):
+			_plate_breads.append(mi)
+	elif not tplate and _plate != null and is_instance_valid(_plate):
+		_plate.queue_free()
+		_plate = null
+		_plate_breads.clear()
+	var sy: Array = d.get("say", [])
+	if sy.size() == 2 and int(sy[0]) != _net_say:
+		var first := _net_say < 0
+		_net_say = int(sy[0])
+		if not first and str(sy[1]) != "":
+			say(str(sy[1]))
+
+
+func _puppet_process(delta: float) -> void:
+	_update_order_tag()
+	var to := _net_pos - global_position
+	to.y = 0.0
+	var moving := to.length() > 0.03
+	if to.length() > 2.5:
+		global_position = _net_pos
+	else:
+		var before := global_position
+		global_position = global_position.lerp(_net_pos, clampf(delta * 8.0, 0.0, 1.0))
+		_walk_phase += (global_position - before).length() * 5.5
+	rotation.y = lerp_angle(rotation.y, _net_yaw, clampf(delta * 8.0, 0.0, 1.0))
+	_animate(delta, moving)
+	_animate_detail(delta)
+	_footstep(delta)
+	if _speech_time > 0.0:
+		_speech_time -= delta
+		_speech.modulate.a = clampf(_speech_time / 0.5, 0.0, 1.0)
+		if _speech_time <= 0.0:
+			_speech.visible = false

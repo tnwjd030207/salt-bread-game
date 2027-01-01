@@ -9,12 +9,18 @@ const SettingsPanel := preload("res://scripts/settings_panel.gd")
 const Sfx := preload("res://scripts/sfx.gd")
 const DirtScript := preload("res://scripts/dirt.gd")
 const UpdaterScript := preload("res://scripts/updater.gd")
+const NetScript := preload("res://scripts/net.gd")
 
 var _font: Font
 var _new_button: Button
 var _new_armed := false
 var _help: Label
 var _settings: PanelContainer
+var _multi: PanelContainer
+var _nick_edit: LineEdit
+var _code_edit: LineEdit
+var _multi_status: Label
+var _multi_busy := false
 var _t := 0.0
 var _dirt_warm := 0
 var _bread_tex: Texture2D = preload("res://assets/brand/title_bread.png")  # 게임 속 3D 빵을 찍은 그림 (tools/render_bread.gd), 둘레 여백 40px
@@ -24,6 +30,11 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	set_process(true)
 	get_tree().paused = false
+	# 시작 화면으로 오면 멀티는 끝 (방장이면 방이 닫힘)
+	var net := NetScript.get_net(get_tree())
+	var why := str(net.get("last_close_reason"))
+	net.set("last_close_reason", "")
+	net.call("leave", "")
 	_font = load(FONT_PATH) as Font
 	var theme_res := Theme.new()
 	if _font != null:
@@ -60,6 +71,9 @@ func _ready() -> void:
 			info = "폐업한 가게"
 		_button(box, "이어하기  (%s)" % info, _on_continue)
 	_new_button = _button(box, "새로 시작", _on_new)
+	_button(box, "같이 하기  (멀티 · 방 만들기 / 코드로 들어가기)", func() -> void:
+		_multi.visible = not _multi.visible
+		_settings.visible = false)
 	_button(box, "설정  (감도·소리)", func() -> void: _settings.visible = not _settings.visible)
 	_button(box, "조작법", _on_help)
 	if not OS.has_feature("web"):
@@ -76,6 +90,10 @@ func _ready() -> void:
 	_help.visible = false
 
 	_build_settings()
+	_build_multi()
+	if why != "":
+		_multi.visible = true
+		_multi_status.text = why
 
 	var foot := _label(self, "기본 도형으로 만든 1인칭 빵집 게임 · Godot", 14, Color("#8a7058"))
 	foot.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -324,6 +342,151 @@ func _build_settings() -> void:
 	close.custom_minimum_size = Vector2(200, 48)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_settings.visible = false
+
+
+# ---------------------------------------------------------------- 같이 하기 (멀티 1단계)
+
+func _exit_tree() -> void:
+	var n := get_tree().root.get_node_or_null("Net")
+	if n != null:
+		n.call("forget", self)
+
+
+func _build_multi() -> void:
+	_multi = PanelContainer.new()
+	_multi.set_anchors_preset(Control.PRESET_CENTER)
+	_multi.offset_left = -300
+	_multi.offset_right = 300
+	_multi.offset_top = -250
+	_multi.offset_bottom = 250
+	_multi.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_multi.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#fffaf0")
+	style.border_color = Color("#c89a5a")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(12)
+	style.set_content_margin_all(26)
+	style.shadow_color = Color(0, 0, 0, 0.25)
+	style.shadow_size = 16
+	_multi.add_theme_stylebox_override("panel", style)
+	add_child(_multi)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	_multi.add_child(box)
+	var t := _label(box, "같이 하기", 30, Color("#4a2e16"))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var note := _label(box, "방장의 가게에서 두 명이 같이 일해요. 손님·돈·시간은 방장 화면 기준이고, 저장도 방장 가게에만 남아요. (반죽·빵 같은 물건은 아직 각자 화면에만 있어요)", 16, Color("#6b5a4c"))
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size = Vector2(540, 0)
+	_label(box, "닉네임", 18, Color("#5a4a3a"))
+	_nick_edit = _edit(box, "머리 위에 보일 이름", 12)
+	_nick_edit.text = _load_nick()
+	var host := _button(box, "방 만들기  (내 가게로 · 친구에게 코드 알려 주기)", _on_host)
+	host.custom_minimum_size = Vector2(540, 50)
+	_label(box, "친구가 알려 준 방 코드 (6자리)", 18, Color("#5a4a3a"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	_code_edit = _edit(row, "123456", 6)
+	_code_edit.custom_minimum_size = Vector2(200, 50)
+	var join := _button(row, "들어가기", _on_join)
+	join.custom_minimum_size = Vector2(200, 50)
+	_multi_status = _label(box, "", 17, Color("#a4452a"))
+	_multi_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_multi_status.custom_minimum_size = Vector2(540, 0)
+	var close := _button(box, "닫기", func() -> void:
+		_multi.visible = false
+		if _multi_busy:
+			_multi_busy = false
+			NetScript.get_net(get_tree()).call("leave", ""))
+	close.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	close.custom_minimum_size = Vector2(200, 46)
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_multi.visible = false
+	var net := NetScript.get_net(get_tree())
+	net.hosted.connect(_on_hosted)
+	net.joined.connect(func(host_name: String) -> void:
+		_multi_status.text = "%s 님의 가게에 들어가는 중…" % host_name)
+	net.message.connect(_on_net_message)
+	net.closed.connect(func(why: String) -> void:
+		_multi_busy = false
+		_multi_status.text = why)
+
+
+func _edit(parent: Control, hint: String, max_len: int) -> LineEdit:
+	var e := LineEdit.new()
+	e.placeholder_text = hint
+	e.max_length = max_len
+	e.custom_minimum_size = Vector2(540, 46)
+	e.add_theme_font_size_override("font_size", 22)
+	e.add_theme_color_override("font_color", Color("#4a2e16"))
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color("#ffffff")
+	st.border_color = Color("#c89a5a")
+	st.set_border_width_all(2)
+	st.set_corner_radius_all(6)
+	st.content_margin_left = 12
+	e.add_theme_stylebox_override("normal", st)
+	e.add_theme_stylebox_override("focus", st)
+	parent.add_child(e)
+	return e
+
+
+const NICK_PATH := "user://multi.cfg"
+
+
+func _load_nick() -> String:
+	var cf := ConfigFile.new()
+	if cf.load(NICK_PATH) == OK:
+		return str(cf.get_value("multi", "nickname", ""))
+	return ""
+
+
+func _nick() -> String:
+	var n := _nick_edit.text.strip_edges()
+	if n == "":
+		n = "제빵사%d" % (randi() % 90 + 10)
+		_nick_edit.text = n
+	var cf := ConfigFile.new()
+	cf.set_value("multi", "nickname", n)
+	cf.save(NICK_PATH)
+	return n
+
+
+func _on_host() -> void:
+	if _multi_busy:
+		return
+	_multi_busy = true
+	_multi_status.text = "방을 만드는 중…"
+	NetScript.get_net(get_tree()).call("host_room", _nick())
+
+
+func _on_join() -> void:
+	if _multi_busy:
+		return
+	var c := _code_edit.text.strip_edges()
+	if c.length() != 6 or not c.is_valid_int():
+		_multi_status.text = "방 코드는 숫자 6자리예요"
+		return
+	_multi_busy = true
+	_multi_status.text = "방을 찾는 중…"
+	NetScript.get_net(get_tree()).call("join_room", c, _nick())
+
+
+func _on_hosted(_code: String) -> void:
+	# 방장은 자기 저장으로 (없으면 새 가게)
+	Settings.save()
+	get_tree().change_scene_to_file(GAME_SCENE)
+
+
+func _on_net_message(_from: int, d: Dictionary) -> void:
+	if str(d.get("k", "")) != "welcome":
+		return
+	var net := NetScript.get_net(get_tree())
+	net.set("guest_save", d.get("save", {}))
+	Settings.save()
+	get_tree().change_scene_to_file(GAME_SCENE)
 
 
 func _unhandled_input(event: InputEvent) -> void:
