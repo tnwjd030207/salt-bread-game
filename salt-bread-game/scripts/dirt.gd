@@ -65,8 +65,9 @@ func _ready() -> void:
 	_refresh()
 
 
+## 더러운 것으로 치는 진하기 (kind 의 dirty_from, 기본 0.02). 계산대처럼 쓸 때마다 조금씩 묻는 곳은 어느 정도 쌓여야 보임
 func is_dirty() -> bool:
-	return level > 0.02
+	return level > float((spec().get("kinds", {}) as Dictionary).get(kind, {}).get("dirty_from", 0.02))
 
 
 ## 더러워짐 (amount 만큼, 최대 1)
@@ -169,7 +170,7 @@ static func of(body: Node) -> Node:
 
 
 ## 몸통에 얼룩을 붙인다 (이미 있으면 그것). kind 의 도구·넓이는 data cleaning.kinds
-static func attach(body: Node3D, kind_id: String, label_text: String, area_xz: Vector2, top: float) -> Node:
+static func attach(body: Node3D, kind_id: String, label_text: String, area_xz: Vector2, top: float, offset_xz: Vector2 = Vector2.ZERO) -> Node:
 	var have := of(body)
 	if have != null:
 		return have
@@ -180,6 +181,7 @@ static func attach(body: Node3D, kind_id: String, label_text: String, area_xz: V
 	d.set("label", label_text)
 	d.set("area", area_xz)
 	d.set("top_y", top)
+	d.position = Vector3(offset_xz.x, 0.0, offset_xz.y)  # 윗면 중 얼룩이 생기는 자리 (물건에 안 가려지게)
 	body.add_child(d)
 	return d
 
@@ -217,7 +219,7 @@ static func dirty_summary(tree: SceneTree) -> Dictionary:
 
 ## 기구(장면의 id 노드)에 얼룩을 붙이고 amount 만큼 더럽힌다. 기구가 없으면 null.
 ## area 를 안 주면 기구 크기(data fixtures size)에서 4 cm 씩 안쪽.
-static func soil_fixture(tree: SceneTree, id: String, kind_id: String, label_text: String, amount: float, area_xz: Vector2 = Vector2.ZERO) -> Node:
+static func soil_fixture(tree: SceneTree, id: String, kind_id: String, label_text: String, amount: float, area_xz: Vector2 = Vector2.ZERO, offset_xz: Vector2 = Vector2.ZERO) -> Node:
 	if amount <= 0.0:
 		return null
 	var body := tree.current_scene.get_node_or_null(id) as Node3D
@@ -229,7 +231,7 @@ static func soil_fixture(tree: SceneTree, id: String, kind_id: String, label_tex
 			size = GameData.vec3(f.get("size"), Vector3.ONE)
 	if area_xz == Vector2.ZERO:
 		area_xz = Vector2(size.x - 0.08, size.z - 0.08)
-	var d := attach(body, kind_id, label_text, area_xz, size.y * 0.5)
+	var d := attach(body, kind_id, label_text, area_xz, size.y * 0.5, offset_xz)
 	d.call("soil", amount)
 	return d
 
@@ -273,6 +275,10 @@ static func blob_texture(kind_id: String, variant: int) -> ImageTexture:
 					a = clampf(inside * 0.7 + clampf((edge + 0.25 - d) / 0.25, 0.0, 1.0) * grain * 0.6, 0.0, 1.0)
 				"floor":
 					a = inside * (0.55 + 0.45 * clampf(fine.get_noise_2d(px * 0.5, py) + 0.5, 0.0, 1.0))
+				"counter":
+					# 흘린 커피·소스 자국: 속이 꽉 차고 가장자리가 더 진함 (밝은 나무 위에서도 잘 보이게)
+					var rim2 := clampf(1.0 - absf(edge - 0.05 - d) / 0.07, 0.0, 1.0)
+					a = inside * (0.78 + 0.18 * fine.get_noise_2d(px, py)) + rim2 * 0.3 * inside
 				_:
 					# 마른 자국: 가장자리 테두리가 진하고 안쪽은 옅게
 					var rim := clampf(1.0 - absf(edge - 0.06 - d) / 0.08, 0.0, 1.0)

@@ -171,6 +171,10 @@ func _physics_process(delta: float) -> void:
 		if bool(st["open"]):
 			rate = open_rate if bool(st.get("closed_once", false)) else 0.0
 		var hot := 0.0
+		if rate <= 0.0:
+			# 문을 닫기 전: 굽기를 아예 안 부른다 (부르기만 해도 반죽 재질이 구운 빵용으로 바뀌어 어두워짐)
+			_set_sizzle(st, 0.0)
+			continue
 		for dough in (pan as PanScript).carried_items():
 			if dough.has_method("bake"):
 				dough.call("bake", delta * rate)

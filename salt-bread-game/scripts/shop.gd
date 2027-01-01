@@ -726,7 +726,16 @@ func checkout() -> void:
 	if bool(f.call("wants_drink")):
 		need += " + 아메리카노"
 	_toast("+%s원 · 계산대에서 %s 손님에게 건네세요" % [Props.money_text(total), need], 4.0)
+	_soil_counter()
 	_update_hud()
+
+
+## 계산할 때마다 계산대에 조금씩 얼룩 (쓸수록 더러워짐). data cleaning.counter_per_checkout
+func _soil_counter() -> void:
+	var cl := GameData.section("cleaning")
+	var tg: Dictionary = (cl.get("random_targets", {}) as Dictionary).get("counter", {})
+	var ar: Array = tg.get("area", [1.2, 0.15])
+	DirtScript.soil_fixture(get_tree(), "counter", str(tg.get("kind", "counter")), "계산대 얼룩", float(cl.get("counter_per_checkout", 0.05)), Vector2(float(ar[0]), float(ar[1])), _target_offset(tg))
 
 
 # ---------------------------------------------------------------- 청결 (영업 중 실시간)
@@ -1721,7 +1730,7 @@ func _soil_random() -> void:
 	var targets: Dictionary = cl.get("random_targets", {})
 	var ids: Array = []
 	for id in targets:
-		if get_parent().get_node_or_null(id) != null:
+		if get_parent().get_node_or_null(id) != null and not bool((targets[id] as Dictionary).get("use_only", false)):
 			ids.append(id)
 	var am: Array = cl.get("random_amount", [0.3, 0.6])
 	if not ids.is_empty():
@@ -1732,7 +1741,7 @@ func _soil_random() -> void:
 		var amount := _rng.randf_range(float(am[0]), float(am[1])) * float(tg.get("scale", 1.0))
 		if bool(tg.get("hall", false)):
 			amount *= float(cl.get("hall_idle_scale", 0.3))  # 홀은 손님이 드나들 때 주로 더러워짐 (아래 _soil_hall_by_customer)
-		DirtScript.soil_fixture(get_tree(), id, str(tg.get("kind", "fixture")), str(tg.get("label", _fixture_name(id) + " 얼룩")), amount, Vector2(float(ar[0]), float(ar[1])))
+		DirtScript.soil_fixture(get_tree(), id, str(tg.get("kind", "fixture")), str(tg.get("label", _fixture_name(id) + " 얼룩")), amount, Vector2(float(ar[0]), float(ar[1])), _target_offset(tg))
 	if _rng.randf() < float(cl.get("kitchen_floor_chance", 0.35)):
 		var fa: Array = cl.get("kitchen_floor_area", [[-2.3, -1.3], [2.3, 1.6]])
 		DirtScript.floor_spot(get_tree(), Vector3(_rng.randf_range(float(fa[0][0]), float(fa[1][0])), 0.0, _rng.randf_range(float(fa[0][1]), float(fa[1][1]))), _rng.randf_range(float(am[0]), float(am[1])) * float(cl.get("kitchen_floor_scale", 1.0)))
@@ -1747,7 +1756,7 @@ func _soil_hall_by_customer() -> void:
 	var targets: Dictionary = cl.get("random_targets", {})
 	var ids: Array = []
 	for id in targets:
-		if bool((targets[id] as Dictionary).get("hall", false)) and get_parent().get_node_or_null(id) != null:
+		if bool((targets[id] as Dictionary).get("hall", false)) and not bool((targets[id] as Dictionary).get("use_only", false)) and get_parent().get_node_or_null(id) != null:
 			ids.append(id)
 	if ids.is_empty():
 		return
@@ -1755,7 +1764,13 @@ func _soil_hall_by_customer() -> void:
 	var tg: Dictionary = targets[id]
 	var am: Array = cl.get("random_amount", [0.3, 0.6])
 	var ar: Array = tg.get("area", [0.3, 0.3])
-	DirtScript.soil_fixture(get_tree(), id, str(tg.get("kind", "fixture")), str(tg.get("label", _fixture_name(id) + " 얼룩")), _rng.randf_range(float(am[0]), float(am[1])) * float(tg.get("scale", 1.0)), Vector2(float(ar[0]), float(ar[1])))
+	DirtScript.soil_fixture(get_tree(), id, str(tg.get("kind", "fixture")), str(tg.get("label", _fixture_name(id) + " 얼룩")), _rng.randf_range(float(am[0]), float(am[1])) * float(tg.get("scale", 1.0)), Vector2(float(ar[0]), float(ar[1])), _target_offset(tg))
+
+
+## random_targets 의 offset [x, z]: 윗면 가운데에서 얼룩이 생기는 자리까지 (기구 기준)
+static func _target_offset(tg: Dictionary) -> Vector2:
+	var o: Array = tg.get("offset", [0.0, 0.0])
+	return Vector2(float(o[0]), float(o[1]))
 
 
 func _fixture_name(id: String) -> String:

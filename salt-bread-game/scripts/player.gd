@@ -685,8 +685,15 @@ func _place_on_pan(pan: PanScript) -> int:
 	var ph: Vector3 = pan.half_extents
 	var yaw := Basis(Vector3.UP, pan.global_rotation.y)
 	var inv := pan.global_transform.affine_inverse()
+	# 이미 올라 있는 빵: 철판에 붙은 것 + 그냥 놓여 있는 것 모두
 	var taken: Array = []
-	for o in pan.items_on_top():
+	var seen: Array = pan.carried_items()
+	for node in get_tree().get_nodes_in_group("items"):
+		if node is DoughScript and not seen.has(node) and not bool(node.get("is_held")):
+			var lp: Vector3 = inv * (node as Node3D).global_position
+			if absf(lp.x) <= ph.x + 0.01 and absf(lp.z) <= ph.z + 0.01 and lp.y >= -ph.y and lp.y <= ph.y + 0.09:
+				seen.append(node)
+	for o in seen:
 		if not all.has(o):
 			taken.append(inv * (o as Node3D).global_position)
 	# 실제 팬닝처럼: 빵을 비스듬히 눕혀 줄마다 반 칸씩 엇갈리게, 개수에 맞춰 철판 전체에 고르게
@@ -736,13 +743,9 @@ func _place_on_pan(pan: PanScript) -> int:
 		d.global_transform = Transform3D(b, pos)
 		d.linear_velocity = Vector3.ZERO
 		d.angular_velocity = Vector3.ZERO
-		if pan.get("holder") != null:
-			# 팬 랙에 꽂힌 철판: 랙 몸통에 밀려나지 않게 철판에 붙여 둔다 (철판을 꺼내면 같이 따라옴)
-			pan.carry(d)
-		else:
-			d.freeze = false
-			if not _released.has(d):
-				_released.append(d)
+		# 놓은 자리 그대로 철판에 붙여 둔다 (물리에 맡기면 비스듬히 놓인 빵끼리·테두리에 밀려 줄이 흐트러짐).
+		# 철판을 들면 같이 따라오고, 빵을 직접 집으면 떨어진다.
+		pan.carry(d)
 		placed += 1
 	if placed > 0:
 		Sfx.play_at(pan, Sfx.noise_burst(0.12, 0.04, 0.6), -8.0)
@@ -830,6 +833,17 @@ func _drop() -> void:
 		item.global_basis = _yaw_basis() * item.rest_basis
 		item.global_position.y = bottom + item.vertical_half_extent() + 0.004
 	item.set_held(false)
+	if item.has_meta("freeze_on_drop"):
+		# 아래쪽 바닥(받칠 면)을 찾아 그 위에 세운다
+		var from := item.global_position
+		var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 3.0)
+		q.exclude = [item.get_rid(), get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			item.global_position.y = (hit["position"] as Vector3).y + item.vertical_half_extent() + 0.004
+		item.linear_velocity = Vector3.ZERO
+		item.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+		item.freeze = true
 	if not _released.has(item):
 		_released.append(item)
 
