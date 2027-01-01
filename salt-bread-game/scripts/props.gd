@@ -604,7 +604,7 @@ static func _recipe_sheet(r: Node3D, s: Vector3, recipe_id: String) -> void:
 	var h := Vector3(ps.x * 0.5, ps.y * 0.5, s.z * 0.5 + 0.00075)
 	var tilt := Vector3(0, 0, 1.2)
 	# 글씨 배치는 종이 높이 0.5m 기준, 크기에 맞춰 비례로
-	var k := ps.y / 0.5
+	var k := minf(ps.y / 0.5, 0.96)  # 종이가 길어져도 글씨는 그대로 (아래로 자리만 넓어짐)
 	# 종이는 아주 살짝 스스로 밝게 (새벽 어두운 조명에서도 글씨가 읽히도록)
 	var paper := m("paper", "#f4efe2").duplicate() as StandardMaterial3D
 	paper.emission_enabled = true
@@ -627,9 +627,10 @@ static func _recipe_sheet(r: Node3D, s: Vector3, recipe_id: String) -> void:
 	steps.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	steps.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	steps.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	steps.width = (s.x - 0.06) / steps.pixel_size
+	steps.width = (s.x - 0.09) / steps.pixel_size
 	steps.line_spacing = 1.0
 	steps.set_meta("ing_top", h.y - 0.08 * k)
+	steps.set_meta("bottom", -h.y + 0.06 * k)  # 설명 글은 여기(아래 허용 오차 글씨 위)를 넘지 않게
 	var note := label(r, recipe_note(recipe_id), Vector3(0, -h.y + 0.025 * k, z), roundi(32 * k), Color("#8a3a2a"), tilt, true)
 	note.name = "SheetNote"
 	# 글자가 깨져 보이지 않게: 같은 크기로 보이되 글자를 2배 해상도로 그린다
@@ -641,7 +642,8 @@ static func _recipe_sheet(r: Node3D, s: Vector3, recipe_id: String) -> void:
 		l.outline_size = 3 if l == steps else 5
 		l.outline_modulate = l.modulate
 		l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	steps.width = (s.x - 0.06) / steps.pixel_size
+	steps.width = (s.x - 0.09) / steps.pixel_size
+	steps.set_meta("base_size", steps.font_size)
 	fill_recipe_sheet(r, recipe_id)
 
 
@@ -664,6 +666,18 @@ static func fill_recipe_sheet(r: Node, recipe_id: String) -> void:
 	if steps != null and ing != null and steps.has_meta("ing_top"):
 		var line_h := float(ing.font_size + ing.line_spacing) * ing.pixel_size * 1.2
 		steps.position.y = float(steps.get_meta("ing_top")) - line_h * float(ing_lines.size()) - 0.012
+		# 레시피마다 줄 수가 달라서: 종이 아래로 넘치면 설명 글씨를 줄여 맞춘다
+		if steps.has_meta("bottom") and steps.font != null:
+			var room := steps.position.y - float(steps.get_meta("bottom"))
+			var fs := int(steps.get_meta("base_size", steps.font_size))
+			while fs > 24:
+				var sz := steps.font.get_multiline_string_size(steps.text, HORIZONTAL_ALIGNMENT_LEFT, steps.width, fs)
+				var nl := sz.y / maxf(steps.font.get_height(fs), 1.0)
+				var hgt := (sz.y + steps.line_spacing * maxf(nl - 1.0, 0.0)) * steps.pixel_size
+				if hgt <= room:
+					break
+				fs -= 2
+			steps.font_size = fs
 
 
 # ---------------------------------------------------------------- 홀 (6단계)

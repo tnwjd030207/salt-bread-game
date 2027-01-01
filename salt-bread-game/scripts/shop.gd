@@ -1172,9 +1172,15 @@ func staff_skill(job: String) -> String:
 	return str(staff_skills.get(job, "beginner"))
 
 
-func skill_spec(job: String) -> Dictionary:
+func skill_spec(job: String, skill: String = "") -> Dictionary:
 	var skills: Dictionary = GameData.section("staff").get("skills", {})
-	return skills.get(staff_skill(job), skills.get("beginner", {}))
+	var sk := skill if skill != "" else staff_skill(job)
+	var spec: Dictionary = (skills.get(sk, skills.get("beginner", {})) as Dictionary).duplicate()
+	# 역할마다 숙련도 차이를 따로 정할 수 있다 (data staff.jobs.*.skill_override.숙련도)
+	var over: Variant = ((staff_jobs().get(job, {}) as Dictionary).get("skill_override", {}) as Dictionary).get(sk, {})
+	if over is Dictionary:
+		spec.merge(over, true)
+	return spec
 
 
 func skill_specs() -> Dictionary:
@@ -1190,7 +1196,7 @@ func skill_available(skill: String) -> bool:
 func wage_of(job: String, skill: String = "") -> int:
 	var s := skill if skill != "" else staff_skill(job)
 	var base := float((staff_jobs().get(job, {}) as Dictionary).get("wage", 0))
-	return int(roundf(base * float((skill_specs().get(s, {}) as Dictionary).get("wage_mult", 1.0)) / 1000.0) * 1000.0)
+	return int(roundf(base * float(skill_spec(job, s).get("wage_mult", 1.0)) / 1000.0) * 1000.0)
 
 
 ## 고용 (안 쓰던 일) 또는 다른 숙련도 사람으로 바꾸기 (다음 날 아침부터). 안 되면 이유, 되면 ""

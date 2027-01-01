@@ -483,16 +483,20 @@ func _build_staff() -> void:
 			var spec: Dictionary = skills[s]
 			var nm := str(spec.get("name", sk))
 			var wage := int(_shop.call("wage_of", key, sk))
+			# 일 속도 (초보 대비 몇 배 빠른지)
+			var sp := float((_shop.call("skill_spec", key, sk) as Dictionary).get("speed", 1.0))
+			var sp0 := float((_shop.call("skill_spec", key, "beginner") as Dictionary).get("speed", 1.0))
+			var spd := "보통 속도" if absf(sp - sp0) < 0.01 else "%.1f배 빠름" % (sp0 / maxf(sp, 0.05))
 			if not bool(_shop.call("skill_available", sk)):
 				_label(opts, "%s · 평판 %.1f부터" % [nm, float(spec.get("min_reputation", 0)) / 20.0], 15, Color("#9a9080"))
 				continue
 			if hired and pend != "" and sk == pend:
-				_label(opts, "%s · %s원 (내일부터)" % [nm, Props.money_text(wage)], 15, Color("#2f6a3e"))
+				_label(opts, "%s · %s원 · %s (내일부터)" % [nm, Props.money_text(wage), spd], 15, Color("#2f6a3e"))
 				continue
 			if hired and pend == "" and sk == cur:
-				_label(opts, "%s · %s원 (지금)" % [nm, Props.money_text(wage)], 15, Color("#2f6a3e"))
+				_label(opts, "%s · %s원 · %s (지금)" % [nm, Props.money_text(wage), spd], 15, Color("#2f6a3e"))
 				continue
-			var text := " %s · %s원 " % [_ro(nm) + " 바꾸기" if hired else nm + " 고용", Props.money_text(wage)]
+			var text := " %s · %s원 · %s " % [_ro(nm) + " 바꾸기" if hired else nm + " 고용", Props.money_text(wage), spd]
 			if hired and pend != "" and sk == cur:
 				text = " 지금 사람(%s) 그대로 두기 " % nm
 			_button(opts, text, func() -> void:

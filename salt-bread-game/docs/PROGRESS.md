@@ -544,6 +544,15 @@
 - 확인 (자동): _test/t_round6 (청결·예약 열림·예약 반응·상한 빵 치우기·냉동·영수증), t_rules, t_plate, t_ui(1600×900·1024×600), t_street(시간 4개), t_ovenshot, tools/showcase_customers.gd, tools/showcase_bake.gd + 회귀 (t_reserve, t_reserve2, t_clean, t_early, t_price, t_door, t_grease, t_boxclick, t_spoil, t_staff2, t_resplan, t_carry12·r·l)
 - 확인 (직접): 게임에서 ① 홀 창밖 보기 ② 오븐 문 열고 지글거림 듣기·꺼내서 김 보기 ③ 재료 붓는 소리 비교 ④ 계산대 컴퓨터 발주 ⑤ 하루 마감 정산 ⑥ 손님 표정·몸짓
 
+### 2027-01-01 (13차 · 플레이 피드백) — 확인 전
+- [ ] 레시피 글씨가 종이 밖으로 나오던 것 (초코·치즈처럼 설명이 긴 레시피): 종이를 아래로 늘리고, 그래도 넘치면 설명 글씨를 줄여 종이 안에 맞춤. 오른쪽 여백도 넓힘
+- [ ] 강력분도 위로 올리면 천천히: 살짝 기울였을 때 20g/s → 약 4g/s (min_rate 3, flow_curve 2.2). 끝까지 기울이면 그대로 140g/s
+- [ ] 홀·주방 알바도 숙련도에 따라 빠르기·일당 차이를 크게 (data staff.jobs.*.skill_override)
+  - 홀: 초보 24,000원 보통 / 중급 36,000원 1.5배 / 숙련 50,000원 2.5배
+  - 주방: 초보 22,000원 보통 / 중급 35,000원 1.4배 / 숙련 51,000원 2.2배
+  - 알바 탭 버튼에 "N배 빠름" 표시
+- 자동 확인: _test/t_skillspeed, t_stafftab(stafftab.png), t_recipeshot (R=레시피 id)
+
 ### 2027-01-01 (12차 · 알바 개편 · 렉 줄이기) — 확인 전
 - [ ] 알바를 홀·주방·청소 셋으로 (data staff.jobs.*.tasks). 예전 저장의 계산·음료→홀, 계량·분할→주방 (숙련도는 높은 쪽)
   - 홀: 계산·포장 + 음료 (커피머신을 사면)

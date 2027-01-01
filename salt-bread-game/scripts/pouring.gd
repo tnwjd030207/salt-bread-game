@@ -72,7 +72,7 @@ func update_pour(item: Node3D, bowl: Node3D, ingredient_id: String, pour_offset:
 	var lip := float(info.get("flow_start", 0.35))
 	var flow := 0.0
 	if tilt_ratio > lip:
-		flow = pow((tilt_ratio - lip) / (1.0 - lip), 1.5)
+		flow = pow((tilt_ratio - lip) / (1.0 - lip), float(info.get("flow_curve", 1.5)))
 	var pour_point := item.global_transform * pour_offset
 	global_position = pour_point
 	_audio.kind = kind
