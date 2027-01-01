@@ -1,12 +1,11 @@
 {
-  "version": "2027.1.2.1",
+  "version": "2027.1.2.2",
   "engine": "4.7.2.stable",
   "pck": "game.pck",
-  "size": 7638148,
-  "sha256": "0625bcadfaecfd9e0afe57ebb213913ee11a8da1cead68f5f4e98b3cb83b4a38",
+  "size": 7639876,
+  "sha256": "e72ddbb5e843e33f992a379e003d48bdea9af6dffaa51ac0bbd0bad4ea1e18be",
   "notes": [
-    "PC 버전 멀티 서버 연결 안 되던 것·렉 고침 · 같이 하기 Esc 일시정지는 둘 다 멈춰요",
-    "Esc 창에 방 코드 복사 · 멀티 저울 영점·철판 떨림·길 막힘 고침",
-    "문 잠그고 정산할 때 한 번 더 확인"
+    "오븐 밑에 철판이 깔려 안 빠지던 것 고침",
+    "같이 하기: 밀대·물건 들고 다닐 때 버벅이던 것 고침"
   ]
 }
