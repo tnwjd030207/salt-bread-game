@@ -29,10 +29,10 @@
   },
 
   "multiplayer": {
-    "_note": "멀티 1단계 (2027-01-01). 중계 서버(server/relay.js)가 방 코드로 두 게임을 이어 메시지를 전달. server_url: 실제 서버 주소, local_url: 웹을 127.0.0.1 로 열었을 때. tick_hz: 초당 몇 번 모습을 보내는지. apron_color: 같이 하는 사람 앞치마",
+    "_note": "멀티 1단계 (2027-01-01). 중계 서버(server/relay.js)가 방 코드로 두 게임을 이어 메시지를 전달. server_url: 실제 서버 주소, local_url: 웹을 127.0.0.1 로 열었을 때. tick_hz: 초당 몇 번 모습을 보내는지. apron_color: 같이 하는 사람 앞치마, guest_spawn_offset: 들어온 사람이 방장 시작 자리에서 얼마나 옆에서 시작하는지 (m)",
     "server_url": "wss://ryu.io.kr/studio/salt-bread-relay/",
     "local_url": "ws://127.0.0.1:8790/",
-    "tick_hz": 10,
+    "tick_hz": 10, "guest_spawn_offset": [0.9, 0, 0],
     "apron_color": "#8a5a2b"
   },
   "ingredients": {

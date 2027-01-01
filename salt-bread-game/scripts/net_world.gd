@@ -40,6 +40,11 @@ var _dirt_nodes: Dictionary = {}  ## 얼룩 키 -> 얼룩
 var _got_world := false
 var _motion := Vector2.ZERO
 var _sel_sent := ""  ## 마지막으로 맞춘 레시피 선택
+var _other_hold: Dictionary = {}  ## 다른 사람 아바타 -> [[물건, 그 사람 눈 기준 위치]] (들고 걷는 게 부드럽게)
+var _pourers: Dictionary = {}  ## 붓는 사람 id -> 줄기 그리는 노드 (pouring.gd)
+const PouringScript := preload("res://scripts/pouring.gd")
+## 모니터·계산대 화면에 쓰는 가게 값 (들어온 사람 화면도 같게)
+const SHOP_VARS := ["prices", "price", "recipes_owned", "hired", "staff_skills", "pending_skills", "ads", "review_log", "bags", "bought_day"]
 
 
 func setup(s: Node, is_host: bool) -> void:
@@ -292,7 +297,10 @@ func host_tick() -> void:
 		w["dirt"] = dirt
 	# 가게 나머지 (냉동실·예약·재료·레시피 선택)
 	var extra := {"freezer": shop.get("freezer"), "res": shop.get("reservations"), "stock": shop.get("stock"),
-		"sel": GameData.selected_recipe, "pieces": GameData.recipe_pieces_by, "sres": GameData.selected_res, "owned": shop.get("owned")}
+		"sel": GameData.selected_recipe, "pieces": GameData.recipe_pieces_by, "sres": GameData.selected_res, "owned": shop.get("owned"),
+		"perm": NetScript.get_net(get_tree()).call("monitor_perm")}
+	for k in SHOP_VARS:
+		extra["v_" + k] = shop.get(k)
 	var eh := hash(extra)
 	if full or eh != _sent_extra:
 		_sent_extra = eh
@@ -305,23 +313,48 @@ func host_tick() -> void:
 		var stub: Node = _stubs[id]
 		if not is_instance_valid(p):
 			continue
-		var cam: Camera3D = p.get("camera")
-		var hold: Array = []
 		var held: Variant = p.get("held")
-		var carried: Array = []
-		if held != null and is_instance_valid(held):
-			carried.append(held)
-		for s in p.get("_stack"):
-			if is_instance_valid(s):
-				carried.append(s)
-		for c in carried:
-			hold.append([_assign_id(c), xf_to(cam.global_transform.affine_inverse() * (c as Node3D).global_transform)])
+		var hold: Array = hold_list(p)
 		var me := {"k": "me", "tn": stub.get("target_name"), "ta": stub.get("target_action"), "ro": stub.get("readout"),
 			"drag": p.call("net_dragging"), "held": held != null and is_instance_valid(held), "hold": hold}
 		var mh := hash(me)
 		if int(_me_sent.get(id, 0)) != mh:
 			_me_sent[id] = mh
 			net.call("send", me, int(id))
+
+
+## 이 사람이 든 물건들 [[id, 카메라 기준 위치]]
+func hold_list(p: Node) -> Array:
+	var out: Array = []
+	if p == null or not is_instance_valid(p):
+		return out
+	var cam: Camera3D = p.get("camera")
+	var carried: Array = []
+	var held: Variant = p.get("held")
+	if held != null and is_instance_valid(held):
+		carried.append(held)
+	for s in p.get("_stack"):
+		if is_instance_valid(s):
+			carried.append(s)
+	for c in carried:
+		out.append([_assign_id(c), xf_to(cam.global_transform.affine_inverse() * (c as Node3D).global_transform)])
+	return out
+
+
+## 지금 붓는 사람들 [[누구, 붓는 물건 id, 볼 id, 세기]] (방장 = 1, 친구 = 그 번호)
+func pour_list(me: Node) -> Array:
+	var out: Array = []
+	var who := {1: me}
+	for id in proxies:
+		who[id] = proxies[id]
+	for id in who:
+		var p: Node = who[id]
+		if p == null or not is_instance_valid(p) or p.get("_pour_bowl") == null or p.get("held") == null:
+			continue
+		var pr: Node = p.get("_pouring")
+		var f := float(pr.get("last_flow")) if pr != null else 0.0
+		out.append([id, _assign_id(p.get("held")), _assign_id(p.get("_pour_bowl")), snappedf(f, 0.01)])
+	return out
 
 
 func _class_of(it: Node) -> String:
@@ -498,6 +531,20 @@ func _apply_extra(ex: Dictionary) -> void:
 	shop.set("reservations", ex.get("res", []))
 	shop.set("stock", ex.get("stock", {}))
 	shop.set("owned", ex.get("owned", shop.get("owned")))
+	NetScript.get_net(get_tree()).set("guest_perm", str(ex.get("perm", "ask")))
+	for k in SHOP_VARS:
+		if ex.has("v_" + k):
+			var v: Variant = ex["v_" + k]
+			if k == "prices" and v is Dictionary:
+				var pr := {}
+				for kk in v:
+					pr[str(kk)] = int(v[kk])
+				v = pr
+			elif k == "price" or k == "bags":
+				v = int(v)
+			shop.set(k, v)
+	# 열린 모니터·계산대 화면을 새 값으로
+	get_tree().call_group("monitor_panel", "net_refresh")
 	GameData.selected_recipe = str(ex.get("sel", ""))
 	var rp: Variant = ex.get("pieces", {})
 	if rp is Dictionary:
@@ -543,6 +590,35 @@ func guest_me(d: Dictionary) -> void:
 				(pl as PhysicsBody3D).remove_collision_exception_with(o)
 
 
+## 들어온 사람: 다른 사람이 든 물건은 그 사람 아바타의 눈에 붙여서 (10번/초 위치보다 부드럽게)
+func set_other_hold(avatar: Node, list: Array) -> void:
+	var arr: Array = []
+	for h in list:
+		var n := node_of(str(h[0]))
+		if n != null:
+			arr.append([n, xf_from(h[1])])
+	_other_hold[avatar] = arr
+
+
+## 들어온 사람: 붓는 줄기·가루·소리 (나와 다른 사람 모두)
+func apply_pours(list: Array) -> void:
+	var seen := {}
+	for e in list:
+		var who := int(e[0])
+		seen[who] = true
+		if not _pourers.has(who):
+			var pn := PouringScript.new()
+			add_child(pn)
+			_pourers[who] = pn
+		var src := node_of(str(e[1]))
+		var bowl := node_of(str(e[2]))
+		if src != null:
+			_pourers[who].call("show_remote", src, bowl, str(src.get("ingredient")), src.get("pour_offset"), float(e[3]))
+	for who in _pourers:
+		if not seen.has(who):
+			_pourers[who].call("stop")
+
+
 func queue_motion(rel: Vector2) -> void:
 	_motion += rel
 
@@ -562,6 +638,14 @@ func _process(delta: float) -> void:
 			(n as Node3D).global_transform = goal
 		else:
 			(n as Node3D).global_transform = cur.interpolate_with(goal, k)
+	for av in _other_hold.keys():
+		if not is_instance_valid(av):
+			_other_hold.erase(av)
+			continue
+		var eye: Transform3D = av.call("eye_transform")
+		for h in _other_hold[av]:
+			if is_instance_valid(h[0]):
+				(h[0] as Node3D).global_transform = eye * (h[1] as Transform3D)
 	var pl := main.get_node_or_null("Player")
 	if pl != null and not _holding.is_empty():
 		var cam: Camera3D = pl.get("camera")

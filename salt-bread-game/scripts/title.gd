@@ -449,6 +449,7 @@ func _nick() -> String:
 		n = "제빵사%d" % (randi() % 90 + 10)
 		_nick_edit.text = n
 	var cf := ConfigFile.new()
+	cf.load(NICK_PATH)  # 다른 설정(모니터 규칙)은 그대로 두고
 	cf.set_value("multi", "nickname", n)
 	cf.save(NICK_PATH)
 	return n

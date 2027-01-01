@@ -17,6 +17,9 @@ func _ready() -> void:
 	unique_look = false
 	look_override = {"hair": 0}  # 모자를 쓰니 짧은 머리로
 	super._ready()
+	# 보이기만 하는 모습: 부딪히지 않음 (위치가 조금 늦게 와서 서로 밀어내지 않게, 방장 화면의 보이지 않는 손 시선도 안 가림)
+	collision_layer = 0
+	collision_mask = 0
 	_state = "player"
 	visible = false  # 첫 위치를 받기 전엔 안 보임
 	set_meta("fixture_name", "%s (같이 하는 사람)" % nick)
@@ -74,6 +77,8 @@ func apply_player(d: Dictionary) -> void:
 	# 플레이어 시선은 -Z, 몸은 +Z 가 앞 → 반 바퀴
 	_net_yaw = float(d.get("y", 0.0)) + PI
 	_pitch = float(d.get("pitch", 0.0))
+	_eye = float(d.get("eye", _eye))
+	act = str(d.get("act", ""))
 	if not _net_has:
 		_net_has = true
 		visible = true
@@ -89,10 +94,33 @@ func apply_player(d: Dictionary) -> void:
 		_name_tag.text = nm
 
 
+var act := ""  ## 지금 하는 일: pour(붓기) / shape(밀기·말기) / wipe(닦기) / "" (팔 움직임)
+var _eye := 1.62
+var _pitch_s := 0.0
+var _act_t := 0.0
+
+
+## 이 사람 눈(카메라) 자리·방향 (부드럽게 따라간 몸 기준). 든 물건을 여기에 붙여 보여 줌
+func eye_transform() -> Transform3D:
+	var yaw := rotation.y - PI
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, _pitch_s)
+	return Transform3D(b, global_position + Vector3.UP * _eye)
+
+
 func _puppet_process(delta: float) -> void:
 	super._puppet_process(delta)
-	# 든 물건이 있으면 한 팔을 앞으로, 고개는 보는 쪽으로
-	if _held_box != null and _held_box.visible and _arms.size() > 1:
-		_arms[1].rotation.x = lerpf(_arms[1].rotation.x, -1.2, clampf(delta * 10.0, 0.0, 1.0))
+	_pitch_s = lerpf(_pitch_s, _pitch, clampf(delta * 8.0, 0.0, 1.0))
+	_act_t += delta
+	# 든 물건이 있으면 두 팔을 앞으로, 일하는 중이면 팔을 움직임, 고개는 보는 쪽으로
+	var holding := _held_tag != null and _held_tag.visible
+	var k := clampf(delta * 10.0, 0.0, 1.0)
+	if holding or act != "":  # 빈손이면 걷는 팔 흔들기 그대로
+		for i in _arms.size():
+			var goal := -1.2 + _pitch_s * 0.5
+			match act:
+				"pour": goal += 0.25 if i == 1 else 0.0
+				"shape": goal += sin(_act_t * 7.0 + float(i) * PI) * 0.25
+				"wipe": goal += sin(_act_t * 9.0 + float(i) * PI) * 0.2
+			_arms[i].rotation.x = lerpf(_arms[i].rotation.x, goal, k)
 	if _head != null:
 		_head.rotation.x = lerpf(_head.rotation.x, -_pitch * 0.6, clampf(delta * 8.0, 0.0, 1.0))

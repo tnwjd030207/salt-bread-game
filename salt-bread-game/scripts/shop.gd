@@ -655,7 +655,7 @@ func _load_or_new() -> void:
 func _show_morning_news() -> void:
 	if net_guest:
 		var host := str(get_tree().root.get_node("Net").get("host_name"))
-		_toast("%s 님의 가게에 들어왔어요 · %d일차\n손님·돈·시간은 방장 화면을 따라가요. 반죽·빵 같은 물건은 아직 각자 화면에만 있어요" % [host, day], 8.0)
+		_toast("%s 님의 가게에 들어왔어요 · %d일차\n가게의 물건·기구는 같이 써요. 같은 물건은 먼저 잡은 사람이 가져가요. 모니터는 방장이 정한 대로 (허락 받기 등)" % [host, day], 8.0)
 		return
 	if bankrupt:
 		_settlement = SettlementScript.new()

@@ -17,6 +17,9 @@ var _msg: Label
 var _tab_buttons: Dictionary = {}
 var _footer: VBoxContainer  ## 스크롤 밖 아래에 늘 보이는 줄 (발주 합계)
 var _cart: Dictionary = {}  ## 발주 장바구니: 재료 id(또는 "bags") -> 봉 수
+var _guest := false  ## 멀티로 들어온 사람: 바꾸는 일은 방장에게 보내서 (모니터는 방장 승인)
+var _perm_row: HBoxContainer
+const NetScript := preload("res://scripts/net.gd")
 
 
 func _ready() -> void:
@@ -25,17 +28,14 @@ func _ready() -> void:
 	add_to_group("modal")
 	add_to_group("monitor_panel")
 	_shop = get_tree().get_first_node_in_group("shop")
-	if _shop != null and bool(_shop.get("net_guest")):
-		# 멀티로 들어온 사람: 돈이 드는 일·가격은 방장 화면에서 (1단계)
-		_shop.call("_toast", "사기·알바·광고·예약·가격은 방장 화면에서 해요 (멀티 1단계)", 4.0)
-		remove_from_group("modal")
-		queue_free.call_deferred()
-		return
+	_guest = _shop != null and bool(_shop.get("net_guest"))
 	var scene := get_tree().current_scene
 	var player := scene.get_node_or_null("Player") if scene != null else null
 	if player != null and player.has_method("cancel_actions"):
 		player.call("cancel_actions")
-	get_tree().paused = true
+	# 멀티 중엔 게임을 멈추지 않음 (다른 사람은 계속 일함)
+	if not NetScript.active(get_tree()):
+		get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 	var hud := get_tree().get_first_node_in_group("hud")
@@ -87,6 +87,11 @@ func _ready() -> void:
 	outer.add_child(HSeparator.new())
 
 	_msg = _label(outer, "", 16, UI.WARN)
+	if mode == "monitor" and NetScript.active(get_tree()):
+		_perm_row = HBoxContainer.new()
+		_perm_row.add_theme_constant_override("separation", 8)
+		outer.add_child(_perm_row)
+		_build_perm()
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -113,7 +118,8 @@ func _input(event: InputEvent) -> void:
 
 func _close() -> void:
 	remove_from_group("modal")
-	get_tree().paused = false
+	if get_tree().get_first_node_in_group("modal") == null:
+		get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	queue_free()
 
@@ -212,12 +218,12 @@ func _reserve_row(rd: Dictionary) -> void:
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if status == "new":
 		_button(h, " 수락 ", func() -> void:
-			var why := str(_shop.call("answer_reservation", id, true))
-			_show("reserve")
-			_msg.text = why if why != "" else "수락했어요. 내일 아침 예약 선반에 상자가 놓여요")
+			_do([["answer_reservation", [id, true]]], "예약 수락: %s" % str(rd.get("name", "")), func(r: Array) -> void:
+				var why := str(r[0])
+				_show("reserve")
+				_msg.text = why if why != "" else "수락했어요. 내일 아침 예약 선반에 상자가 놓여요"))
 		_button(h, " 거절 ", func() -> void:
-			_shop.call("answer_reservation", id, false)
-			_show("reserve"))
+			_do([["answer_reservation", [id, false]]], "예약 거절: %s" % str(rd.get("name", "")), func(_r: Array) -> void: _show("reserve")))
 
 
 
@@ -243,9 +249,10 @@ func _build_ads() -> void:
 			continue
 		var key: String = kind
 		_button(h, " 광고하기 ", func() -> void:
-			var why := str(_shop.call("buy_ad", key))
-			_show("ads")
-			_msg.text = why if why != "" else "광고를 시작했어요")
+			_do([["buy_ad", [key]]], "광고: %s (%s원)" % [str(s.get("name", key)), Props.money_text(int(s.get("price", 0)))], func(r: Array) -> void:
+				var why := str(r[0])
+				_show("ads")
+				_msg.text = why if why != "" else "광고를 시작했어요"))
 
 
 # ---------------------------------------------------------------- 리뷰
@@ -316,11 +323,9 @@ func _build_price() -> void:
 		for d in [-500, -100, 100, 500]:
 			var step: int = d
 			_button(row, " %s%d " % ["+" if step > 0 else "", step], func() -> void:
-				_shop.call("set_price_for", kind, int(_shop.call("price_for", kind)) + step)
-				_show("price"))
+				_do([["set_price_for", [kind, int(_shop.call("price_for", kind)) + step]]], "", func(_r: Array) -> void: _show("price")))
 		_button(row, " 기본값 ", func() -> void:
-			_shop.call("set_price_for", kind, base)
-			_show("price"))
+			_do([["set_price_for", [kind, base]]], "", func(_r: Array) -> void: _show("price")))
 		var r := float(p) / maxf(float(base), 1.0)
 		var note := "기본 가격이에요"
 		if r > 1.2:
@@ -427,20 +432,22 @@ func _cart_buy() -> void:
 		_msg.text = "돈이 모자라요"
 		return
 	var done := PackedStringArray()
+	var calls: Array = []
 	for id in _cart.keys():
 		var n := int(_cart[id])
 		if n <= 0:
 			continue
 		if id == "bags":
 			for k in n:
-				_shop.call("buy_bags")
+				calls.append(["buy_bags", []])
 		else:
-			_shop.call("buy", id, n)
+			calls.append(["buy", [id, n]])
 		done.append("%s %d" % ["봉투" if id == "bags" else str((GameData.section("ingredients").get(id, {}) as Dictionary).get("name", id)), n])
 	_cart.clear()
-	_show("order")
-	_msg.text = "주문했어요: " + ", ".join(done)
-	_msg.add_theme_color_override("font_color", UI.PLUS)
+	_do(calls, "", func(_r: Array) -> void:
+		_show("order")
+		_msg.text = "주문했어요: " + ", ".join(done)
+		_msg.add_theme_color_override("font_color", UI.PLUS))
 
 
 # ---------------------------------------------------------------- 알바 (모니터)
@@ -477,9 +484,9 @@ func _build_staff() -> void:
 			continue
 		if hired:
 			_button(h, " 내보내기 ", func() -> void:
-				_shop.call("set_hired", key, false)
-				_show("staff")
-				_msg.text = "내보냈어요")
+				_do([["set_hired", [key, false]]], "알바 내보내기: %s" % str(j.get("name", key)), func(_r: Array) -> void:
+					_show("staff")
+					_msg.text = "내보냈어요"))
 		# 숙련도별 지원자
 		var opts := HBoxContainer.new()
 		opts.add_theme_constant_override("separation", 8)
@@ -506,14 +513,15 @@ func _build_staff() -> void:
 			if hired and pend != "" and sk == cur:
 				text = " 지금 사람(%s) 그대로 두기 " % nm
 			_button(opts, text, func() -> void:
-				var why := str(_shop.call("hire", key, sk))
-				_show("staff")
-				if why != "":
-					_msg.text = why
-				elif hired and not fresh:
-					_msg.text = "내일 아침부터 %s 알바로 바뀌어요" % nm
-				else:
-					_msg.text = "%s 알바를 고용했어요. 내일 아침부터 와요" % nm)
+				_do([["hire", [key, sk]]], "알바: %s %s (일당 %s원)" % [str(j.get("name", key)), nm, Props.money_text(wage)], func(r: Array) -> void:
+					var why := str(r[0])
+					_show("staff")
+					if why != "":
+						_msg.text = why
+					elif hired and not fresh:
+						_msg.text = "내일 아침부터 %s 알바로 바뀌어요" % nm
+					else:
+						_msg.text = "%s 알바를 고용했어요. 내일 아침부터 와요" % nm))
 
 
 ## "초보로" / "중급으로" (받침 있으면 으로, ㄹ받침·받침 없으면 로)
@@ -560,7 +568,83 @@ func _build_recipes() -> void:
 		tag.add_theme_stylebox_override("normal", sb)
 		var price := int(_shop.call("recipe_price", rid))
 		var b := _button(h, " 사기 · %s원 " % Props.money_text(price), func() -> void:
-			var why := str(_shop.call("buy_recipe", rid))
-			_show("recipe")
-			_msg.text = why if why != "" else "%s 레시피를 샀어요. 벽 레시피 종이에서 골라 만들어요" % name_text)
+			_do([["buy_recipe", [rid]]], "", func(r: Array) -> void:
+				var why := str(r[0])
+				_show("recipe")
+				_msg.text = why if why != "" else "%s 레시피를 샀어요. 벽 레시피 종이에서 골라 만들어요" % name_text))
 		b.disabled = int(_shop.get("money")) < price
+
+
+# ---------------------------------------------------------------- 멀티: 같이 쓰기
+
+## 가게를 바꾸는 일 (사기·가격·알바·광고·예약). 방장·혼자면 바로, 들어온 사람이면 방장 화면에서 (모니터는 방장 승인)
+## calls = [[메서드, [인자...]], ...], desc = 방장에게 보여 줄 설명 (모니터), done(결과 배열)
+func _do(calls: Array, desc: String, done: Callable) -> void:
+	if not _guest:
+		var out: Array = []
+		for c in calls:
+			out.append(_shop.callv(str(c[0]), c[1]))
+		done.call(out)
+		return
+	var sync := get_tree().current_scene.get_node_or_null("NetSync")
+	if sync == null:
+		return
+	_msg.add_theme_color_override("font_color", UI.WARN)
+	var asks := mode == "monitor" and str(NetScript.get_net(get_tree()).call("monitor_perm")) == "ask"
+	_msg.text = "방장에게 보냈어요 · 방장이 허락하면 돼요" if asks else "보내는 중…"
+	sync.call("request_shop", calls, desc if desc != "" else _desc_of(calls), mode, func(ok: bool, res: Array, why: String) -> void:
+		if not is_instance_valid(self) or not is_inside_tree():
+			return
+		if ok:
+			done.call(res)
+		else:
+			_show(_tab)
+			_msg.text = why)
+
+
+func _desc_of(calls: Array) -> String:
+	var parts := PackedStringArray()
+	for c in calls:
+		parts.append(str(c[0]))
+	return ", ".join(parts)
+
+
+## 방장 모니터 맨 위: 들어온 사람이 모니터를 쓸 때 어떻게 할지 고르기 (들어온 사람에겐 지금 규칙만 보임)
+func _build_perm() -> void:
+	for c in _perm_row.get_children():
+		c.queue_free()
+	var net := NetScript.get_net(get_tree())
+	var cur := str(net.call("monitor_perm"))
+	var names := {"ask": "방장 허락 받기", "allow": "바로 쓰기", "view": "보기만"}
+	if _guest:
+		_label(_perm_row, "같이 하기 · 모니터 사용: %s (방장이 정해요)" % str(names.get(cur, cur)), 15, UI.MUTED)
+		return
+	_label(_perm_row, "같이 하는 사람이 모니터를 쓰면:", 15, UI.MUTED)
+	for k in ["ask", "allow", "view"]:
+		var key: String = k
+		var b := _button(_perm_row, " %s " % str(names[key]), func() -> void:
+			net.call("set_monitor_perm", key)
+			_build_perm())
+		UI.tab_button(b, key == cur)
+
+
+var _refresh_want := false
+var _refresh_t := 0.0
+
+
+## 다른 사람이 가게를 바꿨을 때 (멀티): 지금 탭을 새 값으로 다시 그림 (너무 자주는 안 함, 안내 글은 그대로)
+func net_refresh() -> void:
+	_refresh_want = true
+
+
+func _process(delta: float) -> void:
+	_refresh_t -= delta
+	if not _refresh_want or _refresh_t > 0.0 or _body == null:
+		return
+	_refresh_want = false
+	_refresh_t = 0.8
+	var keep := _msg.text
+	var col: Color = _msg.get_theme_color("font_color")
+	_show(_tab)
+	_msg.text = keep
+	_msg.add_theme_color_override("font_color", col)

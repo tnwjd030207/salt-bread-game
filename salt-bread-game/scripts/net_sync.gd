@@ -9,6 +9,7 @@ const CustomerScript := preload("res://scripts/customer.gd")
 const RemoteScript := preload("res://scripts/remote_player.gd")
 const WorldScript := preload("res://scripts/net_world.gd")
 const PickerScript := preload("res://scripts/freezer_picker.gd")
+const PanelScript := preload("res://scripts/monitor_panel.gd")
 
 var net: Node
 var shop: Node
@@ -44,6 +45,8 @@ func _ready() -> void:
 	if not is_host() and player != null:
 		player.set("net_mode", "guest")
 		player.set("net_sync", self)
+		# 방장과 같은 자리에 서지 않게 옆에서 시작
+		(player as Node3D).global_position += GameData.vec3(spec().get("guest_spawn_offset"), Vector3(0.9, 0, 0))
 	if is_host():
 		# 날이 바뀌어 장면을 새로 만들었으면, 들어와 있는 사람들도 새 날로
 		for id in net.get("peers"):
@@ -132,6 +135,10 @@ func _toast(text: String, sec: float = 4.0) -> void:
 # ---------------------------------------------------------------- 주고받기
 
 func _process(delta: float) -> void:
+	# 같이 할 땐 창을 열어도 게임을 멈추지 않음 (다른 사람은 계속 일함). 하루 정산 화면만 예외
+	if get_tree().paused and get_tree().get_first_node_in_group("settlement") == null and bool(net.call("is_open")):
+		get_tree().paused = false
+	_approval_tick(delta)
 	if not bool(net.call("is_open")):
 		return
 	_tick -= delta
@@ -170,8 +177,26 @@ func _player_state() -> Dictionary:
 	var held_name := ""
 	if held != null and is_instance_valid(held):
 		held_name = str(held.get("display_name")) if str(held.get("display_name")) != "" else str(held.get_meta("fixture_name", ""))
-	return {"p": [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)], "y": snappedf(player.rotation.y, 0.01),
-		"pitch": snappedf(cam.rotation.x, 0.01) if cam != null else 0.0, "held": held_name, "name": str(net.get("nickname"))}
+	var d := {"p": [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)], "y": snappedf(player.rotation.y, 0.01),
+		"pitch": snappedf(cam.rotation.x, 0.01) if cam != null else 0.0, "held": held_name, "name": str(net.get("nickname")),
+		"eye": snappedf(cam.position.y, 0.01) if cam != null else 1.62}
+	if is_host():
+		d["act"] = act_of(player)
+		d["hold"] = world.call("hold_list", player)
+	return d
+
+
+## 지금 하는 일 (아바타 팔 움직임): pour / shape / wipe / ""
+static func act_of(p: Node) -> String:
+	if p == null or not is_instance_valid(p):
+		return ""
+	if p.get("_pour_bowl") != null:
+		return "pour"
+	if p.get("_shape_dough") != null:
+		return "shape"
+	if p.get("_wipe") != null:
+		return "wipe"
+	return ""
 
 
 func _send_host_state() -> void:
@@ -195,7 +220,7 @@ func _send_host_state() -> void:
 	var sh := {"day": shop.get("day"), "phase": shop.get("phase"), "pt": snappedf(float(shop.get("phase_time")), 0.1),
 		"open": shop.get("is_open"), "money": shop.get("money"), "rep": snappedf(float(shop.get("reputation")), 0.01),
 		"sold": shop.get("sold_today"), "rev": shop.get("revenue_today"), "bags": shop.get("bags"), "sk": shop.get("sold_kinds")}
-	net.call("send", {"k": "st", "pl": _player_state(), "sh": sh, "cu": cust, "lk": looks, "sf": staff})
+	net.call("send", {"k": "st", "pl": _player_state(), "sh": sh, "cu": cust, "lk": looks, "sf": staff, "po": world.call("pour_list", player)})
 	if str(shop.get("phase")) == "settle" and not _settle_sent:
 		_settle_sent = true
 		net.call("send", {"k": "settle"})
@@ -260,7 +285,17 @@ func _on_message(from: int, d: Dictionary) -> void:
 				if hand is Node and is_instance_valid(hand):
 					var h: Variant = (hand as Node).get("held")
 					pl["held"] = str(h.get("display_name")) if h != null and is_instance_valid(h) else ""
+					pl["act"] = act_of(hand)
 				_avatars[from].call("apply_player", pl)
+		"shop_req":
+			if is_host():
+				_on_shop_req(from, d)
+		"shop_res":
+			if not is_host():
+				var cb: Variant = _req_cbs.get(int(d.get("id", 0)))
+				_req_cbs.erase(int(d.get("id", 0)))
+				if cb is Callable and (cb as Callable).is_valid():
+					(cb as Callable).call(bool(d.get("ok", false)), d.get("res", []), str(d.get("why", "")))
 		"act":
 			if is_host():
 				world.call("host_act", from, d.get("ev", {}))
@@ -280,6 +315,11 @@ func _on_message(from: int, d: Dictionary) -> void:
 				var hud2 := get_tree().get_first_node_in_group("hud")
 				if hud2 != null:
 					hud2.call("show_recipe", str(d.get("id", "")))
+		"open_panel":
+			if not is_host() and get_tree().get_first_node_in_group("monitor_panel") == null:
+				var pn := PanelScript.new()
+				pn.set("mode", str(d.get("mode", "monitor")))
+				get_parent().add_child(pn)
 		"freezer_picker":
 			if not is_host():
 				var fz := get_parent().get_node_or_null("freezer/Logic")
@@ -306,6 +346,8 @@ func _on_message(from: int, d: Dictionary) -> void:
 func _apply_host_state(d: Dictionary) -> void:
 	if _avatars.has(1):
 		_avatars[1].call("apply_player", d.get("pl", {}))
+		world.call("set_other_hold", _avatars[1], (d.get("pl", {}) as Dictionary).get("hold", []))
+	world.call("apply_pours", d.get("po", []))
 	var sh: Dictionary = d.get("sh", {})
 	if not sh.is_empty():
 		shop.call("apply_net_state", sh)
@@ -362,3 +404,163 @@ func _add_avatar(id: int, nick: String) -> void:
 	a.nick = nick
 	get_parent().add_child(a)
 	_avatars[id] = a
+
+
+# ---------------------------------------------------------------- 계산대 컴퓨터·모니터 같이 쓰기
+
+const POS_CALLS := ["set_price_for", "buy", "buy_bags", "buy_recipe"]
+const MONITOR_CALLS := ["answer_reservation", "buy_ad", "set_hired", "hire"]
+var _req_seq := 0
+var _req_cbs: Dictionary = {}  ## 들어온 사람: 요청 번호 -> 답을 받으면 부를 것
+var _approvals: Array = []  ## 방장: 허락을 기다리는 요청 [{from, d, t}]
+var _appr_box: PanelContainer
+var _appr_label: Label
+
+
+## 들어온 사람: 가게를 바꾸는 일을 방장에게 부탁 (monitor_panel.gd _do)
+func request_shop(calls: Array, desc: String, mode: String, cb: Callable) -> void:
+	_req_seq += 1
+	_req_cbs[_req_seq] = cb
+	net.call("send", {"k": "shop_req", "id": _req_seq, "calls": calls, "desc": desc, "mode": mode}, 1)
+
+
+func _on_shop_req(from: int, d: Dictionary) -> void:
+	var calls: Array = d.get("calls", [])
+	var needs_ok := false
+	for c in calls:
+		var m := str((c as Array)[0]) if c is Array and (c as Array).size() == 2 else ""
+		if m in MONITOR_CALLS:
+			needs_ok = true
+		elif not (m in POS_CALLS):
+			_reply(from, d, false, [], "할 수 없는 일이에요")
+			return
+	if not needs_ok:
+		_run_shop(from, d)
+		return
+	match str(net.call("monitor_perm")):
+		"allow":
+			_run_shop(from, d)
+		"view":
+			_reply(from, d, false, [], "방장이 모니터를 '보기만'으로 해 두었어요")
+		_:
+			_approvals.append({"from": from, "d": d, "t": 30.0})
+			_refresh_approval()
+
+
+func _run_shop(from: int, d: Dictionary) -> void:
+	var out: Array = []
+	var tree := get_tree()
+	var stub: Variant = (world.get("_stubs") as Dictionary).get(from)
+	if stub is Node:
+		tree.set_meta("net_acting_hud", stub)  # 가게 알림은 부탁한 사람 화면에
+	for c in d.get("calls", []):
+		var args: Array = ((c as Array)[1] as Array).duplicate()
+		# 숫자는 JSON 을 거치며 실수가 되므로 정수로 (개수·가격·예약 번호)
+		for i in args.size():
+			if args[i] is float and is_equal_approx(args[i], roundf(args[i])):
+				args[i] = int(args[i])
+		out.append(shop.callv(str((c as Array)[0]), args))
+	if tree.has_meta("net_acting_hud"):
+		tree.remove_meta("net_acting_hud")
+	# 바뀐 가게 상태를 먼저 보내고 답을 보냄 (답을 받은 화면이 새 값으로 다시 그려지게)
+	_send_host_state()
+	world.set("_sent_extra", 0)
+	world.call("host_tick")
+	_reply(from, d, true, out, "")
+	get_tree().call_group("monitor_panel", "net_refresh")  # 방장이 같은 화면을 보고 있으면 새 값으로
+	var nick := str((net.get("peers") as Dictionary).get(from, "친구"))
+	var desc := str(d.get("desc", ""))
+	if desc != "" and str(d.get("mode", "")) == "monitor":
+		_toast("%s 님이 모니터에서 했어요: %s" % [nick, desc], 4.0)
+
+
+func _reply(to: int, d: Dictionary, ok: bool, res: Array, why: String) -> void:
+	var clean: Array = []
+	for r in res:
+		clean.append(r if (r is String or r is bool or r is int or r is float or r == null) else str(r))
+	net.call("send", {"k": "shop_res", "id": int(d.get("id", 0)), "ok": ok, "res": clean, "why": why}, to)
+
+
+func _build_approval() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 12  # 모니터 창보다 위
+	add_child(layer)
+	_appr_box = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#2b2420")
+	sb.border_color = Color("#e8782a")
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(12)
+	sb.set_content_margin_all(14)
+	_appr_box.add_theme_stylebox_override("panel", sb)
+	_appr_box.anchor_left = 0.5
+	_appr_box.anchor_right = 0.5
+	_appr_box.offset_left = -300
+	_appr_box.offset_right = 300
+	_appr_box.offset_top = 90
+	_appr_box.visible = false
+	layer.add_child(_appr_box)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_appr_box.add_child(v)
+	_appr_label = Label.new()
+	_appr_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_appr_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_appr_label.add_theme_font_size_override("font_size", 20)
+	_appr_label.add_theme_color_override("font_color", Color("#fff6dc"))
+	v.add_child(_appr_label)
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 16)
+	v.add_child(h)
+	var yes := Button.new()
+	yes.text = "  허락 (Y)  "
+	yes.pressed.connect(func() -> void: _answer_approval(true))
+	h.add_child(yes)
+	var no := Button.new()
+	no.text = "  거절 (N)  "
+	no.pressed.connect(func() -> void: _answer_approval(false))
+	h.add_child(no)
+
+
+func _refresh_approval() -> void:
+	if _appr_box == null:
+		_build_approval()
+	_appr_box.visible = not _approvals.is_empty()
+	if _approvals.is_empty():
+		return
+	var a: Dictionary = _approvals[0]
+	var nick := str((net.get("peers") as Dictionary).get(int(a["from"]), "친구"))
+	var more := " (기다리는 부탁 %d개 더)" % (_approvals.size() - 1) if _approvals.size() > 1 else ""
+	_appr_label.text = "%s 님이 모니터에서 하려고 해요\n%s%s\n\n키보드 Y 허락 · N 거절 (모니터 맨 위에서 '바로 쓰기'·'보기만'으로 바꿀 수 있어요)" % [nick, str((a["d"] as Dictionary).get("desc", "")), more]
+
+
+func _answer_approval(ok: bool) -> void:
+	if _approvals.is_empty():
+		return
+	var a: Dictionary = _approvals.pop_front()
+	if ok:
+		_run_shop(int(a["from"]), a["d"])
+	else:
+		_reply(int(a["from"]), a["d"], false, [], "방장이 거절했어요")
+	_refresh_approval()
+
+
+func _approval_tick(delta: float) -> void:
+	if _approvals.is_empty():
+		return
+	var a: Dictionary = _approvals[0]
+	a["t"] = float(a["t"]) - delta
+	if float(a["t"]) <= 0.0:
+		_approvals.pop_front()
+		_reply(int(a["from"]), a["d"], false, [], "방장이 답하지 않았어요 (30초)")
+		_refresh_approval()
+
+
+func _input(event: InputEvent) -> void:
+	if _approvals.is_empty() or not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var key := (event as InputEventKey).keycode
+	if key == KEY_Y or key == KEY_N:
+		get_viewport().set_input_as_handled()
+		_answer_approval(key == KEY_Y)

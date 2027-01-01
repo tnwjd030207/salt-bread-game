@@ -62,6 +62,16 @@ static func acting_player(tree: SceneTree) -> Node:
 	return tree.current_scene.get_node_or_null("Player") if tree.current_scene != null else null
 
 
+## 친구 동작을 대신 하는 중이면 그 사람 화면에 창(계산대 컴퓨터 pos / 모니터 monitor)을 띄우게 하고 true
+static func open_remote_panel(tree: SceneTree, mode: String) -> bool:
+	if not tree.has_meta("net_acting_hud"):
+		return false
+	var h: Variant = tree.get_meta("net_acting_hud")
+	if h is Node and is_instance_valid(h):
+		(h as Node).get("sync").call("send_to_guest", int((h as Node).get("peer_id")), {"k": "open_panel", "mode": mode})
+	return true
+
+
 ## 친구 동작을 대신 하는 중인지 (창을 방장 화면에 띄우면 안 될 때)
 static func acting_remote(tree: SceneTree) -> bool:
 	return tree.has_meta("net_acting_player")
@@ -125,6 +135,29 @@ func _start(first: Dictionary, nick: String) -> void:
 
 func is_open() -> bool:
 	return _ws != null and _state == WebSocketPeer.STATE_OPEN and my_id != 0
+
+
+# ---------------------------------------------------------------- 모니터 같이 쓰기 규칙 (방장이 정함)
+
+const CFG_PATH := "user://multi.cfg"
+var guest_perm := "ask"  ## 들어온 사람: 방장이 보낸 지금 규칙
+
+
+## "ask" = 방장 허락 받기 / "allow" = 바로 쓰기 / "view" = 보기만
+func monitor_perm() -> String:
+	if role == "guest":
+		return guest_perm
+	var cf := ConfigFile.new()
+	if cf.load(CFG_PATH) == OK:
+		return str(cf.get_value("multi", "monitor_perm", "ask"))
+	return "ask"
+
+
+func set_monitor_perm(v: String) -> void:
+	var cf := ConfigFile.new()
+	cf.load(CFG_PATH)
+	cf.set_value("multi", "monitor_perm", v)
+	cf.save(CFG_PATH)
 
 
 ## 게임 메시지 보내기. to: 0 = 나 빼고 모두, 아니면 그 사람만

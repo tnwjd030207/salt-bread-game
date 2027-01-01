@@ -16,6 +16,7 @@ var _stream_mat: StandardMaterial3D
 var _dust: CPUParticles3D
 var _dust_mat: StandardMaterial3D
 var _audio: PourAudio
+var last_flow := 0.0  ## 멀티: 지금 나오는 세기 (다른 사람 화면에 같은 줄기를 그리려고)
 
 
 func _ready() -> void:
@@ -79,6 +80,7 @@ func update_pour(item: Node3D, bowl: Node3D, ingredient_id: String, pour_offset:
 	_audio.ingredient = ingredient_id
 	_audio.intensity = flow
 
+	last_flow = 0.0
 	if flow <= 0.0:
 		_show(false, kind)
 		return 0.0
@@ -157,6 +159,15 @@ func update_pour(item: Node3D, bowl: Node3D, ingredient_id: String, pour_offset:
 				_floor_spill_g = 0.0
 				preload("res://scripts/dirt.gd").floor_spot(get_tree(), pour_point, 0.7)
 
+	last_flow = flow
+	_draw(kind, info, pour_point, land_y, flow)
+	return grams
+
+
+
+
+## 줄기·가루 그리기 (update_pour 와 다른 사람 붓기 보여 주기가 같이 씀)
+func _draw(kind: String, info: Dictionary, pour_point: Vector3, land_y: float, flow: float) -> void:
 	var color := GameData.color(info.get("color"), Color.WHITE)
 	var fall := maxf(pour_point.y - land_y, 0.01)
 	match kind:
@@ -180,7 +191,27 @@ func update_pour(item: Node3D, bowl: Node3D, ingredient_id: String, pour_offset:
 			if absf(_dust.lifetime - life) > 0.08:
 				_dust.lifetime = life
 			_dust.emitting = true
-	return grams
+
+
+## 멀티: 다른 사람이 붓는 모습만 보여 줌 (양·재고는 방장 화면에서 계산). flow 0 이면 멈춤
+func show_remote(item: Node3D, bowl: Node3D, ingredient_id: String, pour_offset: Vector3, flow: float) -> void:
+	var info: Dictionary = GameData.section("ingredients").get(ingredient_id, {})
+	var kind := str(info.get("kind", "powder"))
+	_audio.kind = kind
+	_audio.ingredient = ingredient_id
+	_audio.intensity = flow
+	if flow <= 0.0 or item == null:
+		_show(false, kind)
+		return
+	var pour_point := item.global_transform * pour_offset
+	global_position = pour_point
+	var land_y := _floor_below(pour_point, item)
+	if bowl != null and bowl.has_method("surface_global"):
+		var local := bowl.to_local(pour_point)
+		var r: float = bowl.call("inner_radius_at", float(bowl.get("height")) * 0.5)
+		if Vector2(local.x, local.z).length() < r and local.y > 0.0:
+			land_y = (bowl.call("surface_global") as Vector3).y
+	_draw(kind, info, pour_point, land_y, flow)
 
 
 func stop() -> void:

@@ -17,9 +17,8 @@ func get_action(held: Object, _hit_pos: Vector3) -> String:
 func interact(held: Object, _hit_pos: Vector3) -> Dictionary:
 	if held != null:
 		return {}
-	if preload("res://scripts/net.gd").acting_remote(get_tree()):
-		hud_toast("모니터(사기·알바·광고·예약)는 방장 화면에서 해요")
-		return {}
+	if preload("res://scripts/net.gd").open_remote_panel(get_tree(), "monitor"):
+		return {}  # 같이 하는 사람 화면에 모니터 창 (바꾸는 일은 방장 규칙대로)
 	var p := PanelScript.new()
 	get_tree().current_scene.add_child(p)
 	return {}

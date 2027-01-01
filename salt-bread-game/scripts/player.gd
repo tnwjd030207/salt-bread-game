@@ -521,6 +521,9 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= _gravity * delta
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	# 멀티에선 창이 떠도 게임이 멈추지 않으니, 창이 떠 있는 동안은 걷지 않음
+	if hud != null and (hud.modal_open() or hud.blocks_input()):
+		input_dir = Vector2.ZERO
 	var dir := (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
 	_update_crouch(delta)
 	var speed := _f("walk_speed", 2.4) * lerpf(1.0, _f("crouch_speed_scale", 0.5), _crouch)
