@@ -1,11 +1,11 @@
 extends "res://scripts/customer.gd"
 ## 알바. 손님과 같은 몸에 앞치마를 두르고, 할 일이 생기면 그 자리까지 걸어가 손을 움직여 일하고 자기 자리로 돌아온다.
 ## 머리 위 글씨로 지금 하는 일을 보여 준다. 일은 할 거리가 있는 동안 계속 반복한다.
-##   cashier 계산·포장: 계산대 앞 손님을 계산하고, 기다리는 손님에게 봉투·접시를 싸서 건넴
-##   barista 음료: 커피머신에서 아메리카노를 내려 음료를 기다리는 손님에게 건넴
-##   measure 계량: 새벽에 빈 볼이 있으면 재료 선반에 다녀와 레시피대로 하나씩 계량해 넣음
-##   divide 분할: 작업대에 꺼낸 큰 반죽을 레시피 개수만큼 썰어 나눔
-##   clean 청소: 바닥에 떨어진 도구·재료는 주워서 제자리로, 떨어진 반죽·빵·봉투는 쓰레기통에
+## 역할은 셋 (data staff.jobs.*.tasks: 숙련도별로 하는 일, 앞에 있는 일부터 찾음)
+##   hall 홀: cashier 계산·포장 + barista 음료 (커피머신을 사면)
+##   kitchen 주방: 초보 measure 계량·knead 반죽 / 중급 + divide 분할 / 숙련 + display 빵 진열 (진열대가 비면 완성 빵 채움)
+##   clean 청소: pickup 떨어진 물건 제자리에·상한 빵 버리기, wipe 바닥·진열대·계산대·테이블 닦기
+##   (주방에서 쓴 기구·작업대·철판은 플레이어가 직접 청소)
 ## 플레이어와 부딪히지 않는다 (몸 충돌 없음). 걸을 길은 data staff.stations 의 점들로 잡는다.
 
 const BowlScript := preload("res://scripts/bowl_item.gd")
@@ -107,14 +107,33 @@ func _physics_process(delta: float) -> void:
 	if _idle_check > 0.0:
 		return
 	_idle_check = 0.4
-	match job:
-		"cashier": _plan_cashier()
-		"barista": _plan_barista()
-		"measure": _plan_measure()
-		"divide": _plan_divide()
-		"clean": _plan_clean()
+	for t in tasks():
+		match str(t):
+			"cashier": _plan_cashier()
+			"barista": _plan_barista()
+			"measure": _plan_measure()
+			"knead": _plan_knead()
+			"divide": _plan_divide()
+			"display": _plan_display()
+			"pickup": _plan_pickup()
+			"wipe": _plan_wipe()
+		if not _steps.is_empty():
+			break
 	if _steps.is_empty():
 		_set_status("대기 중")
+
+
+## 지금 숙련도로 하는 일 (필요한 기구가 없으면 뺌)
+func tasks() -> Array:
+	var by: Dictionary = _job_spec.get("tasks", {})
+	var out: Array = []
+	var needs: Dictionary = _job_spec.get("needs", {})
+	for t in (by.get(str(shop.call("staff_skill", job)), by.get("beginner", [])) as Array):
+		var need := str(needs.get(str(t), ""))
+		if need != "" and not bool(shop.call("owns", need)):
+			continue
+		out.append(str(t))
+	return out
 
 
 # ---------------------------------------------------------------- 순서대로 하기
@@ -151,7 +170,7 @@ func _run_step(delta: float) -> void:
 		"work":
 			if first:
 				# 숙련도가 높을수록 빨리 (분할은 숙련도별 시간을 따로 씀)
-				_step_t = float(s[1]) * (1.0 if job == "divide" else float(_skill().get("speed", 1.0)))
+				_step_t = float(s[1]) * (1.0 if str(s[2]) == "cut" else float(_skill().get("speed", 1.0)))
 				_anim = str(s[2])
 				_sound_t = 0.0
 			_step_t -= delta
@@ -172,6 +191,14 @@ func _run_step(delta: float) -> void:
 		"status":
 			_set_status(str(s[1]))
 			_next_step()
+		"until":  # 조건이 될 때까지 기다림 (s[2] 초 넘으면 그만): ["until", Callable, 최대 초, 동작]
+			if first:
+				_step_t = float(s[2])
+				_anim = str(s[3]) if s.size() > 3 else ""
+			_step_t -= delta
+			if bool((s[1] as Callable).call()) or _step_t <= 0.0:
+				_anim = ""
+				_next_step()
 		_:
 			_next_step()
 
@@ -620,10 +647,9 @@ func _big_piece() -> DoughScript:
 var _threw_spoiled := false
 
 
-func _plan_clean() -> void:
+func _plan_pickup() -> void:
 	var fallen := _fallen_items()
 	if fallen.is_empty():
-		_plan_wipe()
 		return
 	var item: RigidBody3D = fallen[0]
 	_target = item
@@ -735,8 +761,9 @@ func _fallen_items() -> Array:
 
 # ---------------------------------------------------------------- 청소 (테이블·바닥)
 
-## 떨어진 물건이 없으면: 먹고 간 홀 테이블을 행주로, 바닥 얼룩을 밀대 걸레로
+## 먹고 간 홀 테이블·진열대·계산대를 행주로, 바닥 얼룩을 밀대 걸레로 (주방 기구·작업대·철판은 안 함)
 func _plan_wipe() -> void:
+	var hosts: Array = _job_spec.get("wipe_hosts", ["display_case", "counter"])
 	var cl := GameData.section("cleaning")
 	var best: Node3D = null
 	var best_d := 1e9
@@ -745,15 +772,17 @@ func _plan_wipe() -> void:
 		if not is_instance_valid(d) or d.is_queued_for_deletion() or not bool(d.call("is_dirty")):
 			continue
 		var k := str(d.get("kind"))
-		if k != "table" and k != "floor":
+		var host := d.get_parent()
+		var hosted := host != null and hosts.has(str(host.name))
+		if k != "table" and k != "floor" and not hosted:
 			continue
-		var dist := d.global_position.distance_to(global_position) - (2.0 if k == "table" else 0.0)
+		var dist := d.global_position.distance_to(global_position) - (2.0 if k != "floor" else 0.0)
 		if dist < best_d:
 			best_d = dist
 			best = d
 	if best == null:
 		return
-	var is_table := str(best.get("kind")) == "table"
+	var is_table := str(best.get("kind")) != "floor"  # 테이블·진열대·계산대는 행주로
 	var spot := (best.get_parent() as Node3D).global_position if is_table else best.global_position
 	# 바닥 얼룩은 다 닦이면 없어지므로 약한 참조로 들고 있는다
 	var dref: WeakRef = weakref(best)
@@ -761,13 +790,13 @@ func _plan_wipe() -> void:
 	var tick := 0.25
 	var per := tick / maxf(sec * float(_skill().get("speed", 1.0)), 0.1)
 	_steps = [
-		["status", "테이블 닦으러 가는 중" if is_table else "바닥 닦으러 가는 중"],
+		["status", ("%s 닦으러 가는 중" % _host_name(best)) if is_table else "바닥 닦으러 가는 중"],
 		["do", func() -> bool:
 			_hold("cloth" if is_table else "mop")
 			return true],
 		["walk", _approach(spot, 0.62 if is_table else 0.45)],
 		["face", spot],
-		["status", "테이블 닦는 중" if is_table else "걸레질 중"],
+		["status", ("%s 닦는 중" % _host_name(best)) if is_table else "걸레질 중"],
 		["work", sec, "wipe" if is_table else "mop", func() -> void:
 			var dd: Object = dref.get_ref()
 			if dd != null:
@@ -780,3 +809,195 @@ func _plan_wipe() -> void:
 			return true],
 	]
 	_go_home()
+
+
+func _host_name(d: Node) -> String:
+	var host := d.get_parent()
+	if host == null:
+		return "테이블"
+	match str(host.name):
+		"display_case": return "진열대"
+		"counter": return "계산대"
+	return "테이블"
+
+
+# ---------------------------------------------------------------- 반죽 (주방)
+
+## 계량을 다 한 볼을 반죽기에 끼워 돌리고, 다 되면 꺼내서 제자리에
+func _plan_knead() -> void:
+	if str(shop.get("phase")) != "prep":
+		return
+	var mx := _mixer()
+	if mx == null or bool(mx.get("running")):
+		return
+	var seated: Variant = mx.get("bowl")
+	var bowl: BowlScript = null
+	if seated != null and is_instance_valid(seated) and _needs_knead(seated as BowlScript):
+		bowl = seated  # 이미 끼워져 있으면 켜기만
+	elif seated == null:
+		bowl = _measured_bowl()
+	if bowl == null:
+		return
+	_target = bowl
+	var mx_pos := (mx.get_parent() as Node3D).global_position
+	var sec := float(GameData.section("process").get("knead_seconds", 30.0))
+	_steps = []
+	if seated == null:
+		_steps.append_array([
+			["status", "볼을 반죽기로 옮기는 중"],
+			["walk", _approach(bowl.global_position, 0.55)],
+			["face", bowl.global_position],
+			["work", 0.6, "reach"],
+			["do", func() -> bool:
+				if not is_instance_valid(_target) or bool(_target.get("is_held")) or _target.get("holder") != null or mx.get("bowl") != null:
+					return false
+				_pick(_target as RigidBody3D)
+				return true],
+		])
+	_steps.append_array([
+		["walk", _approach(mx_pos, 0.62)],
+		["face", mx_pos],
+		["work", 0.6, "reach"],
+		["do", func() -> bool:
+			if _carried != null and is_instance_valid(_carried):
+				var b := _carried
+				_carried = null
+				b.collision_layer = _carried_layer
+				b.freeze = _carried_freeze
+				if mx.get("bowl") != null:
+					_carried = b
+					return false
+				mx.call("interact", b, Vector3.ZERO)
+			if mx.get("bowl") != _target:
+				return false
+			mx.call("_set_running", true)
+			return true],
+		["status", "반죽기 돌리는 중"],
+		["until", func() -> bool: return not is_instance_valid(_target) or float(_target.get("knead")) >= 1.0 or not bool(mx.get("running")), sec * 2.0 + 5.0, "brew"],
+		["do", func() -> bool:
+			if bool(mx.get("running")):
+				mx.call("_set_running", false)
+			if mx.get("bowl") != _target or not is_instance_valid(_target):
+				return false
+			var b := _target as BowlScript
+			mx.set("bowl", null)
+			mx.call("release_item", b)
+			_pick(b)
+			return true],
+		["status", "반죽 다 된 볼 갖다 두는 중"],
+		["walk", _approach((_target as ItemBase).home_transform.origin, 0.55)],
+		["face", (_target as ItemBase).home_transform.origin],
+		["work", 0.5, "reach"],
+		["do", func() -> bool:
+			_drop_carried((_target as ItemBase).home_transform if _target is ItemBase and (_target as ItemBase).has_home else null)
+			say("반죽 다 됐어요! 발효시켜 주세요")
+			shop.call("notify", "알바(주방): 볼 반죽을 다 쳐서 작업대에 뒀어요 · 발효는 직접")
+			return true],
+	])
+	_go_home()
+
+
+func _mixer() -> Node:
+	var m := get_tree().current_scene.get_node_or_null("mixer")
+	return m.get_node_or_null("Logic") if m != null else null
+
+
+func _needs_knead(b: BowlScript) -> bool:
+	return b.is_doughable() and b.knead < 1.0 and b.proof <= 0.01
+
+
+## 계량이 다 된(레시피 양의 90% 넘게 들어간) 아직 안 친 볼
+func _measured_bowl() -> BowlScript:
+	var want := 0.0
+	for v in (GameData.recipe_targets() as Dictionary).values():
+		want += float(v)
+	for n in get_tree().get_nodes_in_group("items"):
+		if n is BowlScript:
+			var b := n as BowlScript
+			if b.is_held or b.get("holder") != null or b.global_position.y < 0.5:
+				continue
+			if b.knead <= 0.05 and _needs_knead(b) and b.total() >= want * 0.9:
+				return b
+	return null
+
+
+# ---------------------------------------------------------------- 빵 진열 (주방 · 숙련)
+
+## 진열대가 비면: 철판·작업대의 완성된 빵(소금까지 뿌린, 타거나 덜 익지 않은)을 한 번에 들고 가 채운다
+func _plan_display() -> void:
+	var disp: Node = shop.call("display")
+	if disp == null or int(disp.call("available_count")) > 0 or int(disp.call("_free_slot")) < 0:
+		return
+	var breads := _ready_breads()
+	if breads.is_empty():
+		return
+	var n := mini(breads.size(), int(GameData.section("staff").get("display_carry", 8)))
+	breads = breads.slice(0, n)
+	var from := (breads[0] as Node3D).global_position
+	var dpos := (disp.get_parent() as Node3D).global_position
+	var taken: Array = []
+	_steps = [
+		["status", "진열할 빵 가지러 가는 중"],
+		["walk", _approach(from, 0.55)],
+		["face", from],
+		["work", 0.9, "reach"],
+		["do", func() -> bool:
+			for b in breads:
+				if not is_instance_valid(b) or bool(b.get("is_held")):
+					continue
+				for p in get_tree().get_nodes_in_group("items"):
+					if p.has_method("carried_items") and (p.call("carried_items") as Array).has(b):
+						p.call("release_carried", b)
+				(b as RigidBody3D).freeze = true
+				(b as RigidBody3D).collision_layer = 0
+				(b as Node3D).visible = false
+				taken.append(b)
+			if taken.is_empty():
+				return false
+			_hold("plate")
+			return true],
+		["status", "빵 진열하러 가는 중"],
+		["walk", _approach(dpos, 0.62)],
+		["face", dpos],
+		["work", 1.2, "reach", func() -> void: Sfx.play_at(self, Sfx.noise_burst(0.06, 0.02, 0.5), -12.0), 0.4],
+		["do", func() -> bool:
+			_hold("")
+			var put := 0
+			for b in taken:
+				if not is_instance_valid(b):
+					continue
+				(b as Node3D).visible = true
+				(b as RigidBody3D).collision_layer = 1
+				if int(disp.call("_free_slot")) >= 0:
+					disp.call("_place", b)
+					put += 1
+				else:
+					(b as RigidBody3D).global_position = global_position + global_basis.z * 0.3 + Vector3(0, 1.0, 0)
+					(b as RigidBody3D).freeze = false
+			say("빵 %d개 진열했어요!" % put)
+			shop.call("notify", "알바(주방): 진열대가 비어서 빵 %d개 채웠어요" % put)
+			return true],
+	]
+	_go_home()
+
+
+## 팔 수 있게 다 된 빵 (소금 뿌림, 안 탐·안 덜 익음·안 상함), 오븐·진열대·손에 있는 것 빼고
+func _ready_breads() -> Array:
+	var out: Array = []
+	var DL := preload("res://scripts/display_logic.gd")
+	for n in get_tree().get_nodes_in_group("items"):
+		if not (n is DoughScript):
+			continue
+		var d := n as DoughScript
+		if not d.is_bread() or not d.salted or d.is_held or d.is_stale() or DL.bad_reason(d) != "":
+			continue
+		var h: Variant = d.get("holder")
+		if h != null:
+			continue  # 진열대·예약 상자 등에 있음
+		var pan: Variant = preload("res://scripts/pan_item.gd").pan_of(d)
+		if pan != null and (bool(pan.get("is_held")) or bool(pan.call("_in_oven"))):
+			continue
+		if d.global_position.y < 0.5:
+			continue
+		out.append(d)
+	return out

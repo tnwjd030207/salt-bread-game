@@ -441,7 +441,7 @@ func _cart_buy() -> void:
 
 func _build_staff() -> void:
 	_label(_body, "알바 구하기 · 가진 돈 %s원 · %s" % [Props.money_text(int(_shop.get("money"))), str(_shop.call("rating_text"))], 22, UI.TEXT)
-	_label(_body, "한 명에 한 가지 일. 고용하면 다음 날 아침부터 출근하고, 일당은 일한 날 밤에 나가요. 숙련도가 높을수록 빠르고 정확하지만 일당이 비싸요. 중급·숙련 지원자는 평판이 오르면 와요.", 16, UI.MUTED)
+	_label(_body, "홀·주방·청소 알바를 한 명씩. 고용하면 다음 날 아침부터 출근하고, 일당은 일한 날 밤에 나가요. 숙련도가 높을수록 빠르고(주방은 할 수 있는 일도 늘어요) 일당이 비싸요. 중급·숙련 지원자는 평판이 오르면 와요. 주방에서 쓴 기구·작업대·철판은 직접 청소해요.", 16, UI.MUTED)
 	var jobs: Dictionary = _shop.call("staff_jobs")
 	var skills: Dictionary = _shop.call("skill_specs")
 	for job in jobs:
@@ -462,13 +462,12 @@ func _build_staff() -> void:
 			state = " · %s · 일당 %s원 · %s" % [str((skills.get(cur, {}) as Dictionary).get("name", cur)), Props.money_text(int(_shop.call("wage_of", key, cur))), "내일부터 출근" if fresh else "일하는 중"]
 			if pend != "":
 				state += " → 내일부터 %s 바뀜" % _ro(str((skills.get(pend, {}) as Dictionary).get("name", pend)))
-		var l := _label(h, str(j.get("name", key)) + state, 18)
+		var l := _label(h, str(j.get("name", key)) + " 알바" + state, 18)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if str(j.get("desc", "")) != "":
+			_label(row, str(j.get("desc", "")), 15, UI.MUTED)
 		if not bool(_shop.call("unlocked", j)):
 			_label(h, "%d일차부터" % int(j.get("unlock_day", 1)), 16, UI.MUTED)
-			continue
-		if key == "barista" and not bool(_shop.call("owns", "coffee_machine")):
-			_label(h, "커피머신 필요", 16, UI.MUTED)
 			continue
 		if hired:
 			_button(h, " 내보내기 ", func() -> void:

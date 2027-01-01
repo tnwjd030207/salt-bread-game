@@ -12,12 +12,16 @@ var sensitivity := 1.0
 var volume := {"Master": 0.8, "SFX": 1.0, "Ambient": 0.8}
 ## 그래픽 품질 "low" / "medium" / "high" ("" = 처음: PC 는 높음, 웹은 중간)
 var quality := ""
+## 직접 고르지 않았을 때 렉 때문에 자동으로 낮춘 품질 ("" = 안 낮춤). 직접 고르면 quality 가 우선
+var auto_quality := ""
 signal quality_changed
 
 
 func get_quality() -> String:
 	if quality != "":
 		return quality
+	if auto_quality != "":
+		return auto_quality
 	var g := GameData.section("graphics")
 	var web := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	return str(g.get("default_web" if web else "default_pc", "medium"))
@@ -27,6 +31,20 @@ func set_quality(q: String) -> void:
 	quality = q
 	save()
 	quality_changed.emit()
+
+
+## 렉이 심해서 자동으로 한 단계 낮춤 (직접 고른 적이 없을 때만). 낮췄으면 새 품질 이름, 아니면 ""
+func auto_lower() -> String:
+	if quality != "":
+		return ""
+	var order := ["high", "medium", "low"]
+	var i := order.find(get_quality())
+	if i < 0 or i >= order.size() - 1:
+		return ""
+	auto_quality = order[i + 1]
+	save()
+	quality_changed.emit()
+	return auto_quality
 
 
 func _ready() -> void:
@@ -60,6 +78,7 @@ func save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("input", "sensitivity", sensitivity)
 	cfg.set_value("video", "quality", quality)
+	cfg.set_value("video", "auto_quality", auto_quality)
 	for bus: String in volume:
 		cfg.set_value("volume", bus, volume[bus])
 	cfg.save(PATH)
@@ -71,5 +90,6 @@ func _load() -> void:
 		return
 	sensitivity = clampf(float(cfg.get_value("input", "sensitivity", 1.0)), 0.2, 3.0)
 	quality = str(cfg.get_value("video", "quality", ""))
+	auto_quality = str(cfg.get_value("video", "auto_quality", ""))
 	for bus: String in volume:
 		volume[bus] = clampf(float(cfg.get_value("volume", bus, volume[bus])), 0.0, 1.0)

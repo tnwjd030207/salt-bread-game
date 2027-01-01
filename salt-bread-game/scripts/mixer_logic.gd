@@ -69,6 +69,11 @@ func _set_running(on: bool) -> void:
 	Sfx.play_at(self, Sfx.knock(260.0, 0.05, 0.5, 0.8), -8.0)  # 스위치 딸깍
 	if on:
 		get_tree().call_group("tutorial", "on_event", "mixer_on")
+		# 반죽기는 돌릴 때만 더러워진다
+		if bowl != null:
+			var shop := get_tree().get_first_node_in_group("shop")
+			if shop != null:
+				shop.call("soil_by_use", "mixer", float(GameData.section("cleaning").get("mixer_per_use", 0.15)))
 	if on and bowl != null:
 		if bowl.measure_result.is_empty() and bowl.is_doughable():
 			bowl.add_knead(0.0)

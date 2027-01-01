@@ -615,21 +615,21 @@ static func _recipe_sheet(r: Node3D, s: Vector3, recipe_id: String) -> void:
 	for sx: float in [-1.0, 1.0]:
 		cyl(r, 0.007, 0.006, Vector3(sx * (h.x - 0.02), h.y - 0.02, h.z + 0.003), m("plastic", "#c0392b"), Vector3(90, 0, 0), 12)
 	var z := h.z + 0.0012
-	var title := label(r, "", Vector3(0, h.y - 0.04 * k, z), roundi(50 * k), Color("#1e1915"), tilt, true)
+	var title := label(r, "", Vector3(0, h.y - 0.04 * k, z), roundi(56 * k), Color("#1e1915"), tilt, true)
 	title.name = "SheetTitle"
-	var ing := label(r, "", Vector3(-h.x + 0.03, h.y - 0.075 * k, z), roundi(44 * k), Color("#1e1915"), tilt, true)
+	var ing := label(r, "", Vector3(-h.x + 0.03, h.y - 0.08 * k, z), roundi(54 * k), Color("#1e1915"), tilt, true)
 	ing.name = "SheetIngredients"
 	ing.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	ing.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	ing.line_spacing = 6.0
-	var steps := label(r, "", Vector3(-h.x + 0.03, h.y - 0.3 * k, z), roundi(36 * k), Color("#3a332c"), tilt, true)
+	var steps := label(r, "", Vector3(-h.x + 0.03, h.y - 0.3 * k, z), roundi(44 * k), Color("#2a241f"), tilt, true)
 	steps.name = "SheetSteps"
 	steps.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	steps.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	steps.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	steps.width = (s.x - 0.06) / steps.pixel_size
 	steps.line_spacing = 1.0
-	steps.set_meta("ing_top", h.y - 0.075 * k)
+	steps.set_meta("ing_top", h.y - 0.08 * k)
 	var note := label(r, recipe_note(recipe_id), Vector3(0, -h.y + 0.025 * k, z), roundi(32 * k), Color("#8a3a2a"), tilt, true)
 	note.name = "SheetNote"
 	# 글자가 깨져 보이지 않게: 같은 크기로 보이되 글자를 2배 해상도로 그린다
@@ -637,6 +637,9 @@ static func _recipe_sheet(r: Node3D, s: Vector3, recipe_id: String) -> void:
 		l.font_size *= 2
 		l.pixel_size *= 0.5
 		l.line_spacing *= 2.0
+		# 굵게: 글씨와 같은 색 테두리 (해상도를 낮춰도 획이 안 끊기게)
+		l.outline_size = 3 if l == steps else 5
+		l.outline_modulate = l.modulate
 		l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	steps.width = (s.x - 0.06) / steps.pixel_size
 	fill_recipe_sheet(r, recipe_id)

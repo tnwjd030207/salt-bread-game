@@ -45,7 +45,8 @@ func _ready() -> void:
 		var sys := SystemFont.new()
 		sys.font_names = PackedStringArray(["Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", "sans-serif"])
 		font = sys
-	Props.font = font
+	Props.font = _msdf_font(font)
+	_prewarm_glyphs.call_deferred(font)
 
 	_build_environment()
 	_build_room()
@@ -95,8 +96,9 @@ func _ready() -> void:
 	ambient.name = "Ambient"
 	add_child(ambient)
 
-	# 고용한 알바 (한 명에 한 가지 일)
-	for job in save.get("hired", []):
+	# 고용한 알바 (홀·주방·청소, 예전 저장은 shop 이 새 역할로 바꿔 둠)
+	var hired_now: Array = shop.get("hired") if (shop.get("hired") as Array).size() > 0 or save.get("hired", []).is_empty() else save.get("hired", [])
+	for job in hired_now:
 		var staff := StaffScript.new()
 		staff.job = str(job)
 		staff.shop = shop
@@ -698,7 +700,11 @@ func apply_quality() -> void:
 		env.glow_enabled = bool(q.get("glow", true))
 	var msaa := int(q.get("msaa", 0))
 	get_viewport().msaa_3d = Viewport.MSAA_4X if msaa >= 4 else (Viewport.MSAA_2X if msaa >= 2 and not web else Viewport.MSAA_DISABLED)
-	get_viewport().scaling_3d_scale = clampf(float(q.get("render_scale", 1.0)), 0.4, 1.0)
+	var rs := clampf(float(q.get("render_scale", 1.0)), 0.4, 1.0)
+	get_viewport().scaling_3d_scale = rs
+	# 해상도를 낮출 땐 PC 는 FSR 로 선명하게 늘림 (글씨가 덜 뭉개짐). 웹(GL)은 FSR 이 없어 그냥 늘림
+	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if rs < 0.99 and not web else Viewport.SCALING_3D_MODE_BILINEAR
+	get_viewport().fsr_sharpness = float(GameData.section("graphics").get("fsr_sharpness", 0.3))
 
 
 ## 포스터 광고를 하는 동안 홀 벽에 포스터를 붙인다
@@ -728,3 +734,118 @@ func spawn_recipe_items() -> void:
 ## 이 벽 밖에 거리 풍경을 두는지 (홀 앞벽)
 func _street_on(wall: Node3D) -> bool:
 	return bool(GameData.section("street").get("enabled", false)) and wall.name == "Wall_hall_front"
+
+
+## 3D 글씨(이름표·말풍선·주문 카드)용: 같은 글꼴을 MSDF 로. 크기가 달라도 글자를 한 번만 그려서
+## 처음 보는 크기·글자마다 멈칫하던 것이 줄어든다
+func _msdf_font(font: Font) -> Font:
+	var v := font as FontVariation
+	if v == null or not (v.base_font is FontFile):
+		return font
+	var f3 := FontFile.new()
+	f3.data = (v.base_font as FontFile).data
+	f3.multichannel_signed_distance_field = true
+	f3.msdf_pixel_range = 8
+	f3.msdf_size = 48
+	var v3 := FontVariation.new()
+	v3.base_font = f3
+	v3.variation_opentype = v.variation_opentype
+	return v3
+
+
+## 게임에 나오는 글자(data/glyphs.json)를 시작할 때 미리 그려 둔다 (플레이 중 처음 나오는 글자에서 멈칫하지 않게).
+## 3D 글꼴 한 번 + 화면 글씨는 자주 쓰는 크기 몇 가지
+## 미리 만든 재질을 계속 들고 있는다 (다 지우면 셰이더도 같이 지워져서 나중에 또 만들며 멈칫함)
+var _keep_shaders: Array = []
+
+
+func _prewarm_glyphs(font: Font) -> void:
+	var f := FileAccess.open("res://data/glyphs.json", FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	var text := str((parsed as Dictionary).get("glyphs", "")) if parsed is Dictionary else ""
+	var sizes: Array = GameData.section("graphics").get("prewarm_font_sizes", [16, 18, 22])
+	var l3 := Label3D.new()
+	l3.font = Props.font
+	l3.text = text
+	l3.position = Vector3(0, -50, 0)
+	add_child(l3)
+	var holder := Control.new()
+	holder.position = Vector2(-10000, -10000)
+	var cl := CanvasLayer.new()
+	add_child(cl)
+	cl.add_child(holder)
+	for sz in sizes:
+		var l := Label.new()
+		l.add_theme_font_override("font", font)
+		l.add_theme_font_size_override("font_size", int(sz))
+		l.text = text
+		holder.add_child(l)
+	# 손님 주문 카드(2D 화면을 그려 3D 에 띄움)도 한 번 미리: 처음 뜰 때 0.15초쯤 멈칫하던 것
+	var vp := SubViewport.new()
+	vp.transparent_bg = true
+	vp.size = Vector2i(200, 80)
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(vp)
+	var panel := PanelContainer.new()
+	var ps := StyleBoxFlat.new()
+	ps.bg_color = Color("#fff8ec")
+	ps.set_corner_radius_all(22)
+	ps.set_border_width_all(5)
+	ps.anti_aliasing = true
+	panel.add_theme_stylebox_override("panel", ps)
+	vp.add_child(panel)
+	var pl := Label.new()
+	pl.add_theme_font_override("font", Props.font)
+	pl.text = "포장"
+	panel.add_child(pl)
+	var spr := Sprite3D.new()
+	spr.texture = vp.get_texture()
+	spr.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	spr.no_depth_test = true
+	spr.shaded = false
+	spr.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	spr.render_priority = 2
+	spr.pixel_size = 0.00002
+	var cam := get_viewport().get_camera_3d()
+	spr.position = cam.global_position - cam.global_basis.z * 1.0 if cam != null else Vector3.ZERO
+	add_child(spr)
+	# 손님 쟁반 빵 (처음 보는 재질이라 셰이더를 이때 미리 만들어 둠)
+	var tb: MeshInstance3D = preload("res://scripts/customer.gd")._bread_mesh({})
+	tb.scale = Vector3.ONE * 0.001
+	tb.position = spr.position
+	add_child(tb)
+	_keep_shaders.append(tb.material_override)
+	# 굽는 빵 재질(오븐에서 처음 구울 때)·얼룩 재질(처음 더러워질 때)도 미리 만들어 계속 들고 있는다
+	var d: Node = preload("res://scripts/dough_item.gd").spawn(self, {"grams": 75.0, "contents": {"flour": 40.0}, "knead": 1.0, "proof": 1.0, "quality": {}}, spr.position)
+	d.set("freeze", true)
+	d.call("add_flatten", 1.0)
+	d.call("add_butter", 8.0)
+	d.call("add_roll", 1.0)
+	d.call("bake", 1.0)
+	d.scale = Vector3.ONE * 0.001
+	_keep_shaders.append(d.get("_bake_mat"))
+	var host := Node3D.new()
+	host.position = spr.position
+	add_child(host)
+	for kind in ["fixture", "floor", "counter", "pan", "table", "bench"]:
+		var h2 := Node3D.new()
+		host.add_child(h2)
+		var dn: Node = preload("res://scripts/dirt.gd").attach(h2, kind, "", Vector2(0.1, 0.1), 0.0)
+		if dn != null:
+			dn.call("soil", 1.0)
+			for mi2 in dn.find_children("*", "MeshInstance3D", true, false):
+				var mat: Variant = (mi2 as MeshInstance3D).material_override
+				if mat != null:
+					_keep_shaders.append(mat)
+	for i in 3:
+		await get_tree().process_frame
+	l3.queue_free()
+	cl.queue_free()
+	spr.queue_free()
+	vp.queue_free()
+	tb.queue_free()
+	d.queue_free()
+	host.queue_free()

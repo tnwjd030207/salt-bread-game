@@ -137,11 +137,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	var motion := event as InputEventMouseMotion
 	if motion != null and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if _pour_bowl != null:
-			# 붓는 중에는 시선 대신 기울기를 조절한다 (위·아래 어느 쪽으로든 끌수록 많이 기울임)
-			# 위로 끌든 아래로 끌든 누른 곳에서 멀어질수록 많이 기울고, 되돌아오면 덜 기운다
-			var lim := (1.0 - _pour_base) / maxf(_f("pour_drag_sensitivity", 0.006), 0.0001)
-			_pour_drag = clampf(_pour_drag + motion.relative.y, -lim, lim)
-			_pour_amount = clampf(_pour_base + absf(_pour_drag) * _f("pour_drag_sensitivity", 0.006), 0.0, 1.0)
+			# 붓는 중에는 시선 대신 기울기를 조절한다: 아래로 끌수록 많이 기울여 빨리 붓고, 위로 올리면 덜 기울여 천천히 → 멈춤
+			var sens := maxf(_f("pour_drag_sensitivity", 0.004), 0.0001)
+			_pour_drag = clampf(_pour_drag + motion.relative.y, -_pour_base / sens, (1.0 - _pour_base) / sens)
+			_pour_amount = clampf(_pour_base + _pour_drag * sens, 0.0, 1.0)
 			return
 		if _shape_dough != null:
 			_shape_drag(motion.relative.y, motion.relative.x)
@@ -472,6 +471,14 @@ func _logic_of(collider: Variant) -> Node:
 func _stop_pour() -> void:
 	if _pour_bowl == null:
 		return
+	# 저울 위 볼에 부었으면 저울에 조금씩 묻는다 (쓸 때만 더러워짐)
+	if is_instance_valid(_pour_bowl):
+		for s in get_tree().get_nodes_in_group("scale"):
+			if bool(s.call("has_item", _pour_bowl)):
+				var shop := get_tree().get_first_node_in_group("shop")
+				if shop != null:
+					shop.call("soil_by_use", "scale", float(GameData.section("cleaning").get("scale_per_pour", 0.05)))
+				break
 	if is_instance_valid(_pour_bowl) and is_instance_valid(held):
 		held.remove_collision_exception_with(_pour_bowl)
 		_pour_bowl.remove_collision_exception_with(held)

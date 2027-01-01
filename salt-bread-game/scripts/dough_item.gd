@@ -246,6 +246,7 @@ func _build() -> void:
 		_cheese_mat = StandardMaterial3D.new()
 		_cheese_mat.albedo_color = GameData.color(GameData.section("ingredients").get("cheese", {}).get("color"), Color("#f2b84b"))
 		_cheese_mat.roughness = 0.4
+	_material.albedo_color = Color("#f2e7cf") * tint()
 
 	_shape_root = Node3D.new()
 	add_child(_shape_root)
@@ -409,7 +410,7 @@ func _rebuild() -> void:
 		global_position += global_basis.y * (h * 0.5 - old_half)
 
 	if rolled:
-		display_name = "성형한 치즈 반죽" if cheese_g > 0.0 else "성형한 반죽"
+		display_name = "성형한 치즈 반죽" if cheese_g > 0.0 else "성형한 %s반죽" % _kind_prefix()
 	elif cheese_g > 0.0:
 		display_name = "치즈 넣은 반죽"
 	elif butter_g > 0.0:
@@ -654,7 +655,7 @@ func bake(dt: float) -> void:
 	# 오븐에서 위로 더 부풀고 길이는 조금만 늘어난다
 	var k := rise - 1.0
 	_shape_root.scale = Vector3(1.0 + k * 0.4, 1.0 + k * 1.3, 1.0 + k * 0.9)
-	_bake_mat.albedo_color = bake_color(baked_sec)
+	_bake_mat.albedo_color = bake_color(baked_sec) * tint()
 	_bake_mat.vertex_color_use_as_albedo = true
 	if rolled:
 		_update_skirt()
@@ -672,7 +673,7 @@ func bake(dt: float) -> void:
 	if not rolled:
 		display_name = "굽는 반죽"
 	else:
-		display_name = "치즈 소금빵" if cheese_g > 0.0 else "소금빵"
+		display_name = "치즈 소금빵" if cheese_g > 0.0 else ("%s소금빵" % _kind_prefix())
 
 
 ## 끝까지 말면 삼각형의 뾰족한 끝이 빵 뒤쪽 아래에 혀처럼 납작하게 붙는다
@@ -881,6 +882,18 @@ static func bake_result(sec: float) -> Dictionary:
 
 
 ## 구운 시간 → 겉색. 각 구간 가운데에서 그 구간 색이 되고, 사이는 부드럽게 이어진다.
+## 레시피 색 (초코 소금빵이면 코코아 빛). 반죽·구운 색에 곱함
+func tint() -> Color:
+	return GameData.color(GameData.recipe(recipe_id).get("tint"), Color.WHITE) if recipe_id != "" else Color.WHITE
+
+
+## 이름 앞에 붙는 종류 ("초코 "). 플레인은 없음
+func _kind_prefix() -> String:
+	if recipe_id == "" or recipe_id == "plain_salt_bread" or not GameData.recipe(recipe_id).has("tint"):
+		return ""
+	return str(GameData.recipe(recipe_id).get("name", "")).replace("소금빵", "")
+
+
 static func bake_color(sec: float) -> Color:
 	var keys: Array[Vector2] = []  # (시간, 구간 번호)
 	var colors: Array[Color] = []

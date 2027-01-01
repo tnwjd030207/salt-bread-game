@@ -83,7 +83,7 @@ func _ready() -> void:
 	add_to_group("hud")
 
 	var help := Label.new()
-	help.text = "WASD 이동 · 마우스 시선 · 왼쪽 클릭 집기/놓기/조작 · 재료 들고 볼 보며 누른 채 위아래로 끌기: 붓기 · Shift 달리기 · C 앉기 · R 밀대 돌리기 · Esc 설정·일시 정지"
+	help.text = "WASD 이동 · 마우스 시선 · 왼쪽 클릭 집기/놓기/조작 · 재료 들고 볼 보며 누른 채 아래로 끌기: 붓기(위로 올리면 덜) · Shift 달리기 · C 앉기 · R 밀대 돌리기 · Esc 설정·일시 정지"
 	help.position = Vector2(16, 12)
 	help.add_theme_font_size_override("font_size", 14)
 	help.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
@@ -112,6 +112,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_watch_fps(delta)
 	if _toast_time > 0.0:
 		_toast_time -= delta
 		_toast_label.modulate.a = clampf(_toast_time / 0.6, 0.0, 1.0)
@@ -202,6 +203,37 @@ func close_overlay() -> void:
 
 
 ## 화면 위쪽에 잠깐 뜨는 알림 (계량 점수 등)
+# ---------------------------------------------------------------- 렉 줄이기
+var _fps_t := -3.0  ## 처음 3초는 로딩 직후라 빼고 잼
+var _fps_frames := 0
+## 자동 테스트(-s 스크립트)로 돌 때는 설정 파일을 건드리지 않게
+var _is_test := OS.get_cmdline_args().has("-s") or OS.get_cmdline_args().has("--script")
+
+
+## 플레이 중(멈춤 아님) fps 를 재서 너무 낮으면 그래픽 품질을 한 단계 자동으로 낮춘다 (설정에서 직접 고르면 안 함)
+func _watch_fps(delta: float) -> void:
+	if get_tree().paused or Engine.time_scale != 1.0 or _is_test:
+		return
+	var st := get_node_or_null("/root/Settings")
+	if st == null or str(st.get("quality")) != "":
+		return
+	_fps_t += delta
+	if _fps_t <= 0.0:
+		return
+	_fps_frames += 1
+	var g := GameData.section("graphics")
+	if _fps_t < float(g.get("auto_check_sec", 6.0)):
+		return
+	var fps := float(_fps_frames) / _fps_t
+	_fps_t = -2.0
+	_fps_frames = 0
+	if fps < float(g.get("auto_lower_fps", 40.0)):
+		var q := str(st.call("auto_lower"))
+		if q != "":
+			var nm := str(((g.get("levels", {}) as Dictionary).get(q, {}) as Dictionary).get("name", q))
+			toast("렉을 줄이려고 그래픽 품질을 '%s'(으)로 낮췄어요 · Esc 설정에서 바꿀 수 있어요" % nm, 5.0)
+
+
 func toast(text: String, seconds: float = 4.0) -> void:
 	_toast_label.text = text
 	_toast_time = seconds

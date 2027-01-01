@@ -645,14 +645,19 @@ func _sit_down() -> void:
 
 
 ## 산 빵 하나의 작은 모형 (구운 색 그대로)
-func _bread_mesh(info_v: Variant) -> MeshInstance3D:
+static var _tray_bread_mesh: Mesh  ## 쟁반 빵 모양은 한 번만 만들어 같이 씀
+
+
+static func _bread_mesh(info_v: Variant) -> MeshInstance3D:
 	var info: Dictionary = info_v if info_v is Dictionary else {}
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = DoughScript.bake_color(float(info.get("baked_sec", 30.0)))
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.45
 	var mi := MeshInstance3D.new()
-	mi.mesh = DoughScript._log_mesh(0.022, 0.1, 3.0)
+	if _tray_bread_mesh == null:
+		_tray_bread_mesh = DoughScript._log_mesh(0.022, 0.1, 3.0)
+	mi.mesh = _tray_bread_mesh
 	mi.material_override = mat
 	mi.scale = Vector3.ONE * 0.6
 	return mi
@@ -702,13 +707,33 @@ func _stand_up() -> void:
 ## (예: 플레인1+치즈1, 치즈3). 치즈 좋아하는 손님은 치즈가 좋아하는 종류
 func _make_wish() -> Dictionary:
 	var kinds: Array = shop.call("sale_kinds")
+	# 진열대에 지금 있는 종류 중에서 고른다 (여러 종류가 있으면 이것저것 섞어 삼)
+	var display: Node = shop.call("display")
+	if display != null:
+		var on_display: Array = (display.call("available_by_kind") as Dictionary).keys()
+		if not on_display.is_empty():
+			kinds = on_display
 	var fav: String = str(kinds[_rng.randi_range(0, kinds.size() - 1)])
 	if likes_cheese and kinds.has("cheese_salt_bread"):
 		fav = "cheese_salt_bread"
 	elif not likes_cheese and kinds.has("plain_salt_bread") and _rng.randf() < 0.6:
 		fav = "plain_salt_bread"
-	var mix := float(shop.call("cfg").get("mix_chance", 0.35))
+	var c: Dictionary = shop.call("cfg")
 	var w := {}
+	# 골고루 사는 손님: 있는 종류를 하나씩 돌아가며 (좋아하는 것부터), 종류가 많으면 한두 개 더
+	if kinds.size() > 1 and _rng.randf() < float(c.get("variety_chance", 0.55)):
+		var order: Array = kinds.duplicate()
+		order.shuffle()
+		order.erase(fav)
+		order.push_front(fav)
+		var n := maxi(_want, 2)
+		if _rng.randf() < float(c.get("variety_extra_chance", 0.4)):
+			n += 1
+		for i in n:
+			var k0 := str(order[i % order.size()])
+			w[k0] = int(w.get(k0, 0)) + 1
+		return w
+	var mix := float(c.get("mix_chance", 0.35))
 	for i in _want:
 		var k := fav
 		if kinds.size() > 1 and _rng.randf() < mix:
@@ -719,6 +744,8 @@ func _make_wish() -> Dictionary:
 
 func _try_take(first: bool = true) -> void:
 	var display: Node = shop.call("display")
+	if first:
+		_wish = _make_wish()  # 진열대 앞에 와서 지금 있는 빵을 보고 고름
 	var got: Array = []
 	if display != null:
 		var res: Dictionary = display.call("take_basket", _wish)

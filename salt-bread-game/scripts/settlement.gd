@@ -179,6 +179,11 @@ func _build_money_card(box: VBoxContainer, sold: int, revenue: int) -> void:
 	for k in spent:
 		expense += int(spent[k])
 	var net := revenue - expense
+	# 판 빵 개수 (크게)
+	var sv := VBoxContainer.new()
+	top.add_child(sv)
+	_label(sv, "판 빵", 16, UI.MUTED).autowrap_mode = TextServer.AUTOWRAP_OFF
+	_label(sv, "%d개" % sold, 40, UI.TEXT).autowrap_mode = TextServer.AUTOWRAP_OFF
 	for col in [["매출", revenue, 1], ["지출", -expense, -1], ["순이익", net, 0]]:
 		var v := VBoxContainer.new()
 		top.add_child(v)
@@ -186,7 +191,11 @@ func _build_money_card(box: VBoxContainer, sold: int, revenue: int) -> void:
 		var big := int(col[2]) == 0
 		UI.money(v, int(col[1]), 40 if big else 28, true)
 	var detail := PackedStringArray()
-	detail.append("판매 %d개" % sold)
+	var sk: Dictionary = shop.get("sold_kinds")
+	var parts := PackedStringArray()
+	for k in sk:
+		parts.append("%s %d개" % [preload("res://scripts/service.gd").short_name(str(k)), int(sk[k])])
+	detail.append("판매 %d개" % sold + (" (%s)" % " · ".join(parts) if parts.size() > 0 else ""))
 	var tips := int(shop.get("tips_today"))
 	if tips > 0:
 		detail.append("예약 팁 %s원 포함" % Props.money_text(tips))

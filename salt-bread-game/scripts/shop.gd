@@ -71,6 +71,7 @@ var phase := "prep"
 var phase_time := 0.0
 var is_open := false
 var sold_today := 0
+var sold_kinds: Dictionary = {}  ## 오늘 판 빵 종류별 개수 {종류 id: 개수} (정산 화면)
 var revenue_today := 0
 var tips_today := 0
 ## 오늘 쓴 돈: 항목 -> 원 ("재료", "포장", "광고", "기구", "레시피"). 알바비·월세는 정산 때 따로 계산
@@ -620,6 +621,7 @@ func _load_or_new() -> void:
 	hired = s.get("hired", [])
 	staff_skills = s.get("staff_skills", {})
 	pending_skills = s.get("pending_skills", {})
+	_migrate_staff()
 	skill_news = s.get("skill_news", [])
 	ads = s.get("ads", [])
 	freezer = s.get("freezer", [])
@@ -727,6 +729,9 @@ func checkout() -> void:
 	money += total
 	revenue_today += total
 	sold_today += int(f.call("bread_count"))
+	for b in (f.get("breads") as Array):
+		var sk := kind_of(b if b is Dictionary else {})
+		sold_kinds[sk] = int(sold_kinds.get(sk, 0)) + 1
 	queue.erase(f)
 	var review: Dictionary = react(f.get("breads"))
 	review["score"] = clampf(float(review.get("score", 50.0)) + float(f.call("score_bonus")), 0.0, 100.0)
@@ -754,10 +759,16 @@ func checkout() -> void:
 
 ## 계산할 때마다 계산대에 조금씩 얼룩 (쓸수록 더러워짐). data cleaning.counter_per_checkout
 func _soil_counter() -> void:
-	var cl := GameData.section("cleaning")
-	var tg: Dictionary = (cl.get("random_targets", {}) as Dictionary).get("counter", {})
-	var ar: Array = tg.get("area", [1.2, 0.15])
-	DirtScript.soil_fixture(get_tree(), "counter", str(tg.get("kind", "counter")), "계산대 얼룩", float(cl.get("counter_per_checkout", 0.05)), Vector2(float(ar[0]), float(ar[1])), _target_offset(tg))
+	soil_by_use("counter", float(GameData.section("cleaning").get("counter_per_checkout", 0.05)))
+
+
+## 쓸 때만 더러워지는 곳(use_only: 계산대·저울·반죽기)에 amount 만큼 얼룩
+func soil_by_use(id: String, amount: float) -> void:
+	var tg: Dictionary = (GameData.section("cleaning").get("random_targets", {}) as Dictionary).get(id, {})
+	if tg.is_empty() or get_parent().get_node_or_null(id) == null:
+		return
+	var ar: Array = tg.get("area", [0.3, 0.3])
+	DirtScript.soil_fixture(get_tree(), id, str(tg.get("kind", "fixture")), str(tg.get("label", _fixture_name(id) + " 얼룩")), amount, Vector2(float(ar[0]), float(ar[1])), _target_offset(tg))
 
 
 # ---------------------------------------------------------------- 청결 (영업 중 실시간)
@@ -1221,6 +1232,29 @@ func _skill_news() -> void:
 		if float((specs[s] as Dictionary).get("min_reputation", 0)) > 0.0 and skill_available(s) and not skill_news.has(s):
 			skill_news.append(s)
 			morning_news.append("평판이 올라 %s 알바 지원자가 와요 (모니터 알바 탭, 빠르고 정확하지만 일당이 비싸요)" % str((specs[s] as Dictionary).get("name", s)))
+
+## 예전 알바(계산·음료·계량·분할)를 새 역할(홀·주방)로. 숙련도는 둘 중 높은 쪽
+func _migrate_staff() -> void:
+	var old := {"cashier": "hall", "barista": "hall", "measure": "kitchen", "divide": "kitchen"}
+	var rank := {"beginner": 0, "intermediate": 1, "expert": 2}
+	var out: Array = []
+	var sk := {}
+	var pend := {}
+	for j0 in hired:
+		var j := str(old.get(str(j0), str(j0)))
+		if not staff_jobs().has(j):
+			continue
+		if not out.has(j):
+			out.append(j)
+		var s0 := str(staff_skills.get(str(j0), "beginner"))
+		if not sk.has(j) or int(rank.get(s0, 0)) > int(rank.get(str(sk[j]), 0)):
+			sk[j] = s0
+		if pending_skills.has(str(j0)):
+			pend[j] = pending_skills[str(j0)]
+	hired = out
+	staff_skills = sk
+	pending_skills = pend
+
 
 func has_staff(job: String) -> bool:
 	return hired.has(job)
