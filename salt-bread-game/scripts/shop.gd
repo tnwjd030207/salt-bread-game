@@ -217,9 +217,14 @@ func _process(delta: float) -> void:
 		_spawn()
 
 
+## 손님 몸을 몇 프레임에 나눠 만들기 (customer.gd build_spread). 점검 스크립트가 만들자마자 손님을 만질 땐 false
+var spread_build := true
+
+
 func _spawn(reservation: Dictionary = {}) -> void:
 	var c := CustomerScript.new()
 	c.shop = self
+	c.build_spread = spread_build
 	c.seed_value = _rng.randi()
 	c.reservation = reservation
 	ring_bell()

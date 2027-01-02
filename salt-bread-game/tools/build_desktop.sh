@@ -12,6 +12,9 @@ OUT=../sites/salt-bread-game
 mkdir -p "$OUT/desktop" "$OUT/download" _build/windows
 touch _build/.gdignore
 
+# 0) 효과음 파일 새로 만들기 (assets/sfx, 웹·PC 둘 다 씀. 소리 코드를 바꿨어도 올릴 때 맞춰짐)
+"$GODOT" --headless --path . -s tools/bake_sfx.gd 2>&1 | grep -iE "baked|script error" || true
+
 # 1) 버전 올리기: 오늘 날짜.번호 (같은 날이면 번호 +1) + 바뀐 점
 node - "$@" <<'JS'
 const fs = require("fs");

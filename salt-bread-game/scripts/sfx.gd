@@ -5,11 +5,21 @@ extends RefCounted
 const MIX_RATE := 22050
 
 static var _cache: Dictionary = {}
+## 미리 만들어 둔 소리 파일 (tools/bake_sfx.gd 가 만듦, build_desktop.sh 가 올릴 때마다 다시 만듦).
+## 코드로 소리를 만들면 한 번에 수십~수백 ms 걸려 게임 중에 멈칫하므로, 파일이 있으면 그걸 읽는다.
+const BAKED_DIR := "res://assets/sfx/"
+static var bake_mode := false  ## true: 파일을 무시하고 새로 만들어 저장 (bake_sfx.gd 전용)
 
 
 static func _cached(key: String, make: Callable) -> AudioStreamWAV:
 	if not _cache.has(key):
-		_cache[key] = make.call()
+		var path := BAKED_DIR + key.md5_text() + ".res"
+		if not bake_mode and ResourceLoader.exists(path):
+			_cache[key] = load(path)
+		else:
+			_cache[key] = make.call()
+			if bake_mode:
+				ResourceSaver.save(_cache[key], path, ResourceSaver.FLAG_COMPRESS)
 	return _cache[key]
 
 

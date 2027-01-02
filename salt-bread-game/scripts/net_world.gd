@@ -35,6 +35,7 @@ var _me_sent: Dictionary = {}  ## 친구 id -> 마지막 안내 해시
 # ---- 들어온 사람
 var _targets: Dictionary = {}  ## 인형 물건 -> 따라갈 위치
 var _by_id: Dictionary = {}  ## 물건 id -> 물건
+var _local_seen: Dictionary = {}  ## 내 화면에서 직접 자리를 정하는 든 물건
 var _rel_now: Dictionary = {}  ## 든 물건 -> 지금 보여 주는 손 기준 위치 (10번/초로 오는 값 사이를 부드럽게)
 var _holding: Array = []  ## [[물건, 내 카메라 기준 위치]] 내가 (방장 화면에서) 든 물건
 var _dirt_nodes: Dictionary = {}  ## 얼룩 키 -> 얼룩
@@ -337,8 +338,17 @@ func hold_list(p: Node) -> Array:
 	for s in p.get("_stack"):
 		if is_instance_valid(s):
 			carried.append(s)
+	# 그냥 들고 있을 때(붓기·밀기·닦기·내리찍기 아님)는 든 사람 화면에서 직접 자리를 정하게 기준만 보냄:
+	# 몸 방향 기준 돌림 + 물건 높이 절반. 같이 든 반죽은 든 것 기준 위치.
+	var free: bool = p.get("_pour_bowl") == null and str(p.get("_shape_kind")) == "" and p.get("_wipe") == null and float(p.get("_chop_time")) <= 0.0
+	var first: Node3D = carried[0] if not carried.is_empty() else null
 	for c in carried:
-		out.append([_assign_id(c), xf_to(cam.global_transform.affine_inverse() * (c as Node3D).global_transform)])
+		var extra := {}
+		if c == first and free and held != null:
+			extra = {"b": xf_to(Transform3D(p.get("_held_rel_basis"), Vector3.ZERO)), "vh": float(c.call("vertical_half_extent")) if c.has_method("vertical_half_extent") else 0.05}
+		elif c != first and first != null:
+			extra = {"th": xf_to(first.global_transform.affine_inverse() * (c as Node3D).global_transform)}
+		out.append([_assign_id(c), xf_to(cam.global_transform.affine_inverse() * (c as Node3D).global_transform), extra])
 	return out
 
 
@@ -406,8 +416,12 @@ func _puppetize(it: Node) -> void:
 	if not (it is RigidBody3D):
 		return
 	var rb := it as RigidBody3D
-	rb.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	# 친구 화면의 물건은 방장이 보낸 자리를 따라 옮기기만 한다. kinematic 으로 멈추면 물리 엔진이 매 단계
+	# 자리를 다시 써서(옮긴 값과 어긋남) 든 물건·철판이 떨려 보였음 → static 으로 멈춤
+	rb.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	rb.freeze = true
+	rb.linear_velocity = Vector3.ZERO
+	rb.angular_velocity = Vector3.ZERO
 	rb.set_physics_process(false)
 	rb.set_meta("net_puppet", true)
 
@@ -578,7 +592,7 @@ func guest_me(d: Dictionary) -> void:
 	for h in d.get("hold", []):
 		var n := node_of(str(h[0]))
 		if n != null:
-			_holding.append([n, xf_from(h[1])])
+			_holding.append([n, xf_from(h[1]), h[2] if (h as Array).size() > 2 and h[2] is Dictionary else {}])
 	# 손에 든 물건이 내 몸을 밀지 않게 (들고 있는 동안만)
 	if pl is PhysicsBody3D:
 		var now: Array = []
@@ -634,6 +648,40 @@ func _smooth_rel(n: Object, goal: Transform3D, delta: float) -> Transform3D:
 	return cur
 
 
+## 내가 그냥 들고 있는 물건: 혼자 할 때처럼 내 시선으로 자리를 정함 (방장 쪽 내 모습은 조금 늦게 따라와서,
+## 그 기준으로 보이면 고개를 돌릴 때마다 밀대 같은 게 혼자 흔들렸음)
+func _local_hold(pl: Node, cam: Camera3D, item: Node3D, ex: Dictionary, delta: float) -> Transform3D:
+	var from := cam.global_position
+	var to := from - cam.global_basis.z * float(GameData.section("player").get("reach", 2.0))
+	var q := PhysicsRayQueryParameters3D.create(from, to)
+	var exc: Array[RID] = [(pl as CollisionObject3D).get_rid()]
+	for h in _holding:
+		if is_instance_valid(h[0]) and h[0] is CollisionObject3D:
+			exc.append((h[0] as CollisionObject3D).get_rid())
+	q.exclude = exc
+	var hit := (pl as Node3D).get_world_3d().direct_space_state.intersect_ray(q)
+	var goal: Vector3
+	if not hit.is_empty() and (hit["normal"] as Vector3).y > 0.6:
+		goal = (hit["position"] as Vector3) + Vector3.UP * (float(ex.get("vh", 0.05)) + 0.025)
+	else:
+		goal = ((pl.get("hold_point") as Node3D).global_position)
+	var basis := Basis(Vector3.UP, (pl as Node3D).global_rotation.y) * xf_from(ex["b"]).basis
+	# 지난번에 내가 둔 자리에서 이어서 (물건 자리를 다시 읽으면 물리 엔진이 살짝 옮긴 값이 섞여 떨림)
+	if not _local_seen.has(item) or (_local_seen[item] as Transform3D).origin.distance_to(goal) > 1.0:
+		_local_seen[item] = Transform3D(basis, goal)
+		return _local_seen[item]
+	var cur: Transform3D = _local_seen[item]
+	# 혼자 할 때(player.gd _update_held)와 같은 따라오기: 거리 × hold_follow_strength, 최고 hold_max_speed
+	var ps := GameData.section("player")
+	var step := (goal - cur.origin) * float(ps.get("hold_follow_strength", 16.0)) * delta
+	step = step.limit_length(float(ps.get("hold_max_speed", 4.0)) * delta)
+	if step.length() > (goal - cur.origin).length():
+		step = goal - cur.origin
+	var kr := minf(float(ps.get("hold_turn_strength", 12.0)) * delta, 1.0)
+	_local_seen[item] = Transform3D(cur.basis.orthonormalized().slerp(basis.orthonormalized(), kr), cur.origin + step)
+	return _local_seen[item]
+
+
 func _is_holding(o: Object) -> bool:
 	for h in _holding:
 		if h[0] == o:
@@ -654,10 +702,15 @@ func _process(delta: float) -> void:
 	if host:
 		return
 	var k := clampf(delta * 14.0, 0.0, 1.0)
+	var mine := {}
+	for h in _holding:
+		mine[h[0]] = true
 	for n in _targets.keys():
 		if not is_instance_valid(n):
 			_targets.erase(n)
 			continue
+		if mine.has(n):
+			continue  # 내가 든 건 아래에서 내 시선으로
 		var cur: Transform3D = (n as Node3D).global_transform
 		var goal: Transform3D = _targets[n]
 		if cur.origin.distance_to(goal.origin) > 1.5:
@@ -675,13 +728,28 @@ func _process(delta: float) -> void:
 	var pl := main.get_node_or_null("Player")
 	if pl != null and not _holding.is_empty():
 		var cam: Camera3D = pl.get("camera")
+		var first_xf = null
 		for h in _holding:
-			if is_instance_valid(h[0]):
-				(h[0] as Node3D).global_transform = cam.global_transform * _smooth_rel(h[0], h[1], delta)
+			if not is_instance_valid(h[0]):
+				continue
+			var ex: Dictionary = h[2] if (h as Array).size() > 2 else {}
+			var xf: Transform3D
+			if ex.has("b"):
+				xf = _local_hold(pl, cam, h[0], ex, delta)
+			elif ex.has("th") and first_xf != null:
+				xf = (first_xf as Transform3D) * xf_from(ex["th"])
+			else:
+				xf = cam.global_transform * _smooth_rel(h[0], h[1], delta)
+			(h[0] as Node3D).global_transform = xf
+			if first_xf == null:
+				first_xf = xf
 	# 손에서 놓은 물건은 잊음
 	for o in _rel_now.keys():
 		if not is_instance_valid(o) or not _is_holding(o):
 			_rel_now.erase(o)
+	for o in _local_seen.keys():
+		if not is_instance_valid(o) or not _is_holding(o):
+			_local_seen.erase(o)
 	# 끌기 움직임은 모아서 보냄
 	if _motion != Vector2.ZERO and sync != null:
 		sync.call("send_action", {"e": "motion", "dx": _motion.x, "dy": _motion.y})

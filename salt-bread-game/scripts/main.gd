@@ -582,6 +582,8 @@ func _build_fixture(spec: Dictionary) -> void:
 		var logic: Node3D = (LOGIC_SCRIPTS[logic_id] as GDScript).new()
 		logic.name = "Logic"
 		logic.set("size", size)
+		if "solid" in logic:
+			logic.set("solid", bool(spec.get("solid", false)))
 		logic.set("recipe_id", str(spec.get("recipe", "")))
 		body.add_child(logic)
 	add_child(body)

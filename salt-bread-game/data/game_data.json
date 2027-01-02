@@ -33,7 +33,9 @@
     "server_url": "wss://ryu.io.kr/studio/salt-bread-relay/",
     "local_url": "ws://127.0.0.1:8790/",
     "tick_hz": 10, "guest_spawn_offset": [0.9, 0, 0],
-    "apron_color": "#8a5a2b"
+    "apron_color": "#8a5a2b",
+    "_uniform_note": "같이 하는 사람 옷: 늘 흰 제빵사 상의·바지 + 모자 (얼굴·머리색·키·체격·안경만 사람마다 다름)",
+    "uniform_color": "#f3f0e8", "uniform_pants_color": "#e9e5dc"
   },
   "ingredients": {
     "_note": "kind: powder(가루) liquid(물) chunk(떼어 넣기). min/max_rate: 초당 g (조금 기울였을 때 ~ 끝까지). tilt_deg: 끝까지 기울인 각도. flow_start: 이만큼(0~1) 기울여야 쏟아지기 시작. flow_curve: 클수록 조금 기울였을 때 천천히 나옴(기본 1.5). density: g/ml (볼 안 부피 계산)",
@@ -183,7 +185,7 @@
       "size": [1.6, 0.012, 0.6], "position": [-0.6, 0.006, -1.35] },
     { "id": "display_case", "name": "진열대", "model": "display_case", "logic": "display", "product": "plain_salt_bread",
       "size": [1.8, 1.05, 0.6], "position": [-1.2, 0.525, 3.95] },
-    { "id": "counter", "name": "계산대", "model": "counter", "logic": "counter",
+    { "id": "counter", "name": "계산대", "model": "counter", "logic": "counter", "solid": true,
       "size": [1.4, 1.0, 0.6], "position": [1.6, 0.5, 3.95] },
     { "id": "open_sign", "name": "영업 팻말", "model": "open_sign", "logic": "sign",
       "size": [0.5, 1.1, 0.36], "position": [-0.7, 0.55, 6.75] },

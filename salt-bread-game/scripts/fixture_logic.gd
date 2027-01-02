@@ -7,6 +7,7 @@ extends Node3D
 
 ## 기구 크기 (main.gd 가 넣어 줌)
 var size := Vector3.ONE
+var solid := false  ## 속이 꽉 찬 기구(계산대): 안 어디에든 물건이 끼면 빼 줌 (아니면 밑바닥에 깔린 것만)
 
 ## 기구 안에 끼워 둔 물건 -> 자리 (기구 기준 Transform3D). 매 프레임 그 자리로 맞춘다.
 var _seated: Dictionary = {}
@@ -96,12 +97,15 @@ func _free_trapped() -> void:
 			continue  # 철판에 실린 빵 (철판을 따라감)
 		var lp := b.to_local(it.global_position)
 		# 기구 밑바닥 쪽(아래 20cm)에 가만히 깔린 것만 (알바가 들고 지나가는 볼 같은 건 건드리지 않음)
-		if absf(lp.x) > h.x - 0.02 or lp.y > minf(h.y - 0.02, -h.y + 0.2) or lp.y < -h.y - 0.05 or absf(lp.z) > h.z - 0.02:
+		var top := (h.y - 0.02) if solid else minf(h.y - 0.02, -h.y + 0.2)
+		if absf(lp.x) > h.x - 0.02 or lp.y > top or lp.y < -h.y - 0.05 or absf(lp.z) > h.z - 0.02:
 			continue
 		if it.linear_velocity.length() > 0.05:
 			continue
 		var vh := float(it.call("vertical_half_extent")) if it.has_method("vertical_half_extent") else 0.05
-		var out := Vector3(clampf(lp.x, -h.x + 0.2, h.x - 0.2), -h.y + vh + 0.02, h.z + 0.35)
+		# 앞(+Z) 바닥으로. 꽉 찬 기구는 가까운 쪽(앞/뒤) 바닥으로
+		var side := -1.0 if solid and lp.z < 0.0 else 1.0
+		var out := Vector3(clampf(lp.x, -h.x + 0.2, h.x - 0.2), -h.y + vh + 0.02, side * (h.z + 0.35))
 		it.remove_collision_exception_with(b)
 		_leaving.erase(it)
 		it.freeze = false

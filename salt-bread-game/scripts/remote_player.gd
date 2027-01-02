@@ -16,7 +16,12 @@ func _ready() -> void:
 	net_ctype = "normal"
 	net_age = "adult"
 	unique_look = false
-	look_override = {"hair": 0}  # 모자를 쓰니 짧은 머리로
+	uniform = true
+	# 같이 하는 사람은 늘 흰 제빵사 옷(긴팔 상의·바지)과 모자. 얼굴·피부·머리색·키·체격·안경만 사람마다 다름
+	var mp0 := GameData.section("multiplayer")
+	var uni := GameData.color(mp0.get("uniform_color"), Color("#f3f0e8"))
+	var uni_p := GameData.color(mp0.get("uniform_pants_color"), Color("#e9e5dc"))
+	look_override = {"hair": 0, "shirt_c": uni, "pants_c": uni_p, "jacket": false, "coat": false, "short_sleeve": false, "scarf": false, "bag": ""}  # 모자를 쓰니 짧은 머리로
 	super._ready()
 	# 보이기만 하는 모습: 부딪히지 않음 (위치가 조금 늦게 와서 서로 밀어내지 않게, 방장 화면의 보이지 않는 손 시선도 안 가림)
 	collision_layer = 0

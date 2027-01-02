@@ -25,6 +25,10 @@ var _slot_box: VBoxContainer  ## 방 만들기: 저장된 멀티 가게 목록
 var _del_armed := ""  ## 지우기를 한 번 누른 멀티 가게 id
 var _t := 0.0
 var _dirt_warm := 0
+## 시작 화면에 있는 동안 게임 스크립트·가게 장면을 조금씩 미리 읽어 둔다
+## (웹은 한꺼번에 읽으면 시작을 누른 뒤 몇 초 멈춤). 읽은 건 Engine 메타에 붙잡아 두어 장면이 바뀌어도 남음
+var _load_list: Array = []
+var _load_i := -1
 var _bread_tex: Texture2D = preload("res://assets/brand/title_bread.png")  # 게임 속 3D 빵을 찍은 그림 (tools/render_bread.gd), 둘레 여백 40px
 
 
@@ -180,6 +184,29 @@ func _process(delta: float) -> void:
 		# 얼룩 무늬도 미리 (게임 중 처음 생길 때 멈칫하지 않게)
 		DirtScript.blob_texture(["pan", "bench", "fixture", "table", "floor"][_dirt_warm / 3], _dirt_warm % 3)
 		_dirt_warm += 1
+	_warm_load_step()
+
+
+func _warm_load_step() -> void:
+	if _t < 0.5:
+		return  # 시작 화면이 먼저 다 그려지게
+	if _load_i < 0:
+		_load_i = 0
+		for fn in ResourceLoader.list_directory("res://scripts/"):
+			if fn.ends_with(".gd"):
+				_load_list.append("res://scripts/" + fn)
+		_load_list.append(GAME_SCENE)
+	if _load_i >= _load_list.size():
+		return
+	var keep: Array = Engine.get_meta("warm_loaded", [])
+	var t0 := Time.get_ticks_usec()
+	# 한 프레임에 6ms 안쪽으로 (큰 파일 하나는 넘을 수 있음)
+	while _load_i < _load_list.size() and Time.get_ticks_usec() - t0 < 6000:
+		var r := load(str(_load_list[_load_i]))
+		if r != null:
+			keep.append(r)
+		_load_i += 1
+	Engine.set_meta("warm_loaded", keep)
 
 
 # ---------------------------------------------------------------- 배경 그림

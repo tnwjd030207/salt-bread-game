@@ -96,6 +96,10 @@ var _say_later := ""
 
 ## 멀티: 들어온 사람 화면의 손님·알바는 방장 화면을 따라 움직이기만 한다 (net_sync.gd 가 값을 넣음)
 var net_puppet := false
+## 가게 손님: 몸(부품 70여 개)을 한 프레임에 다 만들면 웹에서 수십 ms 멈칫하므로 몇 프레임에 나눠 만든다.
+## 다 만들 때까진 안 보이고 움직이지 않는다 (밖 길에서 나타나므로 티가 안 남). 알바·같이 하는 사람·친구 화면 손님은 한 번에.
+var build_spread := false
+var _building := false
 var net_id := 0
 var net_ctype := ""
 var net_age := ""
@@ -138,7 +142,17 @@ func _ready() -> void:
 		_drink = false
 		ctype = "normal"
 	set_meta("logic", self)
-	_build_body(c)
+	if build_spread:
+		_building = true
+		visible = false
+		global_position = _v(c, "spawn")
+		await _build_body(c)
+		if not is_inside_tree():
+			return
+		_building = false
+		visible = true
+	else:
+		_build_body(c)
 
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.24
@@ -497,6 +511,8 @@ func _update_order_tag() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _building:
+		return
 	if net_puppet:
 		_puppet_process(delta)
 		return
@@ -981,6 +997,11 @@ func _roll_look(c: Dictionary) -> Dictionary:
 	return lk
 
 
+func _build_pause() -> void:
+	if build_spread and is_inside_tree():
+		await get_tree().process_frame
+
+
 func _build_body(c: Dictionary) -> void:
 	_look = _roll_look(c)
 	_rng.seed = seed_value + 7919  # 키·체격은 씨앗만으로 (멀티에서 두 화면이 같게)
@@ -1028,7 +1049,7 @@ func _build_body(c: Dictionary) -> void:
 	Props.box(body, Vector3(0.34, 0.26, 0.2), Vector3(0, 0.99, 0), shirt, 0.06)
 	Props.box(body, Vector3(0.39, 0.36, 0.22), Vector3(0, 1.26, 0), shirt, 0.07)
 	Props.box(body, Vector3(0.36, 0.04, 0.205), Vector3(0, 0.885, 0), pants, 0.015)  # 허리춤
-	if _rng.randf() < 0.4:
+	if _rng.randf() < 0.4 and not uniform:
 		Props.box(body, Vector3(0.345, 0.035, 0.21), Vector3(0, 0.89, 0), Props.mi_("rubber", "#3a2a20"), 0.01)  # 벨트
 		Props.box(body, Vector3(0.04, 0.03, 0.01), Vector3(0, 0.89, 0.107), Props.mi_("steel"), 0.003)
 	Props.box(body, Vector3(0.16, 0.035, 0.15), Vector3(0, 1.44, 0), shirt, 0.015)
@@ -1038,7 +1059,7 @@ func _build_body(c: Dictionary) -> void:
 			Props.box(body, Vector3(0.14, 0.62, 0.235), Vector3(side * 0.13, 1.14, 0), jacket, 0.05)
 			Props.box(body, Vector3(0.05, 0.2, 0.01), Vector3(side * 0.085, 1.34, 0.118), jacket, 0.005, Vector3(0, 0, side * 18.0))  # 옷깃
 		Props.box(body, Vector3(0.39, 0.62, 0.04), Vector3(0, 1.14, -0.1), jacket, 0.02)
-	elif _rng.randf() < 0.35:
+	elif _rng.randf() < 0.35 and not uniform:
 		# 셔츠 단추·주머니
 		for k in 3:
 			Props.box(body, Vector3(0.012, 0.012, 0.006), Vector3(0, 1.36 - k * 0.12, 0.112), Props.mi_("plastic_white"), 0.003)
@@ -1051,6 +1072,7 @@ func _build_body(c: Dictionary) -> void:
 		Props.box(body, Vector3(0.2, 0.07, 0.19), Vector3(0, 1.47, 0), scarf, 0.03)
 		Props.box(body, Vector3(0.06, 0.22, 0.02), Vector3(0.06, 1.35, 0.115), scarf, 0.01)
 
+	await _build_pause()
 	# 팔: 윗팔·아랫팔·손 (엄지)
 	var sleeve := jacket if has_jacket else shirt
 	for side: float in [-1.0, 1.0]:
@@ -1067,6 +1089,7 @@ func _build_body(c: Dictionary) -> void:
 		Props.box(shoulder, Vector3(0.022, 0.045, 0.025), Vector3(-side * 0.035, -0.58, 0.035), skin, 0.01)
 		_arms.append(shoulder)
 
+	await _build_pause()
 	# 머리: 고개를 돌릴 수 있게 따로
 	var lk := _look
 	Props.cyl(body, 0.048, 0.08, Vector3(0, 1.49, 0), skin)
@@ -1146,6 +1169,7 @@ func _build_body(c: Dictionary) -> void:
 		Props.box(hd, Vector3(chin_w * 0.9, 0.04, 0.02), Vector3(0, 0.025, 0.1), hair, 0.012)
 		Props.box(hd, Vector3(0.05, 0.012, 0.01), Vector3(0, 0.072, 0.11), hair, 0.004)  # 콧수염
 
+	await _build_pause()
 	# 머리 모양
 	var style := int(lk.get("hair", 0))
 	if style != 6 and style != 9:
@@ -1218,8 +1242,10 @@ func _build_body(c: Dictionary) -> void:
 			Props.box(hd, Vector3(0.005, 0.005, 0.11), Vector3(side * (fw * 0.5 + 0.003), 0.145, 0.06), frame, 0.002)
 		Props.box(hd, Vector3(eye_gap * 2.0 - 0.05, 0.005, 0.006), Vector3(0, 0.145, 0.115), frame, 0.002)
 
+	await _build_pause()
 	_build_extras(c, hd, body, hair, skin_c)
-	if _rng.randf() < 0.22 and age != "elder":
+	await _build_pause()
+	if _rng.randf() < 0.22 and age != "elder" and not uniform:
 		# 치마
 		Props.box(body, Vector3(0.38, 0.3, 0.27), Vector3(0, 0.76, 0), Props.mi_("sleeve", _pick_color(c, "pants_colors", "#2f3640").lightened(0.15)), 0.04)
 	if age == "student" and _rng.randf() < 0.5:
@@ -1270,6 +1296,7 @@ func _build_body(c: Dictionary) -> void:
 	_speech.visible = false
 	add_child(_speech)
 
+	await _build_pause()
 	var ot: Dictionary = GameData.section("customers").get("order_tag", {})
 	_order_vp = SubViewport.new()
 	_order_vp.transparent_bg = true
@@ -1432,6 +1459,7 @@ func _animate_detail(delta: float) -> void:
 var _blink_closed := false
 var forced_expr := ""  ## 비교 화면·테스트용: 정하면 이 표정으로 고정
 var look_override: Dictionary = {}  ## 비교 화면용: 겉모습 일부를 고정
+var uniform := false  ## 같이 하는 사람: 제빵사 옷이라 벨트·단추·치마·서류가방·넥타이 같은 옷 장식은 빼고 얼굴·체격만 다르게
 var unique_look := true  ## false 면 앞 손님과 비슷해도 다시 고르지 않음 (비교 화면에서 같은 얼굴)
 var _surprise_t := 0.0
 var _wow_t := 0.0
@@ -1619,7 +1647,7 @@ func _build_extras(c: Dictionary, hd: Node3D, body: Node3D, hair: Material, skin
 			# 흰머리 띠
 			Props.box(hd, Vector3(0.224, 0.03, 0.236), Vector3(0, 0.2, -0.005), Props.mi_("sleeve", "#d8d4cc"), 0.012)
 		"adult":
-			if ctype == "hurry" or _rng.randf() < 0.3:
+			if (ctype == "hurry" or _rng.randf() < 0.3) and not uniform:
 				# 서류가방 (왼손) + 넥타이
 				var case_n := Node3D.new()
 				case_n.position = Vector3(0, -0.7, 0)

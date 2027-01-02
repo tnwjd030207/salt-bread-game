@@ -640,7 +640,7 @@ func _stack_add(d: DoughScript) -> void:
 		(pan as PanScript).release_carried(d)
 	_stack.append(d)
 	d.set_meta("stack_layers", [d.collision_layer, d.collision_mask])
-	d.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	d.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	d.freeze = true
 	d.collision_layer = 0
 	d.collision_mask = 0
