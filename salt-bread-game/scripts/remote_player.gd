@@ -86,17 +86,49 @@ func _ready() -> void:
 		_held_box.position = Vector3(0.12, -0.6, 0.12)
 
 
-## 앞치마 + 흰 제빵사 모자. 모자 띠는 머리 모양마다 머리카락을 다 덮는 굵기 (game_data avatar.hair_fit)
+## 앞치마(고른 색) + 흰 제빵사 옷 장식 + 모자. 모자 띠는 머리 모양마다 머리카락을 다 덮는 굵기 (game_data avatar.hair_fit)
 func _add_uniform() -> void:
 	var mp := GameData.section("multiplayer")
-	var apron := Props.mi_("sleeve", GameData.color(mp.get("apron_color"), Color("#8a5a2b")))
+	var apron_col := Color(str(_look.get("apron_c", mp.get("apron_color", "#8a5a2b"))))
+	var apron := Props.mi_("sleeve", apron_col)
+	var hem := Props.mi_("sleeve", apron_col.darkened(0.18) if apron_col.get_luminance() > 0.2 else apron_col.lightened(0.18))
+	# 앞치마: 가슴받이·허리끈·주머니·목끈·뒤 리본
 	Props.box(_body, Vector3(0.3, 0.6, 0.012), Vector3(0, 1.02, 0.118), apron, 0.004)
-	Props.box(_body, Vector3(0.36, 0.03, 0.2), Vector3(0, 1.0, 0), apron, 0.008)
+	Props.box(_body, Vector3(0.3, 0.018, 0.006), Vector3(0, 1.311, 0.126), hem, 0.002)  # 윗단
+	Props.box(_body, Vector3(0.3, 0.018, 0.006), Vector3(0, 0.729, 0.126), hem, 0.002)  # 아랫단
+	Props.box(_body, Vector3(0.365, 0.03, 0.218), Vector3(0, 1.0, 0), apron, 0.008)  # 허리끈
+	Props.box(_body, Vector3(0.17, 0.1, 0.008), Vector3(0, 0.86, 0.127), hem, 0.003)  # 주머니
+	Props.box(_body, Vector3(0.004, 0.09, 0.004), Vector3(0, 0.858, 0.132), apron, 0.001)  # 주머니 가운데 박음질
+	for side: float in [-1.0, 1.0]:
+		# 목끈: 가슴 앞으로 올라가다 둥근 어깨를 따라 뒤로 (몸에서 안 뜨게)
+		Props.box(_body, Vector3(0.024, 0.075, 0.01), Vector3(side * 0.1, 1.355, 0.116), apron, 0.003, Vector3(0, 0, side * 14.0))
+		Props.box(_body, Vector3(0.024, 0.07, 0.01), Vector3(side * 0.088, 1.41, 0.092), apron, 0.003, Vector3(-48.0, 0, side * 14.0))
+		Props.box(_body, Vector3(0.06, 0.034, 0.012), Vector3(side * 0.032, 1.0, -0.116), apron, 0.006, Vector3(0, 0, side * 22.0))  # 뒤 리본
+		Props.box(_body, Vector3(0.022, 0.12, 0.008), Vector3(side * 0.022, 0.93, -0.114), apron, 0.003, Vector3(0, 0, side * 8.0))  # 리본 끝
+	Props.box(_body, Vector3(0.026, 0.03, 0.016), Vector3(0, 1.0, -0.118), hem, 0.006)  # 리본 매듭
+	# 가슴받이 가운데 작은 소금빵 자수
+	var bread := Props.mi_("sleeve", Color("#d9a45a"))
+	Props.box(_body, Vector3(0.07, 0.034, 0.006), Vector3(0, 1.2, 0.126), bread, 0.012)
+	for k in 3:
+		Props.box(_body, Vector3(0.004, 0.024, 0.003), Vector3(-0.018 + k * 0.018, 1.2, 0.13), Props.mi_("sleeve", Color("#a8743a")), 0.001, Vector3(0, 0, 25.0))
+	# 제빵사 옷: 세운 깃 + 두 줄 단추 (가슴받이 위로 보이는 것)
+	var coat := Props.mi_("sleeve", GameData.color(mp.get("uniform_color"), Color("#f3f0e8")))
+	Props.cyl(_body, 0.058, 0.04, Vector3(0, 1.462, 0), coat, Vector3.ZERO, 16)
+	var btn := Props.mi_("plastic_white", Color("#d6cfc2"))
+	for side: float in [-1.0, 1.0]:
+		Props.box(_body, Vector3(0.018, 0.018, 0.008), Vector3(side * 0.055, 1.38, 0.112), btn, 0.006)
 	if _head != null:
 		var white := Props.mi_("plastic_white")
+		var fold := Props.mi_("plastic_white", Color("#e2ddd3"))
 		var r := AvatarScript.hat_radius(int(_look.get("hair", 0)))
 		Props.cyl(_head, r, 0.085, Vector3(0, 0.2625, -0.005), white, Vector3.ZERO, 24)  # 띠 (y 0.22~0.305)
+		Props.cyl(_head, r + 0.0015, 0.008, Vector3(0, 0.3, -0.005), fold, Vector3.ZERO, 24)  # 띠 윗선
 		Props.cyl(_head, r + 0.018, 0.12, Vector3(0, 0.36, -0.005), white, Vector3.ZERO, 24)  # 위 부푼 곳
+		Props.cyl(_head, r + 0.008, 0.014, Vector3(0, 0.425, -0.005), white, Vector3.ZERO, 24)  # 둥근 윗면
+		for i in 16:  # 부푼 곳 주름
+			var a := float(i) / 16.0 * TAU
+			var rr := r + 0.0195
+			Props.box(_head, Vector3(0.008, 0.108, 0.006), Vector3(sin(a) * rr, 0.362, cos(a) * rr - 0.005), fold, 0.002, Vector3(0, rad_to_deg(a), 0))
 
 
 func apply_player(d: Dictionary) -> void:

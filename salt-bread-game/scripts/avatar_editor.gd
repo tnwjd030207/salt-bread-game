@@ -15,7 +15,7 @@ const LINE := Color("#c89a5a")
 const PICK := Color("#f6dfb4")
 
 var _cur: Dictionary = {}
-var _tab := "얼굴"
+var _tab := "얼굴·머리"
 var _split: BoxContainer
 var _preview_box: SubViewportContainer
 var _vp: SubViewport
@@ -49,7 +49,7 @@ func _ready() -> void:
 	panel.add_child(col)
 	var t := _label(col, "캐릭터 꾸미기", 28, INK)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var note := _label(col, "같이 하기에서 다른 사람에게 보이는 내 모습이에요. 옷·제빵 모자·앞치마는 모두 같아요. 미리보기를 끌면 돌아가요.", 15, Color("#6b5a4c"))
+	var note := _label(col, "같이 하기에서 다른 사람에게 보이는 내 모습이에요. 제빵사 옷·모자는 모두 같고, 앞치마는 색을 골라요. 미리보기를 끌면 돌아가요.", 15, Color("#6b5a4c"))
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 

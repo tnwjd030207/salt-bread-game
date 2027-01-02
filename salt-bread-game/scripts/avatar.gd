@@ -5,14 +5,13 @@ extends RefCounted
 ## (누가 언제 들어와도 곧 같은 모습이 보임, 사람 수와 상관없이 사람마다 따로).
 
 const PATH := "user://avatar.json"
-## 고르는 칸 (탭: 얼굴 / 머리 / 악세서리). [키, 이름]
+## 고르는 칸 (탭: 얼굴·머리 / 옷·악세서리). [키, 이름]. 키·체격·신발은 모두 같아 고르지 않음
 const TABS := {
-	"얼굴": [["skin", "피부색"], ["face", "얼굴형"], ["eye", "눈"], ["eye_color", "눈동자 색"], ["brow", "눈썹"], ["nose", "코"], ["mouth", "입"], ["blush", "볼터치"], ["freckles", "주근깨"]],
-	"머리": [["hair", "머리 모양"], ["hair_c", "머리색"], ["height", "키"], ["build", "체격"]],
-	"악세서리": [["beard", "수염"], ["glasses", "눈"], ["head", "머리 장식"], ["head_c", "머리 장식 색"], ["ear", "귀걸이"], ["mark", "얼굴"], ["neck", "목"], ["neck_c", "목 장식 색"], ["mask", "마스크"]],
+	"얼굴·머리": [["hair", "머리 모양"], ["hair_c", "머리색"], ["skin", "피부색"], ["face", "얼굴형"], ["eye", "눈"], ["eye_color", "눈동자 색"], ["brow", "눈썹"], ["nose", "코"], ["mouth", "입"], ["blush", "볼터치"], ["freckles", "주근깨"]],
+	"옷·악세서리": [["apron_c", "앞치마 색"], ["beard", "수염"], ["glasses", "눈"], ["head", "머리 장식"], ["head_c", "머리 장식 색"], ["ear", "귀걸이"], ["mark", "얼굴"], ["neck", "목"], ["neck_c", "목 장식 색"], ["mask", "마스크"]],
 }
 ## 색을 고르는 칸 (동그란 색 단추로 보임)
-const COLOR_KEYS := ["skin", "eye_color", "hair_c", "head_c", "neck_c"]
+const COLOR_KEYS := ["skin", "eye_color", "hair_c", "head_c", "neck_c", "apron_c"]
 
 static var _mine: Dictionary = {}
 
@@ -89,13 +88,14 @@ static func random_look(rng: RandomNumberGenerator = null) -> Dictionary:
 	return out
 
 
-## 두 화면에서 같게: 모습이 같으면 같은 씨앗 (눈썹 기울기 같은 작은 차이도 같게)
+## 모습 비교용 글자 (받은 모습이 바뀌었는지)
 static func key_of(d: Dictionary) -> String:
 	return JSON.stringify(normalize(d), "", true)
 
 
-static func seed_of(d: Dictionary) -> int:
-	return hash(key_of(d)) & 0x7fffffff
+## 같이 하는 사람은 모두 같은 씨앗: 고른 것 말고는(눈썹 기울기·신발 등) 아무것도 바뀌지 않게
+static func seed_of(_d: Dictionary = {}) -> int:
+	return 20270102
 
 
 ## customer.gd 가 몸을 만들 때 쓰는 겉모습(look_override)으로
@@ -115,7 +115,7 @@ static func to_look(d: Dictionary) -> Dictionary:
 		"brow": str(a["brow"]), "nose": str(a["nose"]), "mouth": str(a["mouth"]), "mouth_w": mouth_w, "eye_gap": 0.048,
 		"blush": str(a["blush"]) != "none", "blush_level": str(a["blush"]), "freckles": bool(a["freckles"]),
 		"hair": int(a["hair"]), "hair_c": Color(str(a["hair_c"])),
-		"av_height": int(a["height"]), "av_build": int(a["build"]),
+		"av_height": 0, "av_build": 0, "apron_c": str(a["apron_c"]),
 		"beard": false, "beard_kind": str(a["beard"]),
 		"glasses": str(a["glasses"]), "frame_color": frame,
 		"head_acc": str(a["head"]), "head_c": str(a["head_c"]), "ear_acc": str(a["ear"]), "mark": str(a["mark"]),

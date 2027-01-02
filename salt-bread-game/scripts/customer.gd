@@ -1014,7 +1014,7 @@ func _build_body(c: Dictionary) -> void:
 	var skin := Props.mi_("skin", skin_c)
 	var hair_c: Color = _look["hair_c"]
 	var hair := Props.mi_("sleeve", hair_c)
-	var shoe := Props.mi_("rubber", _pick_color(c, "shoe_colors", "#3a3a3a"))
+	var shoe := Props.mi_("rubber", Color("#3a3a3a") if uniform else _pick_color(c, "shoe_colors", "#3a3a3a"))  # 같이 하는 사람 신발은 늘 같은 색
 	var sole := Props.mi_("plastic_white")
 	var lip := Props.mi_("skin", skin_c.darkened(0.4).lerp(Color("#9a3f3a"), 0.45))
 	var has_jacket: bool = _look["jacket"]
@@ -1143,6 +1143,14 @@ func _build_body(c: Dictionary) -> void:
 		var pupil := Props.box(eye, Vector3(ew * 0.5, minf(eh * 0.95, 0.019), 0.006), Vector3(0, -0.001, 0.003), pupil_c, 0.004)
 		pupil.name = "Pupil"
 		Props.box(eye, Vector3(0.004, 0.004, 0.002), Vector3(ew * 0.1, eh * 0.2, 0.0065), Props.mi_("plastic_white"), 0.001)
+		if bool(lk.get("av", false)):
+			# 같이 하는 사람 얼굴 조금 더 자세히: 눈동자 가운데·윗눈꺼풀 선·속눈썹, 귓속
+			Props.box(pupil, Vector3(ew * 0.22, minf(eh * 0.55, 0.011), 0.001), Vector3(0, 0, 0.0032), Props.mi_("plastic_dark", "#0e0b09"), 0.001)
+			var lid := Props.mi_("plastic_dark", skin_c.darkened(0.62))
+			Props.box(eye, Vector3(ew + 0.004, 0.0035, 0.004), Vector3(0, eh * 0.5 + 0.0012, 0.002), lid, 0.001)
+			if eye_shape != "narrow":
+				Props.box(eye, Vector3(0.008, 0.003, 0.003), Vector3(side * (ew * 0.5 + 0.002), eh * 0.5 + 0.003, 0.002), lid, 0.001, Vector3(0, 0, side * 30.0))
+			Props.box(hd, Vector3(0.006, 0.034, 0.02), Vector3(side * (fw * 0.5 + 0.0165), 0.11, -0.002), Props.mi_("skin", skin_c.darkened(0.16)), 0.002)
 		_eyes.append(eye)
 		# 눈썹: 곧은 / 둥근(아치) / 짙은 / 가는
 		var brow := Node3D.new()
@@ -1177,6 +1185,8 @@ func _build_body(c: Dictionary) -> void:
 		"wide": nose_sz = Vector3(0.038, 0.04, 0.026); nose_pos = Vector3(0, 0.097, 0.114)
 	Props.box(hd, nose_sz, nose_pos, skin, nose_r)  # 코
 	var nose_front := nose_pos.z + nose_sz.z * 0.5
+	if bool(lk.get("av", false)):
+		Props.box(hd, Vector3(0.01, 0.01, 0.002), Vector3(0, nose_pos.y - nose_sz.y * 0.22, nose_front + 0.0004), Props.mi_("skin", skin_c.lightened(0.12)), 0.003)  # 콧등 빛
 	_mouth_w = float(lk.get("mouth_w", 1.0))
 	match str(lk.get("mouth", "")):
 		"smile": _mouth_curve0 = 0.55
