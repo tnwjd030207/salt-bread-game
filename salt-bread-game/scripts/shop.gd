@@ -381,8 +381,30 @@ func refresh_price_tags() -> void:
 		if l == null:
 			continue
 		var product := str(l.get_meta("product", PRODUCT))
+		if product == "*":
+			l.text = price_tag_text()
+			continue
 		var p := price_for(product)
 		l.text = str(l.get_meta("format", "%s원")) % Props.money_text(p)
+
+
+## 진열대 가격표 글: 파는 종류마다 "이름 가격", 한 줄에 둘씩 (플레인만 팔면 "플레인 소금빵  3,000원")
+func price_tag_text() -> String:
+	var kinds := sale_kinds()
+	if kinds.size() == 1:
+		return "%s  %s원" % [str(GameData.recipe(PRODUCT).get("name", "소금빵")), Props.money_text(price_for(PRODUCT))]
+	var parts: Array = []
+	for k in kinds:
+		var n := str(GameData.recipe(str(k)).get("name", k))
+		if str(k) != PRODUCT:
+			n = n.replace(" 소금빵", "").replace("소금빵", "")
+		else:
+			n = "소금빵"
+		parts.append("%s %s원" % [n, Props.money_text(price_for(str(k)))])
+	var lines: Array = []
+	for i in range(0, parts.size(), 2):
+		lines.append(" · ".join(parts.slice(i, i + 2)))
+	return "\n".join(lines)
 
 
 ## 판매가 / 기본값 (1 = 기본값, 1.3 = 30% 비쌈). 손님이 느끼는 비쌈: 평판이 높으면 조금 비싸도 괜찮게 느낀다
@@ -1011,8 +1033,14 @@ func react(breads: Array) -> Dictionary:
 	if sev.has("no_salt_top") and not keys.has("no_salt_top"):
 		keys.append("no_salt_top")
 	if keys.is_empty():
-		var has_cheese := breads.any(func(b: Variant) -> bool: return b is Dictionary and float((b as Dictionary).get("cheese_g", 0.0)) > 0.0)
-		keys = ["cheese_good" if has_cheese and _rng.randf() < 0.6 else "good"]
+		# 특별한 종류를 샀으면 가끔 그 빵 칭찬 (reactions.<종류>_good, 예: cheese_good·sausage_good)
+		var special: Array = []
+		for b in breads:
+			var k := kind_of(b if b is Dictionary else {})
+			var rk := k.replace("_salt_bread", "") + "_good"
+			if k != PRODUCT and GameData.section("reactions").has(rk) and not special.has(rk):
+				special.append(rk)
+		keys = [str(special[_rng.randi_range(0, special.size() - 1)]) if not special.is_empty() and _rng.randf() < 0.6 else "good"]
 		if cheap and _rng.randf() < float(pr.get("cheap_praise_chance", 0.6)):
 			keys = ["cheap_good"]
 	var lines: Array = []
@@ -1789,9 +1817,11 @@ func _make_offer() -> Dictionary:
 	if kind == "group":
 		var gn: Array = rc.get("group_names", ["단체"])
 		name = str(gn[_rng.randi_range(0, gn.size() - 1)])
+	# 가진 레시피 중에서 (플레인이 절반쯤, 나머지는 산 레시피 중 아무거나)
 	var recipe := PRODUCT
-	if owns_recipe("cheese_salt_bread") and _rng.randf() < 0.4:
-		recipe = "cheese_salt_bread"
+	var others: Array = sale_kinds().filter(func(k: Variant) -> bool: return str(k) != PRODUCT)
+	if not others.is_empty() and _rng.randf() < float(rc.get("special_chance", 0.5)):
+		recipe = str(others[_rng.randi_range(0, others.size() - 1)])
 	var request := ""
 	if kind == "custom" or (kind == "group" and _rng.randf() < float(ks.get("request_chance", 0.0))):
 		var reqs: Array = (rc.get("requests", {}) as Dictionary).keys()
@@ -2219,6 +2249,7 @@ func buy_recipe(id: String) -> String:
 	_update_hud()
 	# 레시피에 쓰는 재료 도구(치즈 등)를 바로 놓는다
 	get_parent().call("spawn_recipe_items")
+	refresh_price_tags.call_deferred()
 	return ""
 
 

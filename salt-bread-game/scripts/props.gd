@@ -550,6 +550,19 @@ static func _sack_stack(r: Node3D, s: Vector3) -> void:
 		label(r, "강력분 20kg", Vector3(0.01 * i, y, h.z - 0.019), 64, Color("#6b2a1a"), Vector3(0, -4.0 + i * 9.0, 0))
 
 
+## 레시피에서 반죽 말고 따로 쓰는 재료: [{id, per(한 개 g), when(언제)}]. data recipes.*.<재료>_per_piece
+const EXTRA_KEYS := [["cheese", "성형할 때"], ["sausage", "성형할 때"], ["mentaiko", "구운 뒤 붓으로"]]
+
+
+static func recipe_extras(recipe: Dictionary) -> Array:
+	var out: Array = []
+	for e in EXTRA_KEYS:
+		var key := str(e[0]) + "_per_piece"
+		if recipe.has(key):
+			out.append({"id": str(e[0]), "per": float(recipe.get(key, 0.0)), "when": str(e[1])})
+	return out
+
+
 ## 250.0 → "250", 4.5 → "4.5"
 static func num(v: float) -> String:
 	if is_equal_approx(v, roundf(v)):
@@ -576,12 +589,11 @@ static func recipe_lines(recipe_id: String) -> PackedStringArray:
 		# 허용 오차를 g 으로 (재료마다 목표의 ±%, 1g 단위)
 		var tg := maxf(roundf(float(targets[id]) * tol), 1.0)
 		lines.append("%s   %s g (±%s g)%s" % [str(info.get("name", id)), num(float(targets[id])), num(tg), note])
-	if recipe.has("cheese_per_piece"):
-		# 치즈는 반죽 재료가 아님: 성형할 때 한 개씩 올림 (계량 재료와 따로)
-		var cpp := float(recipe.get("cheese_per_piece", 10))
+	# 반죽 재료가 아닌 것: 성형할 때 올리는 치즈·소시지, 구운 뒤 바르는 명란버터 (계량 재료와 따로)
+	for ex in recipe_extras(recipe):
 		lines.append("")
-		lines.append("성형할 때 (볼에 넣지 않아요)")
-		lines.append("%s   한 개에 %s g · 모두 %s g" % [str((names.get("cheese", {}) as Dictionary).get("name", "치즈")), num(cpp), num(cpp * GameData.pieces(recipe))])
+		lines.append("%s (볼에 넣지 않아요)" % str(ex["when"]))
+		lines.append("%s   한 개에 %s g · 모두 %s g" % [str((names.get(str(ex["id"]), {}) as Dictionary).get("name", ex["id"])), num(float(ex["per"])), num(float(ex["per"]) * GameData.pieces(recipe))])
 	var steps: Array = recipe.get("steps", [])
 	if not steps.is_empty():
 		lines.append("")
@@ -768,7 +780,8 @@ static func _display_case(r: Node3D, s: Vector3, product: String) -> void:
 	tag.pixel_size = 0.0004
 	# 정산 화면에서 값을 바꾸면 shop.gd 가 고쳐 씀
 	tag.add_to_group("price_tag")
-	tag.set_meta("product", product)
+	# 파는 종류가 여럿이면 shop.refresh_price_tags 가 종류마다 한 줄에 둘씩 적는다 ("*")
+	tag.set_meta("product", "*")
 	tag.set_meta("format", pname + "  %s원")
 
 
@@ -923,6 +936,8 @@ static func build_item(spec: Dictionary) -> Node3D:
 		"takeout_bag": _takeout_bag(root, size)
 		"bread_plate": _bread_plate(root, spec)
 		"cheese": _cheese(root, size)
+		"sausage": _sausage_pack(root, size)
+		"mentaiko_pot": _mentaiko_pot(root, size)
 		"reserve_box": _reserve_box(root, size)
 		"scrubber": _scrubber(root, size)
 		"cloth": _cloth(root, size)
@@ -1246,6 +1261,40 @@ static func _cheese(r: Node3D, s: Vector3) -> void:
 	box(r, s, Vector3.ZERO, mi_("butter", Color("#f2b84b")), 0.004)
 	box(r, Vector3(s.x * 0.5, s.y + 0.002, s.z + 0.002), Vector3(-s.x * 0.2, 0, 0), mi_("foil", "#e8e2f0"), 0.004)
 	label(r, "치즈", Vector3(-s.x * 0.2, s.y * 0.5 + 0.0025, 0), 40, Color("#b0402a"), Vector3(-90, 0, 0))
+
+
+## 소시지 한 묶음: 투명 비닐 포장 위로 소시지 세 줄이 보임
+static func _sausage_pack(r: Node3D, s: Vector3) -> void:
+	box(r, Vector3(s.x, 0.006, s.z), Vector3(0, -s.y * 0.5 + 0.003, 0), mi_("plastic_white"), 0.002)
+	var sm := mi_("butter", "#b5563c")
+	sm.roughness = 0.35
+	for i in 3:
+		var c := cyl(r, 0.011, s.x - 0.012, Vector3(0, -s.y * 0.5 + 0.017, -s.z * 0.3 + i * s.z * 0.3), sm, Vector3(0, 0, 90), 14)
+		c.scale = Vector3(1, 1, 1)
+	var film := mi_("plastic_clear_white")
+	box(r, Vector3(s.x, s.y, s.z), Vector3.ZERO, film, 0.006)
+	label(r, "소시지", Vector3(0, s.y * 0.5 + 0.0015, s.z * 0.3), 36, Color("#8a2a1a"), Vector3(-90, 0, 0))
+
+
+## 명란버터 종지 + 붓 (붓을 들고 구운 빵을 문질러 바름)
+static func _mentaiko_pot(r: Node3D, s: Vector3) -> void:
+	var rad := s.x * 0.5
+	var hh := s.y * 0.5
+	turned(r, PackedVector2Array([Vector2(0, -hh), Vector2(rad * 0.8, -hh), Vector2(rad, hh), Vector2(rad - 0.004, hh), Vector2(rad * 0.75, -hh + 0.005), Vector2(0, -hh + 0.005)]),
+		Vector3.ZERO, mi_("enamel", "#f4efe6"), Vector3.ZERO, 28)
+	var roe := mi_("butter", "#d8563e")
+	roe.roughness = 0.3
+	cyl(r, rad - 0.005, 0.004, Vector3(0, hh - 0.01, 0), roe, Vector3.ZERO, 24)
+	# 붓: 나무 손잡이를 종지에 걸쳐 두고, 털 끝이 버터에 잠김
+	var brush := Node3D.new()
+	brush.position = Vector3(0, hh, 0)
+	brush.rotation_degrees = Vector3(0, 0, -35)
+	r.add_child(brush)
+	cyl(brush, 0.0045, 0.11, Vector3(0, 0.05, 0), mi_("wood_light"), Vector3.ZERO, 10)
+	cyl(brush, 0.006, 0.012, Vector3(0, -0.004, 0), mi_("steel"), Vector3.ZERO, 12)
+	turned(brush, PackedVector2Array([Vector2(0, -0.034), Vector2(0.004, -0.03), Vector2(0.0065, -0.012), Vector2(0.0055, -0.009), Vector2(0, -0.009)]),
+		Vector3.ZERO, mi_("butter", "#e8a070"), Vector3.ZERO, 12)
+	label(r, "명란", Vector3(0, -hh * 0.2, rad + 0.001), 40, Color("#b0402a"))
 
 
 ## 예약 선반: 나무 틀 두 단 + 칸마다 카드, 위에 "예약" 판

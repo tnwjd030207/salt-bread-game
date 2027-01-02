@@ -586,6 +586,10 @@
     "salt": { "name": "소금", "kind": "powder", "color": "#fbfbfa", "density": 1.2, "min_rate": 0.6, "max_rate": 8, "tilt_deg": 110, "flow_start": 0.4, "verb": "붓기" },
     "yeast": { "name": "이스트", "kind": "powder", "color": "#c8a878", "density": 0.6, "min_rate": 0.5, "max_rate": 6, "tilt_deg": 120, "flow_start": 0.4, "verb": "붓기" },
     "butter": { "name": "버터", "kind": "chunk", "color": "#f3dd8a", "density": 0.95, "min_rate": 2, "max_rate": 8, "tilt_deg": 0, "flow_start": 0.15, "verb": "떼어 넣기" },
+    "squid_ink": { "name": "오징어 먹물", "kind": "liquid", "color": "#121014", "density": 1.05, "min_rate": 1, "max_rate": 6, "flow_curve": 1.8, "tilt_deg": 110, "flow_start": 0.4, "verb": "붓기" },
+    "sausage": { "name": "소시지", "kind": "chunk", "color": "#b5563c", "density": 1.0, "min_rate": 2, "max_rate": 8, "tilt_deg": 0, "flow_start": 0.15, "verb": "올리기", "shaping_only": true },
+    "mentaiko": { "name": "명란버터", "kind": "chunk", "color": "#d8563e", "glaze": "#e07a56", "density": 1.0, "min_rate": 2, "max_rate": 8, "tilt_deg": 0, "flow_start": 0.15, "verb": "바르기", "shaping_only": true,
+      "bowl_note": "명란버터는 반죽에 넣지 않아요. 구운 빵에 붓으로 발라요", "bowl_hint": "명란버터는 볼에 넣지 않아요 · 구운 빵을 누른 채 문질러 바르기" },
     "cheese": { "name": "치즈", "kind": "chunk", "color": "#f2b84b", "density": 1.1, "min_rate": 2, "max_rate": 8, "tilt_deg": 0, "flow_start": 0.15, "verb": "떼어 넣기", "shaping_only": true, "_shaping_note": "shaping_only: 반죽(볼)에는 안 넣고 성형할 때 밀어 편 반죽 위에만 올림" }
   },
 
@@ -767,6 +771,8 @@
       "position": [-2.7, 0.962, -0.85], "rotation_deg": [0, 90, 0], "mass": 0.3 },
     { "id": "cocoa", "name": "코코아 통", "model": "tub", "label": "코코아", "recipe": "choco_salt_bread",
       "ingredient": "cocoa", "pour_offset": [0.0, 0.06, 0.0], "radius_top": 0.05, "height": 0.12, "lid_color": "#5a3420", "content_color": "#5a3420", "collision": "cylinder", "position": [-2.55, 0.962, -0.55], "rotation_deg": [0, 90, 0], "mass": 0.3 },
+    { "id": "squid_ink", "name": "먹물 통", "model": "tub", "label": "먹물", "recipe": "ink_salt_bread",
+      "ingredient": "squid_ink", "pour_offset": [0.0, 0.06, 0.0], "radius_top": 0.045, "height": 0.12, "lid_color": "#1a1a1e", "content_color": "#121014", "collision": "cylinder", "position": [-2.55, 0.962, -0.76], "rotation_deg": [0, 90, 0], "mass": 0.3 },
     { "id": "sugar", "name": "설탕 통", "model": "tub", "label": "설탕",
       "ingredient": "sugar", "pour_offset": [0.0, 0.06, 0.0],
       "radius_top": 0.05, "height": 0.12, "lid_color": "#d9822b", "content_color": "#efe3c4",
@@ -789,6 +795,14 @@
       "ingredient": "cheese", "pour_offset": [0.0, -0.02, 0.0],
       "size": [0.11, 0.035, 0.08],
       "position": [0.33, 1.0195, -2.15], "mass": 0.5 },
+    { "id": "sausage", "name": "소시지", "model": "sausage", "recipe": "sausage_salt_bread",
+      "ingredient": "sausage", "pour_offset": [0.0, -0.02, 0.0],
+      "size": [0.13, 0.03, 0.08],
+      "position": [0.33, 1.015, -1.82], "mass": 0.4 },
+    { "id": "mentaiko_pot", "name": "명란버터와 붓", "model": "mentaiko_pot", "recipe": "mentaiko_salt_bread",
+      "ingredient": "mentaiko", "pour_offset": [0.0, -0.02, 0.0],
+      "size": [0.09, 0.045, 0.09],
+      "position": [-1.0, 1.0225, -1.85], "mass": 0.3 },
     { "id": "rolling_pin", "name": "밀대", "model": "rolling_pin", "tool": "rolling_pin", "no_roll": true, "anchor": true,
       "radius_top": 0.025, "height": 0.45,
       "collision": "cylinder",
@@ -876,6 +890,9 @@
     "steam_sec": 45.0,
     "sizzle": { "start_sec": 6.0, "full_sec": 16.0, "fade_sec": 48.0, "end_sec": 70.0 },
     "salt_flakes": 13,
+    "_brush_note": "brush_per_px: 명란버터 붓질 때 마우스 1px 에 발리는 양 (1 이면 다 바름, 0.0022 ≈ 좌우로 3~4번), roe_dots: 다 바르면 보이는 명란 알갱이 수",
+    "brush_per_px": 0.0022,
+    "roe_dots": 26,
     "_display_note": "진열대 자리 (가로 × 세로 줄)",
     "display_columns": 7,
     "_bowl_note": "bowl_max_pieces: 볼 하나에 담을 수 있는 최대 개수 (이만큼 반죽이 알맞게 발효하면 볼 테두리까지 참). 더 부으면 안 담김",
@@ -931,6 +948,32 @@
         "성형: 밀대로 길게 → 버터 → 넓은 쪽부터 말기",
         "굽기: 코코아 색이라 어두워 보여요 · 굽는 시간은 플레인과 같게"
       ]
+    },
+    "sausage_salt_bread": {
+      "name": "소시지 소금빵",
+      "_note": "반죽은 플레인 그대로(base). 치즈처럼 밀고 버터를 올린 뒤 소시지를 올려 함께 만다 (양 끝으로 소시지가 보임). sausage_per_piece: 한 개에 넣는 소시지(g)",
+      "base": "plain_salt_bread",
+      "sausage_per_piece": 25,
+      "unlock_day": 8, "price": 60000,
+      "steps": ["계량·반죽: 플레인 소금빵과 같아요 (소시지는 볼에 넣지 않아요)", "발효: 처음보다 두 배쯤 부풀어 팽팽해질 때까지", "분할: {pieces}개, 같은 무게로", "성형: 밀대로 길게 → 버터 → 소시지 올리기 → 넓은 쪽부터 말기", "굽기: 오븐 문 창으로 보고 황금색이면 꺼내기"]
+    },
+    "ink_salt_bread": {
+      "name": "먹물 소금빵",
+      "_note": "오징어 먹물을 넣은 검은 반죽 (플레인 + 먹물, 물 조금 덜). bake_palette: bake_colors 구간마다 쓸 색 — 검은 반죽이라 덜 익음은 잿빛에 윤기 없음, 황금색 구간은 새까맣고 반질, 진갈색은 밤색이 돌고, 탐은 윤기 없는 잿빛 숯색 (윤기·거칠기도 달라 눈으로 구분)",
+      "base": "plain_salt_bread",
+      "ingredients": { "flour": 500, "water": 305, "sugar": 30, "salt": 10, "yeast": 8, "butter": 30, "squid_ink": 12 },
+      "tint": "#3c383c",
+      "bake_palette": ["#8a8690", "#56515c", "#1c1920", "#5a3222", "#3a3431"],
+      "unlock_day": 10, "price": 80000,
+      "steps": ["계량: 먹물 12g 넣고 물은 305g", "반죽: 매끈해질 때까지 치대기", "발효: 처음보다 두 배쯤 부풀어 팽팽해질 때까지", "분할: {pieces}개, 같은 무게로", "성형: 밀대로 길게 → 버터 → 넓은 쪽부터 말기", "굽기: 잿빛이면 덜 익음 · 새까맣고 반질하면 딱 좋음 · 밤색이 돌면 너무 구움"]
+    },
+    "mentaiko_salt_bread": {
+      "name": "명란 소금빵",
+      "_note": "반죽·성형은 플레인 그대로. 구운 빵에 붓으로 명란버터를 발라야 명란 소금빵 (안 바르면 플레인). mentaiko_per_piece: 한 개에 바르는 명란버터(g). 소금 뿌리기는 다른 빵과 같음",
+      "base": "plain_salt_bread",
+      "mentaiko_per_piece": 6,
+      "unlock_day": 12, "price": 90000,
+      "steps": ["계량·반죽·성형: 플레인 소금빵과 같아요", "발효: 처음보다 두 배쯤 부풀어 팽팽해질 때까지", "분할: {pieces}개, 같은 무게로", "굽기: 오븐 문 창으로 보고 황금색이면 꺼내기", "굽고 나서: 명란버터 붓을 들고 빵을 누른 채 문질러 바르기 (안 바르면 플레인) → 소금 뿌리기"]
     }
   },
 
@@ -998,6 +1041,7 @@
       "flour": { "voice": "powder", "db": -6.0 },
       "sugar": { "voice": "grain", "db": -9.0 },
       "cocoa": { "voice": "powder", "db": -8.0 },
+      "squid_ink": { "voice": "liquid", "db": -17.0 },
       "salt": { "voice": "grain_fine", "db": -11.0 },
       "yeast": { "voice": "grain_fine", "db": -13.0 },
       "water": { "voice": "liquid", "db": -15.0 },
@@ -1103,6 +1147,8 @@
     "review_lines": [1, 2],
     "_cheese_note": "cheese_fan_chance: 진열대에 치즈 소금빵이 있으면 그걸 먼저 고르는 손님 비율",
     "cheese_fan_chance": 0.4,
+    "_kind_fans_note": "kind_fans: 빵 종류마다 그걸 좋아하는 손님 비율 (가게에서 파는 종류 중에서, 순서를 섞어 하나만). 좋아하는 종류가 진열대에 있으면 그걸 먼저 고름",
+    "kind_fans": { "cheese_salt_bread": 0.3, "sausage_salt_bread": 0.25, "choco_salt_bread": 0.2, "ink_salt_bread": 0.2, "mentaiko_salt_bread": 0.25 },
     "_impatient_note": "계산대 맨 앞에서(또는 봉투를 기다리며) 이만큼(초 × 손님 종류의 patience) 기다리면 한마디",
     "impatient_after_sec": 14,
     "impatient_hand_after_sec": 16,
@@ -1151,6 +1197,9 @@
   "reactions": {
     "_note": "손님이 계산 후 하는 말. 문제가 여럿이면 가장 큰 것 하나 (raw > undercooked/burnt > 나머지)",
     "good": ["겉은 바삭하고 속은 촉촉해요! 또 올게요", "버터 향이 진짜 좋네요", "딱 제가 좋아하는 소금빵이에요", "와, 아직 따뜻해요!", "짭짤하고 고소해요", "이 집 소금빵 소문 듣고 왔는데 진짜네요", "바삭바삭 소리가 나요", "버터가 쭉 배어 있어요", "친구한테도 알려 줄게요", "오늘 빵 잘 나왔네요!"],
+    "sausage_good": ["소시지가 톡 터지면서 짭짤해요!", "소시지랑 버터 조합 최고예요", "든든해서 한 끼로도 좋겠어요", "양 끝에 소시지가 바삭하게 구워졌어요"],
+    "ink_good": ["먹물 빵은 처음인데 고소하네요", "까만 게 신기한데 맛있어요!", "바다 향이 살짝 나서 좋아요", "겉이 반질반질 예쁘게 구워졌어요"],
+    "mentaiko_good": ["명란버터 향이 확 나요!", "짭조름한 명란이 딱 좋아요", "명란 소금빵 또 사러 올게요", "고소하고 살짝 매콤해서 맛있어요"],
     "cheese_good": ["치즈가 쭉 늘어나요!", "짭짤한 치즈랑 버터가 잘 어울려요", "치즈 소금빵 처음 먹어 보는데 맛있네요", "녹은 치즈가 바삭하게 구워졌어요"],
     "raw": ["이거… 안 구운 반죽 아닌가요?"],
     "undercooked": ["속이 덜 익었어요", "겉이 하얗고 덜 구워졌네요", "가운데가 좀 말랑하게 덜 익었어요", "조금만 더 구우셨어야 할 것 같아요"],
@@ -1238,6 +1287,8 @@
     "flies": 0
   },
   "reservations": {
+    "_special_note": "special_chance: 예약이 플레인이 아닌 가진 레시피(치즈·소시지·먹물·명란 등) 중 하나일 확률",
+    "special_chance": 0.5,
     "_note": "모니터가 있으면 들어오는 예약 문의 (모두 내일 찾으러 옴). interval_sec: 다음 문의까지 현실 초 [최소, 최대], answer_sec: 이 안에 수락·거절 안 하면 사라짐(거절·놓쳐도 벌점 없음), max_open: 동시에 떠 있는 문의 수, pickup_minutes: 내일 찾으러 오는 시각 범위(게임 분, 600 = 10:00), wait_sec: 찾으러 왔는데 상자가 안 찼을 때 기다려 주는 현실 초, fail_score: 끝내 못 받으면 평판 점수",
     "_per_day_note": "하루에 들어오는 예약 문의 수. 평판이 high_from 보다 낮으면 low [최소, 최대] (하루 1~3번 꼴), 높을수록 high 까지 늘어남 (평판 100 = high). offer_minutes: 문의가 오는 게임 시각 범위 (310 = 05:10, 1140 = 19:00). 예약을 많이 받으면 돈은 벌지만 그만큼 진열대 빵이 모자라 빈 진열대를 본 손님이 실망(평판 ↓)",
     "_open_note": "open_after_days: 모니터를 산 날부터 이 날 수가 지나야 예약 문의가 옴 (그날 예약 튜토리얼). count_grow: 평판 50→100 에 따라 주문 최대 개수 배율. feedback: 찾으러 온 손님 만족도(0~100)가 liked_from 이상이면 평판 +liked_rep + 팁 tip_percent%, okay_from 이상이면 +okay_rep, 아래면 bad_rep",
@@ -1431,7 +1482,7 @@
     "notice_grace_days": 3,
     "revisit_days": 3,
     "_prices_note": "치즈 소금빵은 정한 소금빵 값 + (치즈 소금빵 기본값 - 플레인 기본값)",
-    "default_prices": { "plain_salt_bread": 3000, "cheese_salt_bread": 3800, "choco_salt_bread": 4000 },
+    "default_prices": { "plain_salt_bread": 3000, "cheese_salt_bread": 3800, "choco_salt_bread": 4000, "sausage_salt_bread": 4000, "ink_salt_bread": 4200, "mentaiko_salt_bread": 4500 },
     "_supplies_note": "발주 재료. pack_g 한 봉 무게, price 한 봉 값, shelf_days 들어온 다음 날부터 쓸 수 있는 날 수, start_g 처음 재고. 물은 수돗물이라 없음",
     "supplies": {
       "flour": { "pack_g": 2000, "price": 6000, "shelf_days": 30, "start_g": 3000 },
@@ -1440,7 +1491,10 @@
       "salt": { "pack_g": 1000, "price": 2000, "shelf_days": 365, "start_g": 300 },
       "yeast": { "pack_g": 100, "price": 4000, "shelf_days": 14, "start_g": 60 },
       "butter": { "pack_g": 450, "price": 9000, "shelf_days": 10, "start_g": 450 },
-      "cheese": { "pack_g": 500, "price": 8000, "shelf_days": 7, "start_g": 0, "recipe": "cheese_salt_bread" }
+      "cheese": { "pack_g": 500, "price": 8000, "shelf_days": 7, "start_g": 0, "recipe": "cheese_salt_bread" },
+      "sausage": { "pack_g": 500, "price": 7000, "shelf_days": 7, "start_g": 0, "recipe": "sausage_salt_bread" },
+      "squid_ink": { "pack_g": 100, "price": 6000, "shelf_days": 30, "start_g": 0, "recipe": "ink_salt_bread" },
+      "mentaiko": { "pack_g": 200, "price": 9000, "shelf_days": 5, "start_g": 0, "recipe": "mentaiko_salt_bread" }
     },
     "_seizable_note": "월세를 못 내면 이 순서로 가져간다 (저울·반죽기·작업대·오븐은 안 가져감)",
     "seizable": [

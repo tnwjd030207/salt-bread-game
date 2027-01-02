@@ -30,6 +30,8 @@ var quality: Dictionary = {}
 var flatten := 0.0  ## 0 = 덩어리, 1 = 길쭉한 삼각형으로 다 밀림
 var butter_g := 0.0
 var cheese_g := 0.0  ## 치즈 소금빵: 말 때 넣은 치즈 (g)
+var sausage_g := 0.0  ## 소시지 소금빵: 말 때 넣은 소시지 (g)
+var brush := 0.0  ## 명란 소금빵: 구운 뒤 붓으로 바른 명란버터 (0~1, 1 이면 다 바름)
 var recipe_id := ""  ## 어느 레시피 볼에서 나온 반죽인지 (치즈 소금빵 반죽이면 치즈를 올리라고 알려 줌)
 var res_info: Dictionary = {}  ## 예약 주문용으로 만든 반죽이면 그 주문 {id, label, ...}
 var roll := 0.0  ## 0 → 1 넓은 쪽부터 말린 정도
@@ -61,6 +63,10 @@ var _butter_mi: MeshInstance3D
 var _cheese_mi: MeshInstance3D
 var _cheese_ends: Array[MeshInstance3D] = []
 static var _cheese_mat: StandardMaterial3D
+var _sausage_mi: MeshInstance3D  ## 밀어 편 반죽 위에 올린 소시지 (말면 안에 감기고 양 끝이 보임)
+static var _sausage_mat: StandardMaterial3D
+var _roe: Array[MeshInstance3D] = []  ## 명란버터 알갱이 (바를수록 늘어남)
+static var _roe_mat: StandardMaterial3D
 var _box: BoxShape3D
 var _col: CollisionShape3D
 var _key := ""
@@ -163,7 +169,7 @@ func add_butter(g: float) -> bool:
 
 ## 밀린 반죽에 치즈 올리기 (치즈 소금빵). 버터와 같이, 말기 전에. 올릴 수 없으면 false.
 func add_cheese(g: float) -> bool:
-	if not is_sheet() or cheese_g > 0.0 or roll > 0.001:
+	if not is_sheet() or cheese_g > 0.0 or sausage_g > 0.0 or roll > 0.001:
 		return false
 	cheese_g = g
 	_rebuild()
@@ -173,6 +179,73 @@ func add_cheese(g: float) -> bool:
 ## 치즈 소금빵인지
 func is_cheese() -> bool:
 	return cheese_g > 0.0
+
+
+## 밀린 반죽에 소시지 올리기 (소시지 소금빵). 치즈와 같이 말기 전에, 한 반죽에 속재료는 하나만
+func add_sausage(g: float) -> bool:
+	if not is_sheet() or cheese_g > 0.0 or sausage_g > 0.0 or roll > 0.001:
+		return false
+	sausage_g = g
+	_rebuild()
+	return true
+
+
+func has_filling() -> bool:
+	return cheese_g > 0.0 or sausage_g > 0.0
+
+
+## 명란버터를 바를 수 있는 빵인지: 구웠고, 속재료·색 반죽이 아니고(플레인·명란 반죽), 아직 다 안 바름, 상하지 않음
+func can_brush() -> bool:
+	if baked_sec <= 0.0 or not rolled or has_filling() or brush >= 1.0 or age_days > 0:
+		return false
+	return recipe_id == "" or not GameData.recipe(recipe_id).has("tint")
+
+
+func is_brushed() -> bool:
+	return brush >= 1.0
+
+
+## 붓질 한 번 (amount 0~1 만큼 더 바름). 다 바르면 true
+func add_brush(amount: float) -> bool:
+	if not can_brush():
+		return false
+	brush = minf(brush + amount, 1.0)
+	_apply_brush()
+	if brush >= 1.0:
+		display_name = bread_name()
+	return brush >= 1.0
+
+
+## 바른 만큼 겉이 주홍빛으로 반질반질 + 명란 알갱이
+func _apply_brush() -> void:
+	if _bake_mat == null or brush <= 0.0:
+		return
+	_bake_mat.albedo_color = bread_color(recipe_id, baked_sec).lerp(GameData.color(GameData.section("ingredients").get("mentaiko", {}).get("glaze"), Color("#e07a56")), 0.62 * brush)
+	_bake_mat.clearcoat = maxf(_bake_mat.clearcoat, 0.75 * brush)
+	if _roe_mat == null:
+		_roe_mat = StandardMaterial3D.new()
+		_roe_mat.albedo_color = GameData.color(GameData.section("ingredients").get("mentaiko", {}).get("color"), Color("#d8563e"))
+		_roe_mat.roughness = 0.3
+	var want := int(roundf(float(GameData.section("process").get("roe_dots", 16)) * brush))
+	if _roe.size() >= want or not rolled or _log_r <= 0.0:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = get_instance_id() + 31
+	var dot := BoxMesh.new()
+	dot.size = Vector3(0.0028, 0.0018, 0.0028)
+	for i in want:
+		var t := clampf(0.5 + rng.randfn(0.0, 0.16), 0.15, 0.85)
+		var a := PI * 0.5 + rng.randfn(0.0, 0.45)
+		var sc := rng.randf_range(0.7, 1.3)
+		if i < _roe.size():
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = dot
+		mi.material_override = _roe_mat
+		mi.scale = Vector3.ONE * sc
+		mi.position = log_point(t, a, _log_r, _log_len, 3.0) + Vector3.UP * 0.001
+		_shape_root.add_child(mi)
+		_roe.append(mi)
 
 
 func add_roll(amount: float) -> void:
@@ -246,6 +319,10 @@ func _build() -> void:
 		_cheese_mat = StandardMaterial3D.new()
 		_cheese_mat.albedo_color = GameData.color(GameData.section("ingredients").get("cheese", {}).get("color"), Color("#f2b84b"))
 		_cheese_mat.roughness = 0.4
+	if _sausage_mat == null:
+		_sausage_mat = StandardMaterial3D.new()
+		_sausage_mat.albedo_color = GameData.color(GameData.section("ingredients").get("sausage", {}).get("color"), Color("#b5563c"))
+		_sausage_mat.roughness = 0.35
 	_material.albedo_color = Color("#f2e7cf") * tint()
 
 	_shape_root = Node3D.new()
@@ -272,6 +349,20 @@ func _build() -> void:
 		e.material_override = _cheese_mat
 		_shape_root.add_child(e)
 		_cheese_ends.append(e)
+
+	# 소시지: 밀어 편 반죽 위엔 가로로 한 줄, 다 말면 양 끝이 삐져나옴
+	_sausage_mi = MeshInstance3D.new()
+	var sm := CylinderMesh.new()
+	sm.top_radius = 0.0105
+	sm.bottom_radius = 0.0105
+	sm.height = 1.0
+	sm.radial_segments = 12
+	sm.rings = 1
+	_sausage_mi.mesh = sm
+	_sausage_mi.material_override = _sausage_mat
+	_sausage_mi.rotation_degrees = Vector3(0, 0, 90)
+	_sausage_mi.visible = false
+	_shape_root.add_child(_sausage_mi)
 
 	_box = BoxShape3D.new()
 	_col = CollisionShape3D.new()
@@ -331,7 +422,7 @@ func _do_rebuild() -> void:
 
 
 func _rebuild() -> void:
-	var key := "%d_%d_%d_%d" % [roundi(flatten * 120.0), roundi(roll * 120.0), int(butter_g > 0.0), int(rolled)] + "_%d" % int(cheese_g > 0.0)
+	var key := "%d_%d_%d_%d" % [roundi(flatten * 120.0), roundi(roll * 120.0), int(butter_g > 0.0), int(rolled)] + "_%d_%d" % [int(cheese_g > 0.0), int(sausage_g > 0.0)]
 	if key == _key:
 		return
 	_key = key
@@ -395,6 +486,17 @@ func _rebuild() -> void:
 		if e.visible:
 			var sx := -1.0 if i == 0 else 1.0
 			e.position = Vector3(sx * (_log_len * 0.5 - 0.004), _log_r * 0.55, 0.0)
+	var sausage_z := z_wide - 0.05
+	if sausage_g > 0.0 and rolled:
+		_sausage_mi.visible = true
+		_sausage_mi.position = Vector3(0, _log_r * 0.7, _log_mi.position.z)
+		_sausage_mi.scale = Vector3(1.0, _log_len + 0.03, 1.0)  # 원기둥 높이 방향이 가로 (양 끝 1.5cm씩 보임)
+	elif sausage_g > 0.0 and z_cut_now > sausage_z - 0.005:
+		_sausage_mi.visible = true
+		_sausage_mi.position = Vector3(0, sheet_h + 0.011, sausage_z)
+		_sausage_mi.scale = Vector3(1.0, minf(width * 0.8, 0.11), 1.0)
+	else:
+		_sausage_mi.visible = false
 
 	# 높이·충돌 맞추기 (바닥 높이는 그대로 두고 위로만 커지거나 줄어듦)
 	var old_half := half_extents.y if _box.size.y > 0.0 else -1.0
@@ -410,9 +512,11 @@ func _rebuild() -> void:
 		global_position += global_basis.y * (h * 0.5 - old_half)
 
 	if rolled:
-		display_name = "성형한 치즈 반죽" if cheese_g > 0.0 else "성형한 %s반죽" % _kind_prefix()
+		display_name = "성형한 %s반죽" % _kind_prefix()
 	elif cheese_g > 0.0:
 		display_name = "치즈 넣은 반죽"
+	elif sausage_g > 0.0:
+		display_name = "소시지 넣은 반죽"
 	elif butter_g > 0.0:
 		display_name = "버터 올린 반죽"
 	elif flatten >= 1.0:
@@ -655,7 +759,7 @@ func bake(dt: float) -> void:
 	# 오븐에서 위로 더 부풀고 길이는 조금만 늘어난다
 	var k := rise - 1.0
 	_shape_root.scale = Vector3(1.0 + k * 0.4, 1.0 + k * 1.3, 1.0 + k * 0.9)
-	_bake_mat.albedo_color = bake_color(baked_sec) * tint()
+	_bake_mat.albedo_color = bread_color(recipe_id, baked_sec)
 	_bake_mat.vertex_color_use_as_albedo = true
 	if rolled:
 		_update_skirt()
@@ -670,10 +774,12 @@ func bake(dt: float) -> void:
 	_bake_mat.clearcoat_roughness = lerpf(0.5, 0.28, brown)
 	_bake_mat.metallic_specular = lerpf(0.5, 0.65, brown)
 	_bake_mat.subsurf_scatter_strength = lerpf(0.3, 0.05, brown)
+	if brush > 0.0:
+		_apply_brush()
 	if not rolled:
 		display_name = "굽는 반죽"
 	else:
-		display_name = "치즈 소금빵" if cheese_g > 0.0 else ("%s소금빵" % _kind_prefix())
+		display_name = bread_name()
 
 
 ## 끝까지 말면 삼각형의 뾰족한 끝이 빵 뒤쪽 아래에 혀처럼 납작하게 붙는다
@@ -769,10 +875,16 @@ func _update_skirt() -> void:
 	# 빵이 위로 부푸는 만큼(_shape_root 스케일) 테두리는 납작하게 남도록 되돌린다
 	var sr := _shape_root.scale
 	_skirt_mi.scale = Vector3(lerpf(0.75, 1.0, grow), 1.0 / maxf(sr.y, 0.01), lerpf(0.75, 1.0, grow))
-	var c := bake_color(baked_sec + 14.0)
+	if GameData.recipe(recipe_id).has("bake_palette"):
+		# 먹물처럼 어두운 반죽: 테두리도 같은 색 계열로 조금 더 진하게 (주황빛이 돌지 않게)
+		_skirt_mat.albedo_color = bread_color(recipe_id, baked_sec).darkened(0.2)
+		if _rim_mat != null:
+			_rim_mat.albedo_color = bread_color(recipe_id, baked_sec).darkened(0.35)
+		return
+	var c := bread_color(recipe_id, baked_sec + 14.0)
 	_skirt_mat.albedo_color = Color(c.r * 0.92, c.g * 0.8, c.b * 0.62)
 	if _rim_mat != null:
-		var c2 := bake_color(baked_sec + 24.0)
+		var c2 := bread_color(recipe_id, baked_sec + 24.0)
 		_rim_mat.albedo_color = Color(c2.r * 0.85, c2.g * 0.7, c2.b * 0.5)
 
 
@@ -887,14 +999,43 @@ func tint() -> Color:
 	return GameData.color(GameData.recipe(recipe_id).get("tint"), Color.WHITE) if recipe_id != "" else Color.WHITE
 
 
-## 이름 앞에 붙는 종류 ("초코 "). 플레인은 없음
+## 이름 앞에 붙는 종류 ("초코 ", "치즈 ", "소시지 ", "먹물 ", "명란 "). 플레인은 없음
 func _kind_prefix() -> String:
-	if recipe_id == "" or recipe_id == "plain_salt_bread" or not GameData.recipe(recipe_id).has("tint"):
+	var k := preload("res://scripts/service.gd").kind_of(bread_info())
+	if k == "" or k == "plain_salt_bread":
 		return ""
-	return str(GameData.recipe(recipe_id).get("name", "")).replace("소금빵", "")
+	return str(GameData.recipe(k).get("name", "")).replace("소금빵", "")
+
+
+## 구운 빵 이름 ("명란 소금빵", 안 바른 명란 반죽은 "소금빵")
+func bread_name() -> String:
+	return "%s소금빵" % _kind_prefix()
 
 
 static func bake_color(sec: float) -> Color:
+	return _palette_color([], sec)
+
+
+## 레시피별 구운 색: bake_palette 가 있으면 그 색들(먹물처럼 어두운 반죽도 덜 익음·황금·탐이 보이게), 없으면 기본 색 × tint
+static func bread_color(rid: String, sec: float) -> Color:
+	var r: Dictionary = GameData.recipe(rid) if rid != "" else {}
+	var pal: Array = r.get("bake_palette", [])
+	if not pal.is_empty():
+		return _palette_color(pal, sec)
+	return bake_color(sec) * GameData.color(r.get("tint"), Color.WHITE)
+
+
+## 손님 쟁반·봉투 속 작은 빵 색 (바른 명란버터 포함)
+static func info_color(info: Dictionary) -> Color:
+	var c := bread_color(str(info.get("recipe_id", "")), float(info.get("baked_sec", 30.0)))
+	var b := float(info.get("brush", 0.0))
+	if b > 0.0:
+		c = c.lerp(GameData.color(GameData.section("ingredients").get("mentaiko", {}).get("glaze"), Color("#e07a56")), 0.5 * b)
+	return c
+
+
+## pal: bake_colors 구간마다 바꿀 색 (비면 bake_colors 색 그대로)
+static func _palette_color(pal: Array, sec: float) -> Color:
 	var keys: Array[Vector2] = []  # (시간, 구간 번호)
 	var colors: Array[Color] = []
 	var start := 0.0
@@ -902,7 +1043,7 @@ static func bake_color(sec: float) -> Color:
 	for i in entries.size():
 		var e: Dictionary = entries[i]
 		var until := float(e.get("until_sec", 0.0))
-		var c := GameData.color(e.get("color"), Color.WHITE)
+		var c := GameData.color(pal[i] if i < pal.size() else e.get("color"), Color.WHITE)
 		if i == 0:
 			keys.append(Vector2(0.0, i))
 			colors.append(c)
@@ -968,6 +1109,8 @@ func bread_info() -> Dictionary:
 		"grams": grams,
 		"butter_g": butter_g,
 		"cheese_g": cheese_g,
+		"sausage_g": sausage_g,
+		"brush": brush,
 		"recipe_id": recipe_id,
 		"res_info": res_info,
 		"rolled": rolled,
@@ -987,6 +1130,7 @@ func freeze_data() -> Dictionary:
 	var d := portion(1.0)
 	d["butter_g"] = butter_g
 	d["cheese_g"] = cheese_g
+	d["sausage_g"] = sausage_g
 	d["frozen"] = true
 	return d
 
@@ -996,6 +1140,7 @@ func thaw(data: Dictionary) -> void:
 	flatten = 1.0
 	butter_g = float(data.get("butter_g", 0.0))
 	cheese_g = float(data.get("cheese_g", 0.0))
+	sausage_g = float(data.get("sausage_g", 0.0))
 	roll = 1.0
 	rolled = true
 	rolling_now = false
@@ -1022,6 +1167,7 @@ static func restore(parent: Node, d: Dictionary, xf: Transform3D, age: int) -> R
 	var b: RigidBody3D = spawn(parent, d, xf.origin)
 	b.set("butter_g", float(d.get("butter_g", 0.0)))
 	b.set("cheese_g", float(d.get("cheese_g", 0.0)))
+	b.set("sausage_g", float(d.get("sausage_g", 0.0)))
 	b.set("flatten", 1.0 if bool(d.get("rolled", false)) else 0.0)
 	b.set("roll", 1.0 if bool(d.get("rolled", false)) else 0.0)
 	b.set("rolled", bool(d.get("rolled", false)))
@@ -1030,6 +1176,10 @@ static func restore(parent: Node, d: Dictionary, xf: Transform3D, age: int) -> R
 	b.call("bake", float(d.get("baked_sec", 0.0)))
 	if bool(d.get("salted", false)):
 		b.call("add_salt_topping")
+	if float(d.get("brush", 0.0)) > 0.0:
+		b.set("brush", float(d.get("brush", 0.0)))
+		b.call("_apply_brush")
+		b.set("display_name", b.call("bread_name"))
 	b.set("quality", (d.get("quality", {}) as Dictionary).duplicate())
 	b.global_transform = xf
 	b.call("set_age", age)
@@ -1055,9 +1205,9 @@ func set_age(age: int) -> void:
 	_bake_mat.roughness = 0.95
 	if is_moldy():
 		_add_mold(sp)
-		display_name = "상한 " + ("치즈 소금빵" if cheese_g > 0.0 else "소금빵")
+		display_name = "상한 " + bread_name()
 	else:
-		display_name = "딱딱해진 " + ("치즈 소금빵" if cheese_g > 0.0 else "소금빵")
+		display_name = "딱딱해진 " + bread_name()
 
 
 ## 곰팡이: 빵 겉면 색에 얼룩덜룩 번진 옅은 회녹색 반점을 섞는다 (튀어나온 덩어리 없이, 겉면 무늬로)
@@ -1121,7 +1271,7 @@ func _process(delta: float) -> void:
 
 func net_state() -> Dictionary:
 	return {"n": display_name, "h": is_held, "grams": snappedf(grams, 0.1), "proof": snappedf(proof, 0.01), "knead": snappedf(knead, 0.01),
-		"contents": contents, "recipe_id": recipe_id, "quality": quality, "res_info": res_info, "butter_g": butter_g, "cheese_g": cheese_g,
+		"contents": contents, "recipe_id": recipe_id, "quality": quality, "res_info": res_info, "butter_g": butter_g, "cheese_g": cheese_g, "sausage_g": sausage_g, "brush": snappedf(brush, 0.05),
 		"flatten": snappedf(flatten, 0.02), "roll": snappedf(roll, 0.02), "rolled": rolled, "baked": snappedf(baked_sec, 0.25),
 		"salted": salted, "age": age_days}
 
@@ -1136,6 +1286,7 @@ func apply_net_state(d: Dictionary) -> void:
 	res_info = (d.get("res_info", res_info) as Dictionary).duplicate(true)
 	butter_g = float(d.get("butter_g", butter_g))
 	cheese_g = float(d.get("cheese_g", cheese_g))
+	sausage_g = float(d.get("sausage_g", sausage_g))
 	flatten = float(d.get("flatten", flatten))
 	roll = float(d.get("roll", roll))
 	rolled = bool(d.get("rolled", rolled))
@@ -1145,6 +1296,9 @@ func apply_net_state(d: Dictionary) -> void:
 		bake(b - baked_sec)
 	if bool(d.get("salted", false)) and not salted:
 		add_salt_topping()
+	if float(d.get("brush", 0.0)) > brush + 0.001:
+		brush = float(d.get("brush", 0.0))
+		_apply_brush()
 	var age := int(d.get("age", 0))
 	if age != age_days:
 		set_age(age)

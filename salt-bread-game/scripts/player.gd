@@ -39,6 +39,8 @@ var _pouring: PouringScript
 var _flowing := false
 var _chop_time := 0.0  ## 스크래퍼로 내리찍는 짧은 동작
 var _wipe: Node = null  ## 지금 문지르는 얼룩 (누르고 있는 동안)
+var _brush_bread: Node = null  ## 지금 명란버터를 바르는 빵 (누르고 있는 동안)
+var _brush_snd := 0.0
 var _wipe_off := Vector2.ZERO  ## 문지를 때 도구가 손에서 움직이는 정도
 ## 성형 중인 반죽 (밀대로 밀기 "flatten" / 빈손으로 말기 "roll"). 누른 채 끄는 동안만.
 var _shape_dough: DoughScript = null
@@ -168,6 +170,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _wipe != null:
 			_wipe_drag(motion.relative)
 			return
+		if _brush_bread != null:
+			_brush_drag(motion.relative)
+			return
 		var sens := _f("mouse_sensitivity", 0.0022) * Settings.sensitivity
 		rotate_y(-motion.relative.x * sens)
 		camera.rotate_x(-motion.relative.y * sens)
@@ -188,6 +193,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_stop_pour()
 		_stop_shape()
 		_wipe = null
+		_brush_bread = null
 
 
 ## 설정 창 등이 열릴 때: 붓기·밀기를 멈춘다 (버튼을 뗀 것을 못 받을 수 있어서)
@@ -195,6 +201,7 @@ func cancel_actions() -> void:
 	_stop_pour()
 	_stop_shape()
 	_wipe = null
+	_brush_bread = null
 
 
 func _on_click() -> void:
@@ -239,6 +246,26 @@ func _on_click() -> void:
 				if (collider as DoughScript).add_butter(g):
 					Sfx.play_at(collider, Sfx.noise_burst(0.08, 0.03, 0.6), -8.0)
 					get_tree().call_group("tutorial", "on_event", "butter")
+			"sausage":
+				var sg := float(GameData.recipe("sausage_salt_bread").get("sausage_per_piece", 25.0))
+				var shop_ss := get_tree().get_first_node_in_group("shop")
+				if shop_ss != null and float(shop_ss.call("consume", "sausage", sg)) <= 0.0:
+					hud.toast("소시지가 다 떨어졌어요. 계산대 컴퓨터에서 주문해요", 3.0)
+					return
+				if (collider as DoughScript).add_sausage(sg):
+					Sfx.play_at(collider, Sfx.knock(330.0, 0.06, 0.3, 0.2), -8.0)
+					get_tree().call_group("tutorial", "on_event", "sausage")
+			"brush":
+				# 명란버터: 처음 붓을 댈 때 한 개 분량을 씀, 누른 채 문질러 바름
+				var bd := collider as DoughScript
+				if bd.brush <= 0.0:
+					var mg := float(GameData.recipe("mentaiko_salt_bread").get("mentaiko_per_piece", 5.0))
+					var shop_m := get_tree().get_first_node_in_group("shop")
+					if shop_m != null and float(shop_m.call("consume", "mentaiko", mg)) <= 0.0:
+						hud.toast("명란버터가 다 떨어졌어요. 계산대 컴퓨터에서 주문해요", 3.0)
+						return
+					bd.add_brush(0.02)
+				_brush_bread = bd
 			"cheese":
 				var cg := float(GameData.recipe("cheese_salt_bread").get("cheese_per_piece", 10.0))
 				var shop_c := get_tree().get_first_node_in_group("shop")
@@ -334,8 +361,13 @@ func _held_action(collider: Variant, hit_pos: Vector3) -> String:
 	if WIPE_TOOLS.has(held.tool_kind) and DirtScript.find(get_tree(), collider, hit_pos, held.tool_kind) != null:
 		return "wipe"
 	if held.ingredient == "cheese" and collider is DoughScript and (collider as DoughScript).is_sheet() \
-			and (collider as DoughScript).cheese_g <= 0.0 and (collider as DoughScript).roll <= 0.001:
+			and not (collider as DoughScript).has_filling() and (collider as DoughScript).roll <= 0.001:
 		return "cheese"
+	if held.ingredient == "sausage" and collider is DoughScript and (collider as DoughScript).is_sheet() \
+			and not (collider as DoughScript).has_filling() and (collider as DoughScript).roll <= 0.001:
+		return "sausage"
+	if held.ingredient == "mentaiko" and collider is DoughScript and (collider as DoughScript).can_brush():
+		return "brush"
 	if held.tool_kind == "scraper" and collider is DoughScript and (collider as DoughScript).is_piece():
 		return "cut"
 	if held is DoughScript and (held as DoughScript).is_piece() and collider is BowlScript:
@@ -982,6 +1014,11 @@ func _update_held(delta: float) -> void:
 			target_pos += right * _wipe_off.x + fwd * _wipe_off.y + Vector3.DOWN * 0.02
 			# 움직이는 방향으로 살짝 비틀어 닦는 느낌
 			target_basis = Basis(Vector3.UP, -_wipe_off.x * 2.5) * target_basis
+		elif _brush_bread != null and is_instance_valid(_brush_bread):
+			# 붓질: 빵 위에 붓을 대고 마우스 움직임만큼 좌우로 쓱쓱
+			var right_b := _yaw_basis().x
+			target_pos = (_brush_bread as Node3D).global_position + Vector3.UP * (float(_brush_bread.get("dome_height")) * 0.5 + held.vertical_half_extent() + 0.01) + right_b * _wipe_off.x
+			target_basis = Basis(Vector3.FORWARD, _wipe_off.x * 6.0) * target_basis
 		else:
 			_wipe_off = _wipe_off.move_toward(Vector2.ZERO, delta * 0.6)
 		if _chop_time > 0.0:
@@ -1067,6 +1104,12 @@ func _update_aim() -> void:
 		hud.show_target(_item_name(held) + " → " + _pour_bowl.display_name, hint)
 		hud.show_readout(_scale_reading(_pour_bowl))
 		return
+	if _brush_bread != null:
+		if not is_instance_valid(_brush_bread) or not (_brush_bread as DoughScript).can_brush():
+			_brush_bread = null
+		else:
+			hud.show_target((_brush_bread as DoughScript).display_name, "붓으로 명란버터 바르는 중 · %d%% · 좌우로 문지르기 · 떼면 멈춤" % roundi((_brush_bread as DoughScript).brush * 100.0))
+			return
 	if _wipe != null:
 		if not is_instance_valid(_wipe) or not bool(_wipe.call("is_dirty")):
 			_wipe = null
@@ -1092,13 +1135,17 @@ func _update_aim() -> void:
 				hud.show_target(_item_name(collider), "클릭: 버터 올리기")
 			"cheese":
 				hud.show_target(_item_name(collider), "클릭: 치즈 올리기 (치즈 소금빵)")
+			"sausage":
+				hud.show_target(_item_name(collider), "클릭: 소시지 올리기 (소시지 소금빵)")
+			"brush":
+				hud.show_target(_item_name(collider), "누른 채 좌우로 문지르기: 명란버터 바르기 (명란 소금빵)")
 			"salt_top":
 				var n_salt := _salt_targets(collider).size()
 				hud.show_target(_item_name(collider), "클릭: 소금 뿌리기" if n_salt <= 1 else "클릭: 철판의 빵 %d개에 소금 뿌리기" % n_salt)
 			"pour":
 				var verb := str(_ingredient_info(held.ingredient).get("verb", "붓기"))
 				if bool(_ingredient_info(held.ingredient).get("shaping_only", false)):
-					hud.show_target(_item_name(collider), "%s는 볼에 넣지 않아요 · 성형할 때 밀어 편 반죽 위에 클릭" % held.display_name)
+					hud.show_target(_item_name(collider), str(_ingredient_info(held.ingredient).get("bowl_hint", "%s는 볼에 넣지 않아요 · 성형할 때 밀어 편 반죽 위에 클릭" % held.display_name)))
 				elif collider is Node and "knead" in collider and float((collider as Node).get("knead")) > 0.02:
 					hud.show_target(_item_name(collider), "반죽을 시작해서 재료를 더 넣을 수 없어요")
 				else:
@@ -1127,8 +1174,10 @@ func _update_aim() -> void:
 		var dough := collider as DoughScript
 		if dough.is_sheet():
 			var tip := "" if dough.butter_g > 0.0 else " (버터 아직 없음)"
-			if GameData.recipe(dough.recipe_id).has("cheese_per_piece") and dough.cheese_g <= 0.0:
+			if GameData.recipe(dough.recipe_id).has("cheese_per_piece") and not dough.has_filling():
 				tip += " (치즈 소금빵 반죽 · 치즈 아직 없음)"
+			elif GameData.recipe(dough.recipe_id).has("sausage_per_piece") and not dough.has_filling():
+				tip += " (소시지 소금빵 반죽 · 소시지 아직 없음)"
 			hud.show_target(dough.display_name, "누른 채 위로 밀기: 말기" + tip)
 		else:
 			hud.show_target(dough.display_name, "밀대를 들고 끝까지 밀기")
@@ -1315,6 +1364,23 @@ func _wipe_block(d: Node) -> String:
 		if sink == null or (d.get_parent() as Node3D).global_position.distance_to(sink.global_position) > dist:
 			return "철판은 싱크대에서 씻어요 (철판을 들고 싱크대를 클릭해 올려놓기)"
 	return ""
+
+
+## 붓질: 마우스를 움직인 만큼 명란버터가 발린다 (process.brush_per_px). 다 바르면 멈춤
+func _brush_drag(rel: Vector2) -> void:
+	if not is_instance_valid(_brush_bread):
+		_brush_bread = null
+		return
+	var bd := _brush_bread as DoughScript
+	_wipe_off = (_wipe_off + Vector2(rel.x, 0.0) * _f("wipe_follow", 0.0012)).limit_length(0.04)
+	_brush_snd -= rel.length()
+	if _brush_snd <= 0.0:
+		_brush_snd = 140.0
+		Sfx.play_at(bd, Sfx.brush(randi() % 3), -10.0, randf_range(0.9, 1.1))
+	if bd.add_brush(rel.length() * float(GameData.section("process").get("brush_per_px", 0.0022))):
+		_brush_bread = null
+		hud.toast("명란버터를 다 발랐어요%s" % ("" if bd.salted else " · 소금도 뿌려요"), 2.2)
+		get_tree().call_group("tutorial", "on_event", "brush")
 
 
 func _wipe_drag(rel: Vector2) -> void:
@@ -1626,7 +1692,7 @@ func net_act(ev: Dictionary) -> void:
 
 ## proxy: 붓기·밀기·닦기 중인지 (친구 화면에서 마우스를 시선 대신 보내게)
 func net_dragging() -> bool:
-	return _pour_bowl != null or _shape_dough != null or _wipe != null
+	return _pour_bowl != null or _shape_dough != null or _wipe != null or _brush_bread != null
 
 
 func _proxy_physics(delta: float) -> void:

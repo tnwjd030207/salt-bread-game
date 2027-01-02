@@ -20,6 +20,8 @@ var _timer := 0.0
 var _want := 1
 ## 치즈 소금빵을 먼저 고르는 손님 (customers.cheese_fan_chance)
 var likes_cheese := false
+## 좋아하는 빵 종류 (진열대에 있으면 그걸 먼저, customers.kind_fans). "" 면 없음
+var fav_kind := ""
 ## 사고 싶은 종류별 개수 (종류 id -> 개수). 파는 종류가 늘면 자동으로 섞임
 var _wish: Dictionary = {}
 var _res_said := false
@@ -135,7 +137,19 @@ func _ready() -> void:
 		_want = maxi(_want - 1, 1)
 	elif ratio <= float(pr.get("cheap_from", 0.85)) and _rng.randf() < float(pr.get("extra_chance", 0.4)):
 		_want += 1
-	likes_cheese = _rng.randf() < float(shop.call("cfg").get("cheese_fan_chance", 0.4))
+	# 좋아하는 종류: 가게에서 파는 종류 중에서 (kind_fans 확률, 순서는 섞어서)
+	var fans: Dictionary = shop.call("cfg").get("kind_fans", {"cheese_salt_bread": shop.call("cfg").get("cheese_fan_chance", 0.4)})
+	var fk: Array = fans.keys()
+	for i in range(fk.size() - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var t: Variant = fk[i]
+		fk[i] = fk[j]
+		fk[j] = t
+	for k in fk:
+		if (shop.call("sale_kinds") as Array).has(str(k)) and _rng.randf() < float(fans[k]):
+			fav_kind = str(k)
+			break
+	likes_cheese = fav_kind == "cheese_salt_bread"
 	_wish = _make_wish()
 	eat_in = _rng.randf() < float(c.get("eat_in_chance", 0.4))
 	_drink = bool(shop.call("owns", "coffee_machine")) and _rng.randf() < float(GameData.section("coffee").get("drink_chance", 0.4))
@@ -416,7 +430,7 @@ func _set_mood_from_review() -> void:
 	# 칭찬만 했으면 웃고, 한 마디라도 불만(소금 없음 등)이 있으면 찡그린다
 	var rx := GameData.section("reactions")
 	var good: Array = []
-	for k in ["good", "cheese_good", "cheap_good", "smile_good", "thanks"]:
+	for k in ["good", "cheese_good", "sausage_good", "ink_good", "mentaiko_good", "choco_good", "cheap_good", "smile_good", "thanks"]:
 		good.append_array(rx.get(k, []))
 	var all_good := true
 	for l in _review_lines:
@@ -693,7 +707,7 @@ static var _tray_bread_mesh: Mesh  ## 쟁반 빵 모양은 한 번만 만들어 
 static func _bread_mesh(info_v: Variant) -> MeshInstance3D:
 	var info: Dictionary = info_v if info_v is Dictionary else {}
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = DoughScript.bake_color(float(info.get("baked_sec", 30.0)))
+	mat.albedo_color = DoughScript.info_color(info)
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.45
 	var mi := MeshInstance3D.new()
@@ -702,6 +716,7 @@ static func _bread_mesh(info_v: Variant) -> MeshInstance3D:
 	mi.mesh = _tray_bread_mesh
 	mi.material_override = mat
 	mi.scale = Vector3.ONE * 0.6
+	preload("res://scripts/service.gd").decorate(mi, info)
 	return mi
 
 
@@ -756,9 +771,9 @@ func _make_wish() -> Dictionary:
 		if not on_display.is_empty():
 			kinds = on_display
 	var fav: String = str(kinds[_rng.randi_range(0, kinds.size() - 1)])
-	if likes_cheese and kinds.has("cheese_salt_bread"):
-		fav = "cheese_salt_bread"
-	elif not likes_cheese and kinds.has("plain_salt_bread") and _rng.randf() < 0.6:
+	if fav_kind != "" and kinds.has(fav_kind):
+		fav = fav_kind
+	elif fav_kind == "" and kinds.has("plain_salt_bread") and _rng.randf() < 0.6:
 		fav = "plain_salt_bread"
 	var c: Dictionary = shop.call("cfg")
 	var w := {}
@@ -1906,7 +1921,7 @@ func net_state() -> Dictionary:
 	var small: Array = []
 	for b in breads:
 		var bd: Dictionary = b if b is Dictionary else {}
-		small.append({"recipe_id": str(bd.get("recipe_id", "")), "cheese_g": float(bd.get("cheese_g", 0.0)), "baked_sec": _r(float(bd.get("baked_sec", 30.0)))})
+		small.append({"recipe_id": str(bd.get("recipe_id", "")), "cheese_g": float(bd.get("cheese_g", 0.0)), "sausage_g": float(bd.get("sausage_g", 0.0)), "brush": float(bd.get("brush", 0.0)), "baked_sec": _r(float(bd.get("baked_sec", 30.0)))})
 	var p := global_position
 	return {
 		"id": net_id, "p": [_r(p.x), _r(p.y), _r(p.z)], "y": _r(rotation.y), "st": _state, "sit": _sitting,

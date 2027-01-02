@@ -79,9 +79,15 @@ func _why_not(bread: Object, r: Dictionary) -> String:
 		return "구운 빵만 담아요"
 	if (r.get("breads", []) as Array).size() >= int(r.get("count", 0)):
 		return "상자가 다 찼어요"
-	var want_cheese := str(r.get("recipe", "")) == "cheese_salt_bread"
-	if (bread as DoughScript).is_cheese() != want_cheese:
-		return "이 예약은 %s이에요" % str(GameData.recipe(str(r.get("recipe", ""))).get("name", ""))
+	# 종류가 맞아야 (치즈·소시지는 속재료, 명란은 다 바른 빵, 먹물·초코는 반죽)
+	var want := str(r.get("recipe", ""))
+	if want == "":
+		want = "plain_salt_bread"
+	var got := preload("res://scripts/service.gd").kind_of((bread as DoughScript).bread_info())
+	if got != want:
+		if want == "mentaiko_salt_bread" and (bread as DoughScript).can_brush():
+			return "명란버터를 붓으로 다 발라야 해요"
+		return "이 예약은 %s이에요" % str(GameData.recipe(want).get("name", ""))
 	if not (bread as DoughScript).salted:
 		return "소금을 아직 안 뿌렸어요"
 	return ""

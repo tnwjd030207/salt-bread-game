@@ -558,6 +558,8 @@ func _apply_extra(ex: Dictionary) -> void:
 			elif k == "price" or k == "bags":
 				v = int(v)
 			shop.set(k, v)
+	# 가격표 (파는 종류·판매가가 바뀌었을 수 있음)
+	shop.call_deferred("refresh_price_tags")
 	# 열린 모니터·계산대 화면을 새 값으로
 	get_tree().call_group("monitor_panel", "net_refresh")
 	GameData.selected_recipe = str(ex.get("sel", ""))

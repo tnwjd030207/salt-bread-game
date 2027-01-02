@@ -94,7 +94,7 @@ func update_pour(item: Node3D, bowl: Node3D, ingredient_id: String, pour_offset:
 			_warned_shaping = true
 			var hud_s := get_tree().get_first_node_in_group("hud")
 			if hud_s != null:
-				hud_s.call("toast", "%s는 반죽에 넣지 않아요. 성형할 때 밀어 편 반죽 위에 올려요" % str(info.get("name", "치즈")), 3.5)
+				hud_s.call("toast", str(info.get("bowl_note", "%s는 반죽에 넣지 않아요. 성형할 때 밀어 편 반죽 위에 올려요" % str(info.get("name", "치즈")))), 3.5)
 		return 0.0
 	_warned_shaping = false
 	# 반죽을 시작한 볼에는 재료를 더 못 넣는다 (계량은 반죽 전에 끝내기)

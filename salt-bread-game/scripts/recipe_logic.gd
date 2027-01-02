@@ -114,8 +114,8 @@ func short_items() -> PackedStringArray:
 		return out
 	var recipe: Dictionary = GameData.current_recipe()
 	var targets := GameData.recipe_targets(recipe)
-	if recipe.has("cheese_per_piece"):
-		targets["cheese"] = float(recipe.get("cheese_per_piece", 10)) * GameData.pieces(recipe)
+	for ex in Props.recipe_extras(recipe):
+		targets[str(ex["id"])] = float(ex["per"]) * GameData.pieces(recipe)
 	var supplies: Dictionary = shop.call("supplies")
 	var names := GameData.section("ingredients")
 	for id in targets:

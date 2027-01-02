@@ -58,11 +58,18 @@ static func fill_cup(item: Node) -> void:
 
 
 ## 빵 종류 id (치즈를 넣었으면 치즈 소금빵, 아니면 만든 레시피). 종류가 늘면 레시피 id 로 자동 구분
+## 속재료(치즈·소시지)가 먼저, 명란버터를 다 바르면 명란, 안 바른 명란 반죽은 플레인
 static func kind_of(info: Dictionary) -> String:
 	if float(info.get("cheese_g", 0.0)) > 0.0:
 		return "cheese_salt_bread"
+	if float(info.get("sausage_g", 0.0)) > 0.0:
+		return "sausage_salt_bread"
+	if float(info.get("brush", 0.0)) >= 1.0:
+		return "mentaiko_salt_bread"
 	var rid := str(info.get("recipe_id", ""))
-	return rid if rid != "" else "plain_salt_bread"
+	if rid == "" or rid == "mentaiko_salt_bread" or rid == "cheese_salt_bread" or rid == "sausage_salt_bread":
+		return "plain_salt_bread"
+	return rid
 
 
 ## 산 빵 종류별 개수 ("플레인 2개 · 치즈 1개"). 레시피 이름에서 " 소금빵" 을 뺀 짧은 이름
@@ -124,15 +131,51 @@ static func fill_plate(model: Node3D, breads: Array, y0: float) -> Array:
 static func _bread_mesh(info_v: Variant) -> MeshInstance3D:
 	var info: Dictionary = info_v if info_v is Dictionary else {}
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = DoughScript.bake_color(float(info.get("baked_sec", 30.0)))
+	mat.albedo_color = DoughScript.info_color(info)
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.45
 	var mi := MeshInstance3D.new()
 	mi.mesh = DoughScript._log_mesh(0.022, 0.1, 3.0)
 	mi.material_override = mat
 	mi.scale = Vector3.ONE * 0.6
-	# 치즈 소금빵은 위에 노릇한 치즈가 보이게 (종류 구분)
-	if float(info.get("cheese_g", 0.0)) > 0.0 or str(info.get("recipe_id", "")) == "cheese_salt_bread":
+	decorate(mi, info)
+	return mi
+
+
+## 작은 빵 모형에 종류 표시: 치즈는 위에 치즈, 소시지는 양 끝, 명란은 알갱이 (봉투·접시·쟁반이 같이 씀)
+static func decorate(mi: MeshInstance3D, info: Dictionary) -> void:
+	var kind := kind_of(info)
+	if kind == "sausage_salt_bread":
+		var sm := StandardMaterial3D.new()
+		sm.albedo_color = GameData.color(GameData.section("ingredients").get("sausage", {}).get("color"), Color("#b5563c"))
+		sm.roughness = 0.35
+		var cy := CylinderMesh.new()
+		cy.top_radius = 0.009
+		cy.bottom_radius = 0.009
+		cy.height = 0.125
+		cy.radial_segments = 10
+		var s := MeshInstance3D.new()
+		s.mesh = cy
+		s.material_override = sm
+		s.rotation_degrees = Vector3(0, 0, 90)
+		s.position = Vector3(0, 0.015, 0)
+		mi.add_child(s)
+		return
+	if kind == "mentaiko_salt_bread":
+		var rm := StandardMaterial3D.new()
+		rm.albedo_color = GameData.color(GameData.section("ingredients").get("mentaiko", {}).get("color"), Color("#d8563e"))
+		var dot := BoxMesh.new()
+		dot.size = Vector3(0.004, 0.003, 0.004)
+		for i in 6:
+			var d := MeshInstance3D.new()
+			d.mesh = dot
+			d.material_override = rm
+			d.position = Vector3(-0.03 + i * 0.012, 0.036, 0.004 * float(i % 2 * 2 - 1))
+			mi.add_child(d)
+		return
+	if kind != "cheese_salt_bread":
+		return
+	if true:  # 치즈 소금빵: 위에 노릇한 치즈
 		var cm := StandardMaterial3D.new()
 		cm.albedo_color = Color("#f2c14e")
 		cm.roughness = 0.5
@@ -145,4 +188,3 @@ static func _bread_mesh(info_v: Variant) -> MeshInstance3D:
 		cheese.position = Vector3(0, 0.02, 0)
 		cheese.scale = Vector3(0.7, 0.6, 1.6)
 		mi.add_child(cheese)
-	return mi

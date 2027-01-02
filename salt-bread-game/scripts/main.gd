@@ -843,6 +843,30 @@ func _prewarm_glyphs(font: Font) -> void:
 	d.call("bake", 1.0)
 	d.scale = Vector3.ONE * 0.001
 	_keep_shaders.append(d.get("_bake_mat"))
+	# 새 빵 재질도: 소시지(성형할 때), 명란버터 바른 빵(알갱이), 먹물 반죽 (처음 나올 때 멈칫하지 않게)
+	var d2: Node = preload("res://scripts/dough_item.gd").spawn(self, {"grams": 75.0, "contents": {"flour": 40.0}, "knead": 1.0, "proof": 1.0, "quality": {}, "recipe_id": "ink_salt_bread"}, spr.position)
+	d2.set("freeze", true)
+	d2.set_meta("net_local", true)
+	d2.call("add_flatten", 1.0)
+	d2.call("add_butter", 8.0)
+	d2.call("add_sausage", 25.0)
+	d2.call("add_roll", 1.0)
+	d2.call("bake", 40.0)
+	d2.scale = Vector3.ONE * 0.001
+	var d3: Node = preload("res://scripts/dough_item.gd").spawn(self, {"grams": 75.0, "contents": {"flour": 40.0}, "knead": 1.0, "proof": 1.0, "quality": {}}, spr.position)
+	d3.set("freeze", true)
+	d3.set_meta("net_local", true)
+	d3.call("add_flatten", 1.0)
+	d3.call("add_butter", 8.0)
+	d3.call("add_roll", 1.0)
+	d3.call("bake", 40.0)
+	d3.call("add_brush", 1.0)
+	d3.scale = Vector3.ONE * 0.001
+	for dd in [d2, d3]:
+		for mi3 in (dd as Node).find_children("*", "MeshInstance3D", true, false):
+			var mat3: Variant = (mi3 as MeshInstance3D).material_override
+			if mat3 != null and not _keep_shaders.has(mat3):
+				_keep_shaders.append(mat3)
 	var host := Node3D.new()
 	host.position = spr.position
 	add_child(host)
@@ -864,6 +888,8 @@ func _prewarm_glyphs(font: Font) -> void:
 	vp.queue_free()
 	tb.queue_free()
 	d.queue_free()
+	d2.queue_free()
+	d3.queue_free()
 	host.queue_free()
 	_prewarm_glyph_chunks(font, text, sizes)
 

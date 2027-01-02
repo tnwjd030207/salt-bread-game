@@ -94,6 +94,28 @@ static func step(variant: int) -> AudioStreamWAV:
 		return _wav(data))
 
 
+## 붓으로 바르는 소리: 부드러운 솔이 스치는 쓱 (variant 0~2 조금씩 다름)
+static func brush(variant: int = 0) -> AudioStreamWAV:
+	return _cached("brush%d" % variant, func() -> AudioStreamWAV:
+		var duration := 0.22 + 0.04 * float(variant)
+		var count := int(MIX_RATE * duration)
+		var data := _buffer(count)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 91 + variant
+		var lp := 0.0
+		var lp2 := 0.0
+		for i in count:
+			var t := float(i) / MIX_RATE
+			var n := rng.randf_range(-1.0, 1.0)
+			lp += (n - lp) * 0.35
+			lp2 += (lp - lp2) * 0.08
+			# 솔 털이 걸리는 잔떨림 + 가운데가 큰 쓱
+			var bristle := 0.75 + 0.25 * sin(TAU * (38.0 + 6.0 * variant) * t)
+			var env := pow(sin(PI * t / duration), 1.6)
+			_put(data, i, (lp - lp2) * bristle * env * 0.55)
+		return _wav(data))
+
+
 ## 종이 바스락
 static func paper() -> AudioStreamWAV:
 	return _cached("paper", func() -> AudioStreamWAV:
@@ -438,6 +460,8 @@ static func _warm_jobs() -> Array[Callable]:
 		jobs.append(func() -> void: chirp(v))
 	jobs.append(func() -> void: paper())
 	jobs.append(func() -> void: register())
+	for v in 3:
+		jobs.append(func() -> void: brush(v))
 	jobs.append(func() -> void: door_bell())
 	jobs.append(func() -> void: tick_loop())
 	# 물건이 부딪히는 소리 (data sounds.impacts)

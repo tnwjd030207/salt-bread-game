@@ -649,7 +649,7 @@ func _build_recipes() -> void:
 			l0.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			continue
 		var name_text := str(r.get("name", rid))
-		var desc := " · 한 개 %s원" % Props.money_text(int(_shop.call("bread_price", {"cheese_g": 1.0} if r.has("cheese_per_piece") else {})))
+		var desc := " · 한 개 %s원" % Props.money_text(int(_shop.call("price_for", rid)))
 		var l := _label(h, name_text + desc, 18)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if owned:

@@ -544,6 +544,18 @@
 - 확인 (자동): _test/t_round6 (청결·예약 열림·예약 반응·상한 빵 치우기·냉동·영수증), t_rules, t_plate, t_ui(1600×900·1024×600), t_street(시간 4개), t_ovenshot, tools/showcase_customers.gd, tools/showcase_bake.gd + 회귀 (t_reserve, t_reserve2, t_clean, t_early, t_price, t_door, t_grease, t_boxclick, t_spoil, t_staff2, t_resplan, t_carry12·r·l)
 - 확인 (직접): 게임에서 ① 홀 창밖 보기 ② 오븐 문 열고 지글거림 듣기·꺼내서 김 보기 ③ 재료 붓는 소리 비교 ④ 계산대 컴퓨터 발주 ⑤ 하루 마감 정산 ⑥ 손님 표정·몸짓
 
+### 2027-01-02 (26차 · 새 소금빵 3종: 소시지·먹물·명란) — 확인 전
+- [ ] 레시피 탭에 소시지(8일차 60,000원)·먹물(10일차 80,000원)·명란(12일차 90,000원) 소금빵. 사면 작업대·선반에 재료가 생기고 발주 목록에 소시지·먹물·명란버터 (game_data recipes·ingredients·items·supplies)
+- [ ] 소시지: 밀고 버터 올린 반죽에 소시지 들고 클릭 → 올라가고(25g 씀) 말면 양 끝으로 보임. 치즈와 같이는 못 넣음 (dough_item.gd add_sausage, player.gd "sausage")
+- [ ] 먹물: 볼에 먹물 12g, 반죽부터 검음. 굽기 색을 레시피마다(bake_palette) → 덜 익음 잿빛 / 딱 좋음 새까맣고 반질 / 너무 구움 밤색 / 탐 숯색, 버터 테두리도 검게 (dough_item.gd bread_color)
+- [ ] 명란: 구운 빵에 명란버터 붓 들고 누른 채 좌우로 문지르기 → 주홍빛 윤기 + 명란 알갱이, 다 바르면 "명란 소금빵". 안 바르면 플레인으로 팔림. 붓 소리 미리 만든 파일 (player.gd _brush_drag, sfx.gd brush, game_data process.brush_per_px·roe_dots)
+- [ ] 종류 판정 하나로 (service.gd kind_of): 판매가·가격표·봉투/접시/쟁반 작은 빵(소시지 끝·명란 알갱이)·손님 좋아하는 빵(customers.kind_fans)·칭찬 말(reactions.sausage_good·ink_good·mentaiko_good)·예약(가진 레시피 중 reservations.special_chance, 상자엔 맞는 종류만, 안 바른 명란은 "붓으로 다 발라야 해요")·냉동실·정산
+- [ ] 진열대 가격표: 파는 종류 모두 한 줄에 둘씩 (shop.gd price_tag_text), 레시피 사면·멀티 친구 화면도 바로
+- [ ] 레시피 종이: "성형할 때 (볼에 넣지 않아요) 소시지 한 개 25g" / "구운 뒤 붓으로 (볼에 넣지 않아요) 명란버터 한 개 6g", 모자란 재료 경고에도 (props.gd recipe_extras)
+- [ ] 멀티: 반죽·빵 상태에 sausage_g·brush 실어 보냄, 친구의 붓질은 끌기처럼 방장에게 (net_dragging)
+- [ ] 끊김 없게: 시작할 때 먹물·소시지·명란 빵 재질 미리 만들어 둠 (main.gd 준비)
+- 자동 확인: _test/t_newbread.gd (레시피 종이·가격·종류·저장·예약 상자) · _test/t_newbread2.gd (플레인 손으로 소시지 클릭 25g, 붓질 6g → 명란 소금빵) · _test/t_newbreadshot.gd 사진 · 예전 저장 그대로 열기(_test/t_oldsave.gd) · t_cheese·t_cheesebowl·t_reserve·t_staff2·t_fix11·멀티 t_mp2 다시 통과 · 웹 빌드 크롬에서 시작 오류 없음
+
 ### 2027-01-02 (25차 · 꾸미기 고치기 · 치즈 계량 · 알바 지원자) — 확인 전
 - [ ] 꾸미기: 피부색 1·2번째(거의 같음) → 하나로 (7가지). 고를 때 신발 색이 바뀌던 것 → 같이 하는 사람은 씨앗을 모두 같게 해 고른 것 말고는 안 바뀌고 신발은 늘 같은 색 (avatar.gd seed_of, customer.gd). 키·체격은 고르지 않고 모두 같음. 탭 얼굴·머리 / 옷·악세서리, 앞치마 색 8가지(하늘색 포함, 흰 옷에 안 묻히게 흰색 대신)
 - [ ] 꾸미기 더 자세히: 제빵사 옷 세운 깃·두 줄 단추, 앞치마 윗단·아랫단·주머니·목끈(어깨 따라 뒤로)·뒤 리본·소금빵 자수, 모자 주름·윗면, 얼굴 윗눈꺼풀 선·속눈썹·눈동자 가운데·귓속·콧등 빛 (remote_player.gd _add_uniform, customer.gd av). 확인: _test/t_avgrid.gd, _test/t_avedit.gd 사진
