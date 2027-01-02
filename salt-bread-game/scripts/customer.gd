@@ -84,6 +84,8 @@ var _mouth_r: Node3D
 var _brows: Array[Node3D] = []
 var _look: Dictionary = {}
 var _mouth_w := 1.0
+var _mouth_curve0 := 0.0  ## 입 모양 기본 곡선 (꾸미기 "웃는" 입)
+var _mouth_h := 1.0  ## 입 두께 (꾸미기 "도톰한" 입)
 var _mouth_in: MeshInstance3D
 var _wallet: Node3D
 var _wallet_t := 0.0
@@ -1025,6 +1027,11 @@ func _build_body(c: Dictionary) -> void:
 		height = _rng.randf_range(0.9, 1.0)
 	_height = height
 	var build := _rng.randf_range(0.92, 1.1)  # 체격 (옆으로)
+	if _look.has("av_height"):
+		# 같이 하기 꾸미기: 고른 키·체격 (살짝만 차이)
+		height = 1.0 + 0.02 * float(_look["av_height"])
+		build = 1.0 + 0.03 * float(_look["av_build"])
+		_height = height
 	var body := Node3D.new()
 	body.scale = Vector3(build, 1.0, lerpf(1.0, build, 0.5)) * height
 	add_child(body)
@@ -1153,15 +1160,29 @@ func _build_body(c: Dictionary) -> void:
 			Props.box(brow, Vector3(bw, bh, 0.008), Vector3.ZERO, hair, 0.003, Vector3(0, 0, -side * _rng.randf_range(-6.0, 8.0)))
 		_brows.append(brow)
 		if bool(lk.get("blush", false)):
-			Props.box(hd, Vector3(0.03, 0.018, 0.004), Vector3(side * 0.06, 0.085, 0.106), Props.mi_("skin", skin_c.lerp(Color("#e08a7a"), 0.35)), 0.006)  # 볼
+			var bl := 0.6 if str(lk.get("blush_level", "")) == "strong" else 0.35
+			Props.box(hd, Vector3(0.03, 0.018, 0.004), Vector3(side * 0.06, 0.085, 0.106), Props.mi_("skin", skin_c.lerp(Color("#e08a7a"), bl)), 0.006)  # 볼
 		if bool(lk.get("freckles", false)):
 			for fi in 3:
 				Props.box(hd, Vector3(0.004, 0.004, 0.002), Vector3(side * (0.045 + fi * 0.009), 0.095 + (fi % 2) * 0.006, 0.108), Props.mi_("skin", skin_c.darkened(0.3)), 0.001)
 	var nose_w := 0.026 if face != "round" else 0.03
-	Props.box(hd, Vector3(nose_w, 0.045, 0.028), Vector3(0, 0.1, 0.115), skin, 0.01)  # 코
+	# 코: 꾸미기에서 고른 모양 (손님은 보통)
+	var nose_sz := Vector3(nose_w, 0.045, 0.028)
+	var nose_pos := Vector3(0, 0.1, 0.115)
+	var nose_r := 0.01
+	match str(lk.get("nose", "")):
+		"small": nose_sz = Vector3(0.02, 0.032, 0.022); nose_pos = Vector3(0, 0.096, 0.113)
+		"round": nose_sz = Vector3(0.034, 0.036, 0.03); nose_pos = Vector3(0, 0.096, 0.115); nose_r = 0.014
+		"long": nose_sz = Vector3(0.022, 0.055, 0.034); nose_pos = Vector3(0, 0.102, 0.117)
+		"wide": nose_sz = Vector3(0.038, 0.04, 0.026); nose_pos = Vector3(0, 0.097, 0.114)
+	Props.box(hd, nose_sz, nose_pos, skin, nose_r)  # 코
+	var nose_front := nose_pos.z + nose_sz.z * 0.5
 	_mouth_w = float(lk.get("mouth_w", 1.0))
+	match str(lk.get("mouth", "")):
+		"smile": _mouth_curve0 = 0.55
+		"pout": _mouth_h = 1.5
 	_mouth = Props.box(hd, Vector3(0.05, 0.014, 0.008), Vector3(0, 0.055, 0.106), lip, 0.004)
-	_mouth.scale.x = _mouth_w
+	_mouth.scale = Vector3(_mouth_w, _mouth_h, 1.0)
 	# 벌린 입 안쪽 (놀람·감탄 때 보임)
 	_mouth_in = Props.box(hd, Vector3(0.03, 0.02, 0.004), Vector3(0, 0.053, 0.108), Props.mi_("plastic_dark", "#4a1f1a"), 0.006)
 	_mouth_in.visible = false
@@ -1172,11 +1193,20 @@ func _build_body(c: Dictionary) -> void:
 	await _build_pause()
 	# 머리 모양
 	var style := int(lk.get("hair", 0))
-	if style != 6 and style != 9:
-		Props.box(hd, Vector3(fw + 0.018, 0.075, 0.232), Vector3(0, 0.235, -0.005), hair, 0.035)  # 정수리
-	Props.box(hd, Vector3(fw + 0.018, 0.17, 0.05), Vector3(0, 0.16, -0.098), hair, 0.02)  # 뒤
-	for side: float in [-1.0, 1.0]:
-		Props.box(hd, Vector3(0.02, 0.1, 0.12), Vector3(side * (fw * 0.5 + 0.004), 0.18, -0.04), hair, 0.008)  # 옆
+	# 제빵 모자를 쓰는 같이 하는 사람: 모자 띠(y 0.22 위) 안에 머리카락이 다 들어가게 정수리·뒤·옆을 띠 아래까지만
+	var capped := uniform
+	if capped:
+		if style != 6 and style != 9:
+			Props.box(hd, Vector3(fw + 0.018, 0.04, 0.232), Vector3(0, 0.198, -0.005), hair, 0.018)  # 정수리 (모자 밑)
+		Props.box(hd, Vector3(fw + 0.018, 0.14, 0.05), Vector3(0, 0.146, -0.098), hair, 0.02)  # 뒤
+		for side: float in [-1.0, 1.0]:
+			Props.box(hd, Vector3(0.02, 0.09, 0.12), Vector3(side * (fw * 0.5 + 0.004), 0.172, -0.04), hair, 0.008)  # 옆
+	else:
+		if style != 6 and style != 9:
+			Props.box(hd, Vector3(fw + 0.018, 0.075, 0.232), Vector3(0, 0.235, -0.005), hair, 0.035)  # 정수리
+		Props.box(hd, Vector3(fw + 0.018, 0.17, 0.05), Vector3(0, 0.16, -0.098), hair, 0.02)  # 뒤
+		for side: float in [-1.0, 1.0]:
+			Props.box(hd, Vector3(0.02, 0.1, 0.12), Vector3(side * (fw * 0.5 + 0.004), 0.18, -0.04), hair, 0.008)  # 옆
 	match style:
 		0:  # 짧은 머리 + 앞머리 살짝
 			Props.box(hd, Vector3(0.2, 0.035, 0.03), Vector3(0, 0.205, 0.1), hair, 0.012, Vector3(-12, 0, 0))
@@ -1185,8 +1215,8 @@ func _build_body(c: Dictionary) -> void:
 			for side: float in [-1.0, 1.0]:
 				Props.box(hd, Vector3(0.03, 0.26, 0.1), Vector3(side * 0.11, 0.05, -0.03), hair, 0.012)
 			Props.box(hd, Vector3(0.21, 0.05, 0.03), Vector3(0, 0.21, 0.1), hair, 0.015)
-		2:  # 묶은 머리: 뒤통수 똥머리
-			Props.cyl(hd, 0.055, 0.06, Vector3(0, 0.22, -0.13), hair, Vector3(90, 0, 0), 16)
+		2:  # 묶은 머리: 뒤통수 똥머리 (모자 쓰면 모자 띠 아래로)
+			Props.cyl(hd, 0.055, 0.06, Vector3(0, 0.16 if capped else 0.22, -0.13), hair, Vector3(90, 0, 0), 16)
 			Props.box(hd, Vector3(0.2, 0.03, 0.03), Vector3(0, 0.215, 0.1), hair, 0.012, Vector3(-15, 0, 0))
 		3:  # 야구모자
 			var cap := Props.mi_("sleeve", _pick_color(c, "cap_colors", "#2d4a6b"))
@@ -1200,18 +1230,18 @@ func _build_body(c: Dictionary) -> void:
 		5:  # 파마: 동글동글
 			for i in 14:
 				var a := float(i) / 14.0 * TAU
-				Props.box(hd, Vector3(0.06, 0.06, 0.06), Vector3(cos(a) * 0.1, 0.2 + 0.03 * sin(a * 3.0), sin(a) * 0.1 - 0.01), hair, 0.025)
+				Props.box(hd, Vector3(0.06, 0.06, 0.06), Vector3(cos(a) * 0.1, (0.172 + 0.015 * sin(a * 3.0)) if capped else (0.2 + 0.03 * sin(a * 3.0)), sin(a) * 0.1 - 0.01), hair, 0.025)
 		6:  # 정수리가 휑한 짧은 머리
-			Props.box(hd, Vector3(0.2, 0.05, 0.2), Vector3(0, 0.235, -0.005), Props.mi_("skin", skin_c), 0.03)
+			Props.box(hd, Vector3(0.2, 0.05, 0.2), Vector3(0, 0.195 if capped else 0.235, -0.005), Props.mi_("skin", skin_c), 0.03)
 		7:  # 옆 가르마: 한쪽으로 넘긴 앞머리
 			Props.box(hd, Vector3(0.16, 0.045, 0.04), Vector3(0.025, 0.215, 0.095), hair, 0.015, Vector3(-14, 0, -10))
-			Props.box(hd, Vector3(0.05, 0.05, 0.2), Vector3(-0.07, 0.245, 0.0), hair, 0.02)
+			Props.box(hd, Vector3(0.05, 0.05 if not capped else 0.03, 0.2), Vector3(-0.07, 0.245 if not capped else 0.203, 0.0), hair, 0.02 if not capped else 0.012)
 		8:  # 포니테일: 뒤로 묶어 늘어뜨림
 			Props.box(hd, Vector3(0.2, 0.03, 0.03), Vector3(0, 0.212, 0.1), hair, 0.012, Vector3(-14, 0, 0))
 			Props.cyl(hd, 0.02, 0.03, Vector3(0, 0.19, -0.13), Props.mi_("plastic", str(lk.get("tie_color", "#c0392b"))), Vector3(90, 0, 0), 12)
 			Props.box(hd, Vector3(0.05, 0.2, 0.045), Vector3(0, 0.08, -0.15), hair, 0.02, Vector3(10, 0, 0))
 		9:  # 아주 짧은 머리 (까까머리)
-			Props.box(hd, Vector3(fw + 0.008, 0.05, 0.222), Vector3(0, 0.235, -0.005), hair, 0.03)
+			Props.box(hd, Vector3(fw + 0.008, 0.05, 0.222), Vector3(0, 0.193 if capped else 0.235, -0.005), hair, 0.03)
 		10:  # 비니 (겨울)
 			var knit := Props.mi_("sleeve", _pick_color(c, "beanie_colors", "#8a3b36"))
 			Props.box(hd, Vector3(0.232, 0.11, 0.242), Vector3(0, 0.255, -0.006), knit, 0.05)
@@ -1230,17 +1260,34 @@ func _build_body(c: Dictionary) -> void:
 	if glasses != "":
 		var frame := Props.mi_("plastic_dark", str(lk.get("frame_color", "#1f1f1f")))
 		var lens := Props.m("glass_clear") if glasses != "sun" else Props.mi_("plastic_dark", "#1a1a1a")
+		if glasses == "heart":
+			lens = Props.mi_("plastic", "#e0507a")
+			frame = Props.mi_("plastic", "#b02a52")
 		for side: float in [-1.0, 1.0]:
 			var ex := side * eye_gap
-			if glasses == "round":
+			if glasses == "heart":
+				# 하트: 위 동그라미 둘 + 아래 뾰족 (45° 돌린 네모)
+				for hs: float in [-1.0, 1.0]:
+					Props.cyl(hd, 0.0125, 0.005, Vector3(ex + hs * 0.0105, 0.142, 0.114), lens, Vector3(90, 0, 0), 14)
+				Props.box(hd, Vector3(0.026, 0.026, 0.005), Vector3(ex, 0.13, 0.114), lens, 0.002, Vector3(0, 0, 45))
+			elif glasses == "round":
 				Props.cyl(hd, 0.024, 0.005, Vector3(ex, 0.135, 0.114), lens, Vector3(90, 0, 0), 16)
 				Props.cyl(hd, 0.026, 0.004, Vector3(ex, 0.135, 0.113), frame, Vector3(90, 0, 0), 16)
+			elif glasses == "horn":
+				# 뿔테: 두꺼운 갈색 테, 위가 더 굵음
+				Props.box(hd, Vector3(0.05, 0.03, 0.005), Vector3(ex, 0.135, 0.114), lens, 0.003)
+				Props.box(hd, Vector3(0.056, 0.012, 0.008), Vector3(ex, 0.153, 0.116), frame, 0.003)
+				Props.box(hd, Vector3(0.056, 0.006, 0.007), Vector3(ex, 0.119, 0.116), frame, 0.002)
+				for es: float in [-1.0, 1.0]:
+					Props.box(hd, Vector3(0.006, 0.036, 0.007), Vector3(ex + es * 0.026, 0.136, 0.116), frame, 0.002)
 			else:
 				Props.box(hd, Vector3(0.05, 0.034 if glasses == "square" else 0.03, 0.005), Vector3(ex, 0.135, 0.114), lens, 0.003)
 				Props.box(hd, Vector3(0.054, 0.006, 0.006), Vector3(ex, 0.153, 0.115), frame, 0.002)
 				Props.box(hd, Vector3(0.054, 0.005, 0.006), Vector3(ex, 0.118, 0.115), frame, 0.002)
 			Props.box(hd, Vector3(0.005, 0.005, 0.11), Vector3(side * (fw * 0.5 + 0.003), 0.145, 0.06), frame, 0.002)
 		Props.box(hd, Vector3(eye_gap * 2.0 - 0.05, 0.005, 0.006), Vector3(0, 0.145, 0.115), frame, 0.002)
+	if bool(lk.get("av", false)):
+		_build_avatar_acc(hd, body, lk, fw, chin_w, hair, skin_c, nose_front)
 
 	await _build_pause()
 	_build_extras(c, hd, body, hair, skin_c)
@@ -1539,12 +1586,12 @@ func _apply_expression(delta: float) -> void:
 		var side := -1.0 if i == 0 else 1.0
 		_brows[i].rotation.z = -side * float(e["br"]) * 1.5
 		_brows[i].position.y = 0.165 + float(e["by"]) * 1.4
-	var curve := float(e["mc"])
+	var curve := float(e["mc"]) + _mouth_curve0
 	var open := float(e["mo"])
 	if talking:
 		open = maxf(open, 0.35 + 0.45 * absf(sin(_idle_t * 14.0)))
 	if _mouth != null:
-		_mouth.scale = Vector3(_mouth_w * float(e["mw"]), 1.0 + open * 1.2, 1.0)
+		_mouth.scale = Vector3(_mouth_w * float(e["mw"]), (1.0 + open * 1.2) * _mouth_h, 1.0)
 		_mouth.position.y = 0.055 + curve * 0.002 - open * 0.004
 	if _mouth_in != null:
 		_mouth_in.visible = open > 0.12
@@ -1596,6 +1643,113 @@ func _gestures(delta: float, browsing: bool) -> void:
 
 
 ## 나이대·종류에 따른 겉모습 (몸을 만든 뒤 덧붙임)
+## 같이 하기 꾸미기 악세서리 (수염·머리 장식·귀걸이·얼굴·목·마스크). 제빵 모자 띠는 y 0.22 위라 머리 장식은 그 아래에.
+## 머리카락이 옆을 덮는 모양(긴·단발·파마)은 장식·귀걸이를 머리카락 바깥에 붙여 파묻히거나 뚫고 나오지 않게.
+func _build_avatar_acc(hd: Node3D, body: Node3D, lk: Dictionary, fw: float, chin_w: float, hair: Material, skin_c: Color, nose_front: float) -> void:
+	var style := int(lk.get("hair", 0))
+	# 귀 높이(y 0.03~0.1)에서 머리카락 바깥 x
+	var side_out := fw * 0.5 + 0.017
+	match style:
+		1: side_out = 0.128
+		4: side_out = 0.132
+	# 머리 장식 높이(y 0.17~0.2)에서 머리카락 바깥 x
+	var top_out := fw * 0.5 + 0.016
+	match style:
+		1: top_out = maxf(top_out, 0.128)
+		4: top_out = maxf(top_out, 0.132)
+		5: top_out = 0.135
+	# 수염
+	var bk := str(lk.get("beard_kind", ""))
+	match bk:
+		"mustache":
+			Props.box(hd, Vector3(0.05, 0.012, 0.01), Vector3(0, 0.072, 0.11), hair, 0.004)
+		"mustache_thin":
+			Props.box(hd, Vector3(0.046, 0.006, 0.008), Vector3(0, 0.073, 0.11), hair, 0.002)
+		"mustache_thick":
+			Props.box(hd, Vector3(0.062, 0.02, 0.014), Vector3(0, 0.07, 0.111), hair, 0.007)
+		"mustache_curl":
+			Props.box(hd, Vector3(0.036, 0.012, 0.01), Vector3(0, 0.072, 0.111), hair, 0.004)
+			for sd: float in [-1.0, 1.0]:
+				Props.box(hd, Vector3(0.022, 0.008, 0.008), Vector3(sd * 0.025, 0.077, 0.11), hair, 0.003, Vector3(0, 0, sd * 35.0))
+				Props.cyl(hd, 0.006, 0.008, Vector3(sd * 0.036, 0.086, 0.11), hair, Vector3(90, 0, 0), 10)
+		"goatee":
+			Props.box(hd, Vector3(0.036, 0.036, 0.016), Vector3(0, 0.012, 0.102), hair, 0.01)
+			Props.box(hd, Vector3(0.044, 0.01, 0.008), Vector3(0, 0.072, 0.11), hair, 0.003)
+		"full":
+			Props.box(hd, Vector3(chin_w * 0.9, 0.04, 0.02), Vector3(0, 0.025, 0.1), hair, 0.012)
+			Props.box(hd, Vector3(0.05, 0.012, 0.01), Vector3(0, 0.072, 0.11), hair, 0.004)
+			for sd: float in [-1.0, 1.0]:
+				Props.box(hd, Vector3(0.018, 0.075, 0.045), Vector3(sd * (fw * 0.5 - 0.002), 0.07, 0.03), hair, 0.008)  # 구레나룻 (귀 앞)
+	# 머리 장식 (왼쪽 옆머리, 모자 띠 아래)
+	var hc := Props.mi_("plastic", str(lk.get("head_c", "#d9534f")))
+	var hx := -(top_out + 0.004)
+	match str(lk.get("head_acc", "")):
+		"ribbon":
+			var rb := Node3D.new()
+			rb.position = Vector3(hx, 0.185, 0.0)
+			rb.rotation_degrees = Vector3(0, -90, 0)
+			hd.add_child(rb)
+			for sd: float in [-1.0, 1.0]:
+				Props.box(rb, Vector3(0.036, 0.03, 0.008), Vector3(sd * 0.02, 0, 0), hc, 0.006, Vector3(0, 0, sd * 12.0))
+				Props.box(rb, Vector3(0.01, 0.026, 0.006), Vector3(sd * 0.012, -0.022, -0.001), hc, 0.002, Vector3(0, 0, sd * 20.0))  # 늘어진 끈
+			Props.box(rb, Vector3(0.014, 0.016, 0.012), Vector3.ZERO, Props.mi_("plastic", Color(str(lk.get("head_c", "#d9534f"))).darkened(0.18)), 0.004)
+		"pin":
+			for k in 2:
+				Props.box(hd, Vector3(0.006, 0.006, 0.05), Vector3(hx, 0.182 - k * 0.014, 0.03), hc, 0.002, Vector3(0, 0, 0) + Vector3(-18.0, 0, 0))
+		"flower":
+			var fl := Node3D.new()
+			fl.position = Vector3(hx, 0.185, 0.02)
+			fl.rotation_degrees = Vector3(0, 0, 90)
+			hd.add_child(fl)
+			for i in 5:
+				var a := float(i) / 5.0 * TAU
+				Props.cyl(fl, 0.009, 0.005, Vector3(cos(a) * 0.011, 0, sin(a) * 0.011), hc, Vector3.ZERO, 10)
+			Props.cyl(fl, 0.006, 0.007, Vector3.ZERO, Props.mi_("plastic", "#f2c14e"), Vector3.ZERO, 10)
+	# 귀걸이 (귀 아래, 머리카락이 덮으면 그 바깥에)
+	var ear_kind := str(lk.get("ear_acc", ""))
+	if ear_kind != "":
+		var gold := Props.mi_("steel", "#d8b45a")
+		for sd: float in [-1.0, 1.0]:
+			var ex := sd * maxf(fw * 0.5 + 0.006, side_out - 0.006 if style in [1, 4] else 0.0)
+			match ear_kind:
+				"stud":
+					Props.cyl(hd, 0.006, 0.006, Vector3(ex + sd * 0.004, 0.076, -0.002), gold, Vector3(0, 0, 90), 10)
+				"hoop":
+					Props.cyl(hd, 0.014, 0.003, Vector3(ex + sd * 0.004, 0.062, -0.002), gold, Vector3(0, 0, 90), 16)
+					Props.cyl(hd, 0.011, 0.004, Vector3(ex + sd * 0.004, 0.062, -0.002), Props.mi_("skin", skin_c), Vector3(0, 0, 90), 16)
+				"pearl":
+					Props.cyl(hd, 0.002, 0.012, Vector3(ex + sd * 0.004, 0.07, -0.002), gold, Vector3.ZERO, 6)
+					Props.cyl(hd, 0.008, 0.012, Vector3(ex + sd * 0.004, 0.058, -0.002), Props.mi_("plastic_white", "#f6f1e6"), Vector3.ZERO, 12)
+	# 얼굴 장식
+	match str(lk.get("mark", "")):
+		"bandage":
+			var bd := Props.mi_("paper", "#e8c8a0")
+			Props.box(hd, Vector3(0.036, 0.013, 0.004), Vector3(0.058, 0.088, 0.109), bd, 0.003, Vector3(0, 0, 18))
+			Props.box(hd, Vector3(0.012, 0.011, 0.002), Vector3(0.058, 0.088, 0.1115), Props.mi_("paper", "#f4e2c8"), 0.002, Vector3(0, 0, 18))
+		"flour":
+			Props.box(hd, Vector3(0.016, 0.012, 0.003), Vector3(0.002, 0.092, nose_front + 0.001), Props.mi_("plastic_white", "#fbfaf4"), 0.004)
+		"flour_cheek":
+			Props.box(hd, Vector3(0.026, 0.016, 0.003), Vector3(-0.058, 0.09, 0.108), Props.mi_("plastic_white", "#fbfaf4"), 0.006, Vector3(0, 0, -15))
+			Props.box(hd, Vector3(0.012, 0.01, 0.003), Vector3(-0.042, 0.077, 0.108), Props.mi_("plastic_white", "#fbfaf4"), 0.004)
+	# 위생 마스크 (코·입을 덮음, 귀에 끈)
+	if bool(lk.get("mask", false)):
+		var mk := Props.mi_("paper", "#eef2f4")
+		var front := nose_front + 0.006
+		Props.box(hd, Vector3(fw * 0.8, 0.082, front - 0.096), Vector3(0, 0.075, (front + 0.096) * 0.5), mk, 0.018)
+		for sd: float in [-1.0, 1.0]:
+			Props.box(hd, Vector3(0.004, 0.005, 0.11), Vector3(sd * (fw * 0.5 + 0.002), 0.095, 0.05), mk, 0.001, Vector3(8, 0, 0))
+	# 목: 스카프 / 나비넥타이 (몸에 붙음, 키에 맞춰 같이 커짐)
+	var nc := Props.mi_("sleeve", str(lk.get("neck_c", "#d9534f")))
+	match str(lk.get("neck", "")):
+		"scarf":
+			Props.box(body, Vector3(0.2, 0.06, 0.19), Vector3(0, 1.465, 0), nc, 0.025)
+			Props.box(body, Vector3(0.055, 0.16, 0.02), Vector3(0.05, 1.37, 0.118), nc, 0.01, Vector3(0, 0, -6))
+		"bowtie":
+			for sd: float in [-1.0, 1.0]:
+				Props.box(body, Vector3(0.036, 0.03, 0.012), Vector3(sd * 0.02, 1.43, 0.116), nc, 0.006, Vector3(0, 0, sd * -10.0))
+			Props.box(body, Vector3(0.014, 0.016, 0.014), Vector3(0, 1.43, 0.118), Props.mi_("sleeve", Color(str(lk.get("neck_c", "#d9534f"))).darkened(0.2)), 0.004)
+
+
 func _build_extras(c: Dictionary, hd: Node3D, body: Node3D, hair: Material, skin_c: Color) -> void:
 	var lip := Props.mi_("skin", skin_c.darkened(0.4).lerp(Color("#9a3f3a"), 0.45))
 	# 입꼬리 (웃으면 올라가고 찡그리면 내려감)

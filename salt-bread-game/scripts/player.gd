@@ -1190,6 +1190,10 @@ func _build_hands() -> void:
 	camera.add_child(_hands)
 
 	var skin := Kit.material("skin", null, false)
+	# 같이 하기: 내 손도 꾸미기에서 고른 피부색으로 (혼자 하기는 그대로)
+	var net_node := get_tree().root.get_node_or_null("Net")
+	if net_node != null and str(net_node.get("role")) != "":
+		skin = Kit.material("skin", preload("res://scripts/avatar.gd").skin_color(preload("res://scripts/avatar.gd").mine()).to_html(false), false)
 	var sleeve := Kit.material("sleeve", null, false)
 
 	# 손가락 길이 (검지→새끼), 마디 2개, 살짝 구부림

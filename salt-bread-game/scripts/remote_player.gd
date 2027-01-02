@@ -2,7 +2,13 @@ extends "res://scripts/customer.gd"
 ## 멀티: 같이 하는 사람 (방장 화면에선 들어온 친구, 들어온 사람 화면에선 방장).
 ## 손님 몸을 그대로 쓰고 제빵사 앞치마·모자, 머리 위 닉네임, 들고 있는 물건 이름을 단다. 움직임은 받은 값을 부드럽게 따라감
 
+const AvatarScript := preload("res://scripts/avatar.gd")
+
 var nick := ""
+## 그 사람이 꾸미기에서 고른 모습 (avatar.gd). 비어 있으면 기본 모습
+var avatar: Dictionary = {}
+## 꾸미기 화면 미리보기: 가게 없이 몸·옷만 만들고 움직이지 않음
+var preview := false
 var _name_tag: Label3D
 var _held_tag: Label3D
 var _held_box: MeshInstance3D
@@ -12,16 +18,29 @@ var _pitch := 0.0
 func _ready() -> void:
 	add_to_group("remote_player")
 	net_puppet = true
-	seed_value = hash(nick) & 0x7fffffff
 	net_ctype = "normal"
 	net_age = "adult"
+	ctype = "normal"
+	age = "adult"
 	unique_look = false
 	uniform = true
-	# 같이 하는 사람은 늘 흰 제빵사 옷(긴팔 상의·바지)과 모자. 얼굴·피부·머리색·키·체격·안경만 사람마다 다름
+	# 같이 하는 사람은 늘 흰 제빵사 옷(긴팔 상의·바지)·제빵 모자·앞치마. 얼굴·머리·악세서리는 그 사람이 꾸미기에서 고른 것
+	var av := AvatarScript.normalize(avatar)
+	seed_value = AvatarScript.seed_of(av)  # 모습이 같으면 두 화면에서 같게
 	var mp0 := GameData.section("multiplayer")
 	var uni := GameData.color(mp0.get("uniform_color"), Color("#f3f0e8"))
 	var uni_p := GameData.color(mp0.get("uniform_pants_color"), Color("#e9e5dc"))
-	look_override = {"hair": 0, "shirt_c": uni, "pants_c": uni_p, "jacket": false, "coat": false, "short_sleeve": false, "scarf": false, "bag": ""}  # 모자를 쓰니 짧은 머리로
+	look_override = AvatarScript.to_look(av)
+	look_override.merge({"shirt_c": uni, "pants_c": uni_p, "jacket": false, "coat": false, "short_sleeve": false, "scarf": false, "bag": ""}, true)
+	if preview:
+		sync_to_physics = false
+		collision_layer = 0
+		collision_mask = 0
+		_rng.seed = seed_value
+		_build_body(GameData.section("customers"))
+		_add_uniform()
+		set_physics_process(false)
+		return
 	super._ready()
 	# 보이기만 하는 모습: 부딪히지 않음 (위치가 조금 늦게 와서 서로 밀어내지 않게, 방장 화면의 보이지 않는 손 시선도 안 가림)
 	collision_layer = 0
@@ -29,15 +48,7 @@ func _ready() -> void:
 	_state = "player"
 	visible = false  # 첫 위치를 받기 전엔 안 보임
 	set_meta("fixture_name", "%s (같이 하는 사람)" % nick)
-	var mp := GameData.section("multiplayer")
-	var apron := Props.mi_("sleeve", GameData.color(mp.get("apron_color"), Color("#8a5a2b")))
-	Props.box(_body, Vector3(0.3, 0.6, 0.012), Vector3(0, 1.02, 0.118), apron, 0.004)
-	Props.box(_body, Vector3(0.36, 0.03, 0.2), Vector3(0, 1.0, 0), apron, 0.008)
-	# 흰 제빵사 모자
-	if _head != null:
-		var white := Props.mi_("plastic_white")
-		Props.cyl(_head, 0.112, 0.07, Vector3(0, 0.27, 0), white, Vector3.ZERO, 20)  # 띠
-		Props.cyl(_head, 0.13, 0.12, Vector3(0, 0.36, 0), white, Vector3.ZERO, 20)  # 위 부푼 곳
+	_add_uniform()
 	_name_tag = Label3D.new()
 	_name_tag.text = nick
 	_name_tag.position = Vector3(0, 2.2 * _height, 0)
@@ -73,6 +84,19 @@ func _ready() -> void:
 	if _arms.size() > 1:
 		_arms[1].add_child(_held_box)
 		_held_box.position = Vector3(0.12, -0.6, 0.12)
+
+
+## 앞치마 + 흰 제빵사 모자. 모자 띠는 머리 모양마다 머리카락을 다 덮는 굵기 (game_data avatar.hair_fit)
+func _add_uniform() -> void:
+	var mp := GameData.section("multiplayer")
+	var apron := Props.mi_("sleeve", GameData.color(mp.get("apron_color"), Color("#8a5a2b")))
+	Props.box(_body, Vector3(0.3, 0.6, 0.012), Vector3(0, 1.02, 0.118), apron, 0.004)
+	Props.box(_body, Vector3(0.36, 0.03, 0.2), Vector3(0, 1.0, 0), apron, 0.008)
+	if _head != null:
+		var white := Props.mi_("plastic_white")
+		var r := AvatarScript.hat_radius(int(_look.get("hair", 0)))
+		Props.cyl(_head, r, 0.085, Vector3(0, 0.2625, -0.005), white, Vector3.ZERO, 24)  # 띠 (y 0.22~0.305)
+		Props.cyl(_head, r + 0.018, 0.12, Vector3(0, 0.36, -0.005), white, Vector3.ZERO, 24)  # 위 부푼 곳
 
 
 func apply_player(d: Dictionary) -> void:

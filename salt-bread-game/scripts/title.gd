@@ -414,9 +414,16 @@ func _build_multi() -> void:
 	var note := _label(box, "방장의 가게에서 같이 일해요. 같이 하기 가게는 혼자 하기 저장과 따로, 가게마다 방장 컴퓨터에 저장돼요.", 16, Color("#6b5a4c"))
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(540, 0)
-	_label(box, "닉네임", 18, Color("#5a4a3a"))
-	_nick_edit = _edit(box, "머리 위에 보일 이름", 12)
+	_label(box, "닉네임 · 내 모습", 18, Color("#5a4a3a"))
+	var nick_row := HBoxContainer.new()
+	nick_row.add_theme_constant_override("separation", 10)
+	box.add_child(nick_row)
+	_nick_edit = _edit(nick_row, "머리 위에 보일 이름", 12)
+	_nick_edit.custom_minimum_size = Vector2(330, 46)
 	_nick_edit.text = _load_nick()
+	var dress := _button(nick_row, "캐릭터 꾸미기", _open_avatar_editor)
+	dress.custom_minimum_size = Vector2(200, 46)
+	dress.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label(box, "방 만들기 (어느 가게로 할지 골라요 · 친구에게 코드 알려 주기)", 18, Color("#5a4a3a"))
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(560, 150)
@@ -455,6 +462,17 @@ func _build_multi() -> void:
 		_multi_busy = false
 		ShopScript.use_solo()
 		_multi_status.text = why)
+
+
+## 같이 하기 캐릭터 꾸미기 (방 만들기·들어가기 전에)
+func _open_avatar_editor() -> void:
+	if _multi_busy:
+		return
+	var ed: Control = preload("res://scripts/avatar_editor.gd").new()
+	ed.z_index = 50
+	add_child(ed)
+	_multi.visible = false
+	ed.closed.connect(func() -> void: _multi.visible = true)
 
 
 func _edit(parent: Control, hint: String, max_len: int) -> LineEdit:

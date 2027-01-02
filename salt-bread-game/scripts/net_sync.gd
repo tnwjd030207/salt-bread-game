@@ -7,6 +7,7 @@ extends Node
 const NetScript := preload("res://scripts/net.gd")
 const CustomerScript := preload("res://scripts/customer.gd")
 const RemoteScript := preload("res://scripts/remote_player.gd")
+const AvatarScript := preload("res://scripts/avatar.gd")
 const WorldScript := preload("res://scripts/net_world.gd")
 const PickerScript := preload("res://scripts/freezer_picker.gd")
 const PanelScript := preload("res://scripts/monitor_panel.gd")
@@ -15,6 +16,7 @@ var net: Node
 var shop: Node
 var player: Node
 var _tick := 0.0
+var _pl_sent := 0  ## 내 모습 상태를 보낸 횟수 (꾸민 모습은 처음 20번 + 그 뒤 10번에 한 번 실어 보냄)
 var _avatars: Dictionary = {}  ## 상대 id -> 아바타 (방장 화면: 들어온 사람들 / 들어온 사람 화면: 방장)
 var _puppets: Dictionary = {}  ## 손님 net id -> 인형 (들어온 사람)
 var _staff_puppets: Dictionary = {}  ## 알바 일 -> 인형 (들어온 사람)
@@ -195,6 +197,9 @@ func _player_state() -> Dictionary:
 	var d := {"p": [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)], "y": snappedf(player.rotation.y, 0.01),
 		"pitch": snappedf(cam.rotation.x, 0.01) if cam != null else 0.0, "held": held_name, "name": str(net.get("nickname")),
 		"eye": snappedf(cam.position.y, 0.01) if cam != null else 1.62}
+	_pl_sent += 1
+	if _pl_sent <= 20 or _pl_sent % 10 == 0:
+		d["av"] = AvatarScript.mine()
 	if is_host():
 		d["act"] = act_of(player)
 		d["hold"] = world.call("hold_list", player)
@@ -301,7 +306,8 @@ func _on_message(from: int, d: Dictionary) -> void:
 					var h: Variant = (hand as Node).get("held")
 					pl["held"] = str(h.get("display_name")) if h != null and is_instance_valid(h) else ""
 					pl["act"] = act_of(hand)
-				_avatars[from].call("apply_player", pl)
+				if _take_look(from, pl):
+					_avatars[from].call("apply_player", pl)
 		"pz":
 			if is_host():
 				if bool(d.get("on", false)):
@@ -366,7 +372,7 @@ func _on_message(from: int, d: Dictionary) -> void:
 
 func _apply_host_state(d: Dictionary) -> void:
 	_host_pz = d.get("pz", [])
-	if _avatars.has(1):
+	if _avatars.has(1) and _take_look(1, d.get("pl", {})):
 		_avatars[1].call("apply_player", d.get("pl", {}))
 		world.call("set_other_hold", _avatars[1], (d.get("pl", {}) as Dictionary).get("hold", []))
 	world.call("apply_pours", d.get("po", []))
@@ -424,8 +430,34 @@ func _add_avatar(id: int, nick: String) -> void:
 	var a := RemoteScript.new()
 	a.shop = shop
 	a.nick = nick
+	a.avatar = _known_looks().get(id, {})
 	get_parent().add_child(a)
 	_avatars[id] = a
+
+
+## 사람마다 받은 꾸민 모습 (Net 노드에 붙여 두어 다음 날로 장면이 바뀌어도 남음)
+func _known_looks() -> Dictionary:
+	if not net.has_meta("peer_looks"):
+		net.set_meta("peer_looks", {})
+	return net.get_meta("peer_looks")
+
+
+## 받은 모습 상태에 꾸민 모습이 있으면 기억하고, 바뀌었으면 아바타를 새로 만든다.
+## 꾸민 모습을 한 번도 못 받았으면 false (기본 모습이 잠깐 보였다 바뀌지 않게 아직 안 보여 줌)
+func _take_look(id: int, pl: Dictionary) -> bool:
+	var looks := _known_looks()
+	if pl.has("av") and pl["av"] is Dictionary:
+		var av := AvatarScript.normalize(pl["av"])
+		var changed := not looks.has(id) or AvatarScript.key_of(looks[id]) != AvatarScript.key_of(av)
+		looks[id] = av
+		if changed and _avatars.has(id) and is_instance_valid(_avatars[id]):
+			var old: Node = _avatars[id]
+			if AvatarScript.key_of(old.get("avatar")) != AvatarScript.key_of(av):
+				var nick := str(old.get("nick"))
+				_avatars.erase(id)
+				old.queue_free()
+				_add_avatar(id, nick)
+	return looks.has(id)
 
 
 # ---------------------------------------------------------------- 계산대 컴퓨터·모니터 같이 쓰기
