@@ -463,7 +463,7 @@ func _take_look(id: int, pl: Dictionary) -> bool:
 # ---------------------------------------------------------------- 계산대 컴퓨터·모니터 같이 쓰기
 
 const POS_CALLS := ["set_price_for", "buy", "buy_bags", "buy_recipe"]
-const MONITOR_CALLS := ["answer_reservation", "buy_ad", "set_hired", "hire"]
+const MONITOR_CALLS := ["answer_reservation", "buy_ad", "set_hired", "hire", "hire_candidate", "keep_person"]
 var _req_seq := 0
 var _req_cbs: Dictionary = {}  ## 들어온 사람: 요청 번호 -> 답을 받으면 부를 것
 var _approvals: Array = []  ## 방장: 허락을 기다리는 요청 [{from, d, t}]

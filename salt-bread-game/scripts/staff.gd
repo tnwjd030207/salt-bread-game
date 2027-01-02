@@ -40,11 +40,18 @@ var _idle_check := 0.0
 
 
 func _ready() -> void:
-	_rng.seed = hash(job) + 7
 	sync_to_physics = false
 	_job_spec = (shop.call("staff_jobs") as Dictionary).get(job, {})
 	var sk: Dictionary = shop.call("skill_spec", job)
-	set_meta("fixture_name", "알바 (%s · %s)" % [str(_job_spec.get("name", job)), str(sk.get("name", "초보"))])
+	# 홀·주방은 고른 사람 (이름·특징), 청소부는 숙련도만
+	var person: Dictionary = shop.call("staff_person", job)
+	var pname := str(person.get("name", ""))
+	_rng.seed = hash(job + pname) + 7  # 사람이 바뀌면 생김새도 바뀜
+	var desc := str(shop.call("person_text", job, person)) if not person.is_empty() else str(sk.get("name", "초보"))
+	if pname != "":
+		set_meta("fixture_name", "%s 알바 %s (%s)" % [str(_job_spec.get("name", job)), pname, desc])
+	else:
+		set_meta("fixture_name", "%s (%s)" % [str(_job_spec.get("name", job)) if job == "clean" else "알바 " + str(_job_spec.get("name", job)), desc])
 	ctype = "normal"
 	age = "staff"
 	_build_body(shop.call("cfg"))
@@ -53,7 +60,7 @@ func _ready() -> void:
 	var apron := Props.mi_("sleeve", GameData.color(GameData.section("staff").get("apron_color"), Color("#2f4a3a")))
 	Props.box(_body, Vector3(0.3, 0.6, 0.012), Vector3(0, 1.02, 0.118), apron, 0.004)
 	Props.box(_body, Vector3(0.36, 0.03, 0.2), Vector3(0, 1.0, 0), apron, 0.008)
-	var tag := Props.label(_body, "%s·%s" % [str(_job_spec.get("name", job)), str(sk.get("name", "초보"))], Vector3(0.08, 1.3, 0.126), 26, Color("#ffffff"))
+	var tag := Props.label(_body, pname if pname != "" else "%s·%s" % [str(_job_spec.get("name", job)), str(sk.get("name", "초보"))], Vector3(0.08, 1.3, 0.126), 26, Color("#ffffff"))
 	tag.pixel_size = 0.0004
 	# 머리 위: 지금 하는 일
 	_status = Label3D.new()
@@ -371,7 +378,9 @@ func _plan_cashier() -> void:
 			["do", func() -> bool:
 				if shop.call("front_customer_ready") != _target:
 					return false
-				shop.call("checkout")
+				if bool(shop.call("checkout", job)):
+					# 친절한 알바: 손님 만족이 조금 오름
+					say(["좋은 하루 보내세요!", "또 오세요~ 늘 감사해요!", "오늘 빵 정말 잘 나왔어요, 맛있게 드세요!"][_rng.randi_range(0, 2)])
 				return true],
 			["face_home"],
 		]
@@ -497,6 +506,9 @@ func _plan_measure() -> void:
 				return false
 			# 사람 손이라 조금씩 틀린다 (숙련도별 measure_spread)
 			var sp := float(_skill().get("measure_spread", 0.02))
+			# 빠른 알바는 가끔 크게 틀린다 (숙련도가 높을수록 덜)
+			if _rng.randf() < float(_skill().get("mistake_chance", 0.0)):
+				sp *= float(_skill().get("mistake_mult", 1.0))
 			var got := float(shop.call("consume", ing, want * _rng.randf_range(1.0 - sp, 1.0 + sp)))
 			if got > 0.0:
 				(_target as BowlScript).add(ing, got)
@@ -581,6 +593,8 @@ func _plan_divide() -> void:
 	var total := float(sk.get("divide_sec", 60.0)) * float(n) / 12.0
 	var per := total / float(maxi(n - 1, 1))
 	var spread := float(sk.get("divide_spread", 0.1))
+	if _rng.randf() < float(sk.get("mistake_chance", 0.0)):
+		spread *= float(sk.get("mistake_mult", 1.0))  # 빠른 알바의 실수: 이번엔 크기가 많이 들쭉날쭉
 	_fracs.clear()
 	var sum := 0.0
 	for i in n:

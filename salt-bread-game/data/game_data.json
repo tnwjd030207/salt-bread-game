@@ -29,14 +29,10 @@
   },
 
   "avatar": {
-    "_note": "같이 하기 캐릭터 꾸미기 (2027-01-02). 옷·제빵 모자·앞치마는 모두 같고 여기 있는 것만 고른다. 각 줄: [값, 이름]. 색은 [색, 이름]. height·build 는 -2~2 단계 (한 단계 키 2%, 체격 3%). hair_fit: 머리 모양마다 제빵 모자 띠 반지름(m) — 머리카락이 모자를 뚫지 않게",
+    "_note": "같이 하기 캐릭터 꾸미기 (2027-01-02, 2027-01-02 고침). 옷·제빵 모자·신발·키·체격은 모두 같고 여기 있는 것만 고른다 (앞치마는 색만). 각 줄: [값, 이름]. 색은 [색, 이름]. hair_fit: 머리 모양마다 제빵 모자 띠 반지름(m) — 머리카락이 모자를 뚫지 않게",
     "skin": [
       [
         "#f6dcc6",
-        "아주 밝은"
-      ],
-      [
-        "#f3dac4",
         "밝은"
       ],
       [
@@ -308,50 +304,6 @@
         "초록"
       ]
     ],
-    "height": [
-      [
-        -2,
-        "작게"
-      ],
-      [
-        -1,
-        "조금 작게"
-      ],
-      [
-        0,
-        "보통"
-      ],
-      [
-        1,
-        "조금 크게"
-      ],
-      [
-        2,
-        "크게"
-      ]
-    ],
-    "build": [
-      [
-        -2,
-        "마른"
-      ],
-      [
-        -1,
-        "조금 마른"
-      ],
-      [
-        0,
-        "보통"
-      ],
-      [
-        1,
-        "조금 큰"
-      ],
-      [
-        2,
-        "큰"
-      ]
-    ],
     "beard": [
       [
         "",
@@ -546,6 +498,40 @@
         "위생 마스크"
       ]
     ],
+    "apron_c": [
+      [
+        "#8a5a2b",
+        "갈색"
+      ],
+      [
+        "#c8a27a",
+        "베이지"
+      ],
+      [
+        "#2f3a4a",
+        "남색"
+      ],
+      [
+        "#2a2a2a",
+        "검정"
+      ],
+      [
+        "#4f6b4a",
+        "올리브"
+      ],
+      [
+        "#a8443c",
+        "팥색"
+      ],
+      [
+        "#e8a0a8",
+        "분홍"
+      ],
+      [
+        "#8fb4d4",
+        "하늘색"
+      ]
+    ],
     "default": {
       "skin": "#e8c3a4",
       "face": "oval",
@@ -558,8 +544,6 @@
       "freckles": false,
       "hair": 0,
       "hair_c": "#3b2a1e",
-      "height": 0,
-      "build": 0,
       "beard": "",
       "glasses": "",
       "head": "",
@@ -568,7 +552,8 @@
       "mark": "",
       "neck": "",
       "neck_c": "#d9534f",
-      "mask": false
+      "mask": false,
+      "apron_c": "#8a5a2b"
     },
     "hair_fit": {
       "0": 0.124,
@@ -589,7 +574,7 @@
     "local_url": "ws://127.0.0.1:8790/",
     "tick_hz": 10, "guest_spawn_offset": [0.9, 0, 0],
     "apron_color": "#8a5a2b",
-    "_uniform_note": "같이 하는 사람 옷: 늘 흰 제빵사 상의·바지 + 모자 (얼굴·머리색·키·체격·안경만 사람마다 다름)",
+    "_uniform_note": "같이 하는 사람 옷: 늘 흰 제빵사 상의·바지 + 모자, 신발·키·체격도 같음. apron_color 는 꾸미기 전 기본 앞치마 색 (얼굴·머리·악세서리·앞치마 색은 avatar 에서 고름)",
     "uniform_color": "#f3f0e8", "uniform_pants_color": "#e9e5dc"
   },
   "ingredients": {
@@ -601,7 +586,7 @@
     "salt": { "name": "소금", "kind": "powder", "color": "#fbfbfa", "density": 1.2, "min_rate": 0.6, "max_rate": 8, "tilt_deg": 110, "flow_start": 0.4, "verb": "붓기" },
     "yeast": { "name": "이스트", "kind": "powder", "color": "#c8a878", "density": 0.6, "min_rate": 0.5, "max_rate": 6, "tilt_deg": 120, "flow_start": 0.4, "verb": "붓기" },
     "butter": { "name": "버터", "kind": "chunk", "color": "#f3dd8a", "density": 0.95, "min_rate": 2, "max_rate": 8, "tilt_deg": 0, "flow_start": 0.15, "verb": "떼어 넣기" },
-    "cheese": { "name": "치즈", "kind": "chunk", "color": "#f2b84b", "density": 1.1, "min_rate": 2, "max_rate": 8, "tilt_deg": 0, "flow_start": 0.15, "verb": "떼어 넣기" }
+    "cheese": { "name": "치즈", "kind": "chunk", "color": "#f2b84b", "density": 1.1, "min_rate": 2, "max_rate": 8, "tilt_deg": 0, "flow_start": 0.15, "verb": "떼어 넣기", "shaping_only": true, "_shaping_note": "shaping_only: 반죽(볼)에는 안 넣고 성형할 때 밀어 편 반죽 위에만 올림" }
   },
 
   "room": {
@@ -928,7 +913,7 @@
       "_unlock_note": "unlock_day: 이 날(일차)부터 계산대 컴퓨터 레시피 탭에 나옴, price: 사는 값(원). 값이 0이거나 없으면 처음부터 가짐",
       "unlock_day": 4,
       "price": 50000,
-      "steps": ["반죽: 플레인 소금빵과 같아요 (매끈해질 때까지 치대기)", "발효: 처음보다 두 배쯤 부풀어 팽팽해질 때까지", "분할: {pieces}개, 같은 무게로", "성형: 밀대로 길게 → 버터 → 치즈 → 넓은 쪽부터 말기", "굽기: 오븐 문 창으로 보고 황금색이면 꺼내기"]
+      "steps": ["계량·반죽: 플레인 소금빵과 같아요 (치즈는 볼에 넣지 않아요)", "반죽: 매끈해질 때까지 치대기", "발효: 처음보다 두 배쯤 부풀어 팽팽해질 때까지", "분할: {pieces}개, 같은 무게로", "성형: 밀대로 길게 → 버터 → 치즈 올리기 → 넓은 쪽부터 말기", "굽기: 오븐 문 창으로 보고 황금색이면 꺼내기"]
     },
     "choco_salt_bread": {
       "name": "초코 소금빵",
@@ -1354,8 +1339,8 @@
     "_skills_note": "숙련도. wage_mult: 일당 배율(일의 wage × 이 값), min_reputation: 평판이 이만큼 되면 이 숙련도 지원자가 옴(0~100), speed: 일하는 시간 배율(작을수록 빠름, 분할 손 작업 제외), walk_mult: 걷는 속도 배율, measure_spread: 계량 오차(0.02 = ±2%). divide_sec: 분할 알바가 손으로 12개 나누는 시간(초, 개수에 비례), divide_spread: 조각 무게가 들쭉날쭉한 정도(0.1 = 약 ±10%), divider_sec: 분할기로 나누는 시간(옮기는 시간 빼고)",
     "skills": {
       "beginner": { "name": "초보", "wage_mult": 1.0, "min_reputation": 0, "speed": 1.0, "walk_mult": 1.0, "measure_spread": 0.03, "divide_sec": 60, "divide_spread": 0.16, "divider_sec": 7 },
-      "intermediate": { "name": "중급", "wage_mult": 1.4, "min_reputation": 60, "speed": 0.8, "walk_mult": 1.15, "measure_spread": 0.015, "divide_sec": 50, "divide_spread": 0.08, "divider_sec": 6 },
-      "expert": { "name": "숙련", "wage_mult": 1.9, "min_reputation": 75, "speed": 0.6, "walk_mult": 1.3, "measure_spread": 0.005, "divide_sec": 40, "divide_spread": 0.03, "divider_sec": 5 }
+      "intermediate": { "name": "중수", "wage_mult": 1.4, "min_reputation": 60, "speed": 0.8, "walk_mult": 1.15, "measure_spread": 0.015, "divide_sec": 50, "divide_spread": 0.08, "divider_sec": 6 },
+      "expert": { "name": "고수", "wage_mult": 1.9, "min_reputation": 75, "speed": 0.6, "walk_mult": 1.3, "measure_spread": 0.005, "divide_sec": 40, "divide_spread": 0.03, "divider_sec": 5 }
     },
     "_jobs_note": "역할은 홀·주방·청소 셋. skill_override: 그 역할만 숙련도 값(speed 일 시간 배율·walk_mult·wage_mult 일당 배율 등)을 바꿈. tasks: 숙련도별로 하는 일 (앞에 있는 일부터 먼저 찾음). needs: 그 일을 하려면 있어야 하는 기구. desc: 알바 탭 설명. 주방에서 쓴 기구·작업대·철판 청소는 플레이어가 직접",
     "jobs": {
@@ -1364,14 +1349,39 @@
         "tasks": { "beginner": ["cashier", "barista"], "intermediate": ["cashier", "barista"], "expert": ["cashier", "barista"] },
         "needs": { "barista": "coffee_machine" } },
       "kitchen": { "name": "주방", "wage": 22000, "unlock_day": 6, "spot": [-1.6, 0.0, -1.5], "yaw_deg": 180, "delay_sec": 15,
-        "desc": "초보: 계량·반죽 / 중급: + 분할 / 숙련: + 빵 진열 (진열대가 비면 완성된 빵을 채움)", "skill_override": { "beginner": { "speed": 1.3, "walk_mult": 0.95, "wage_mult": 1.0 }, "intermediate": { "speed": 0.9, "walk_mult": 1.15, "wage_mult": 1.6 }, "expert": { "speed": 0.6, "walk_mult": 1.3, "wage_mult": 2.3 } },
+        "desc": "초보: 계량·반죽 / 중수: + 분할 / 고수: + 빵 진열 (진열대가 비면 완성된 빵을 채움)", "skill_override": { "beginner": { "speed": 1.3, "walk_mult": 0.95, "wage_mult": 1.0 }, "intermediate": { "speed": 0.9, "walk_mult": 1.15, "wage_mult": 1.6 }, "expert": { "speed": 0.6, "walk_mult": 1.3, "wage_mult": 2.3 } },
         "tasks": { "beginner": ["measure", "knead"], "intermediate": ["divide", "knead", "measure"], "expert": ["display", "divide", "knead", "measure"] } },
-      "clean": { "name": "청소", "wage": 15000, "unlock_day": 3, "spot": [-2.2, 0.0, 1.6], "yaw_deg": 90, "delay_sec": 5,
+      "clean": { "name": "청소부", "wage": 15000, "unlock_day": 3, "spot": [-2.2, 0.0, 1.6], "yaw_deg": 90, "delay_sec": 5,
         "desc": "주방·홀 바닥, 진열대·계산대·테이블 닦기, 떨어진 물건 제자리에 (기구·작업대·철판은 직접 청소)",
         "tasks": { "beginner": ["pickup", "wipe"], "intermediate": ["pickup", "wipe"], "expert": ["pickup", "wipe"] },
         "wipe_hosts": ["display_case", "counter"] }
     },
-    "apron_color": "#2f4a3a"
+    "apron_color": "#2f4a3a",
+    "_candidates_note": "홀·주방 알바는 지원자 중에서 골라 고용 (2027-01-02). 알바 탭이 열린 날부터(모니터 + 역할 unlock_day) 하루에 한 번 역할마다 count 명이 새로 옴. 청소부는 지원자 없이 숙련도만 골라 고용(속도만 다름). candidate_jobs: 지원자로 뽑는 역할. odds: 숙련도가 나올 비중 = base + per_day×(일차-1) + per_rep×max(평판-rep_from, 0), min~max 로 자름 (평판 0~100). wage_jitter: 사람마다 일당이 ±이만큼 다름",
+    "candidates": {
+      "count": 3, "candidate_jobs": ["hall", "kitchen"], "wage_jitter": 0.1,
+      "odds": {
+        "beginner": { "base": 1.0, "per_day": -0.04, "per_rep": 0.0, "rep_from": 0, "min": 0.25, "max": 1.0 },
+        "intermediate": { "base": 0.05, "per_day": 0.03, "per_rep": 0.012, "rep_from": 50, "min": 0.0, "max": 1.0 },
+        "expert": { "base": 0.0, "per_day": 0.02, "per_rep": 0.02, "rep_from": 60, "min": 0.0, "max": 0.8 }
+      }
+    },
+    "_traits_note": "지원자 특징 (역할마다). speed_mult: 일 시간 배율(작을수록 빠름), spread_mult: 계량·분할 오차 배율(작을수록 정확), mistake_chance: 숙련도별로 일 한 번에 실수할 확률, mistake_mult: 실수하면 오차가 몇 배, kind_chance·kind_bonus: 계산할 때 이 확률로 손님 만족 점수를 숙련도별 점수만큼 더함(0~100 점), wage_mult: 일당 배율",
+    "traits": {
+      "hall": {
+        "quick": { "name": "계산이 빠름", "desc": "계산·포장을 빨리 해요", "speed_mult": 0.7, "wage_mult": 1.05 },
+        "kind": { "name": "친절함", "desc": "손님 만족도가 가끔 조금 올라요", "kind_chance": 0.5, "kind_bonus": { "beginner": 3, "intermediate": 5, "expert": 8 }, "wage_mult": 1.05 }
+      },
+      "kitchen": {
+        "careful": { "name": "꼼꼼함", "desc": "느리지만 계량·분할 실수가 적어요", "speed_mult": 1.25, "spread_mult": 0.4, "wage_mult": 1.0 },
+        "fast": { "name": "빠름", "desc": "빠르지만 가끔 계량·분할을 크게 틀려요", "speed_mult": 0.75, "mistake_chance": { "beginner": 0.35, "intermediate": 0.2, "expert": 0.08 }, "mistake_mult": 4.0, "wage_mult": 1.05 }
+      }
+    },
+    "_names_note": "지원자 이름: 성 하나 + 이름 글자 두 개를 아무렇게나",
+    "names": {
+      "family": ["김", "이", "박", "최", "정", "강", "조", "윤", "장", "임", "한", "오", "서", "신", "권", "황", "안", "송", "류", "홍", "전", "고", "문", "양", "손", "배", "백", "허", "남", "심"],
+      "given": ["민", "서", "지", "현", "우", "준", "하", "윤", "은", "수", "연", "진", "도", "영", "예", "채", "유", "주", "호", "경", "나", "다", "빈", "솔", "린", "아", "율", "람", "결", "훈", "희", "원", "재", "혜", "별", "봄", "찬", "슬", "온", "태"]
+    }
   },
   "customer_types": {
     "_note": "손님 종류. chance: 나올 확률(합이 1이 아니어도 됨, 단골은 평판에 비례), speed: 걷는 속도 배율, patience: 기다리는 시간 배율, want_bonus: 더 사는 개수, score_bonus: 만족 점수에 더함, greet: 들어올 때 하는 말",

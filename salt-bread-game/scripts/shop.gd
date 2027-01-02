@@ -56,6 +56,12 @@ var staff_skills: Dictionary = {}
 ## 바꾸기로 한 숙련도 (다음 날 아침에 새 사람으로 바뀜). 알릴 숙련도 지원자 소식은 skill_news 에 한 번만
 var pending_skills: Dictionary = {}
 var skill_news: Array = []
+## 홀·주방 알바: 일 -> 그 사람 {name, skill, trait, wage} (지원자 중에서 고름). 바꾸기로 한 사람은 pending_people (다음 날 아침)
+var staff_people: Dictionary = {}
+var pending_people: Dictionary = {}
+## 오늘의 지원자: 일 -> [사람, ...] (하루에 한 번 새로, candidates_day 가 그 날)
+var candidates: Dictionary = {}
+var candidates_day := 0
 ## 오늘 정산 화면에서 새로 고용한 알바 (아직 일을 안 했으니 이번엔 일당을 안 냄)
 var new_hires: Array = []
 ## 산 레시피 (값이 0인 레시피는 처음부터 가진 것으로 침)
@@ -337,6 +343,8 @@ func start_next_day(to_title: bool = false) -> void:
 	_pay_wages()
 	_apply_pending_skills()
 	_skill_news()
+	refresh_candidates(true)
+	_candidate_news()
 	_carry_reservations()
 	var todays := todays_reservations().size()
 	if todays > 0:
@@ -598,7 +606,7 @@ func save_dict() -> Dictionary:
 		"days_to_rent": days_to_rent, "debt": debt, "notice_deadline": notice_deadline,
 		"revisit_day": revisit_day, "taken": taken, "stock": stock, "bankrupt": bankrupt,
 		"morning_news": morning_news, "recipe_pieces_by": GameData.recipe_pieces_by, "selected_recipe": GameData.selected_recipe, "recipes_owned": recipes_owned, "reservations": reservations, "res_seq": _res_seq, "leftover_breads": leftover_breads,
-		"owned": owned, "tut_done": tut_done, "bought_day": bought_day, "hired": hired, "staff_skills": staff_skills, "pending_skills": pending_skills, "skill_news": skill_news, "ads": ads, "freezer": freezer, "review_log": review_log, "bags": bags,
+		"owned": owned, "tut_done": tut_done, "bought_day": bought_day, "hired": hired, "staff_skills": staff_skills, "pending_skills": pending_skills, "skill_news": skill_news, "staff_people": staff_people, "pending_people": pending_people, "candidates": candidates, "candidates_day": candidates_day, "ads": ads, "freezer": freezer, "review_log": review_log, "bags": bags,
 	}
 
 
@@ -718,7 +726,13 @@ func _load_or_new() -> void:
 	hired = s.get("hired", [])
 	staff_skills = s.get("staff_skills", {})
 	pending_skills = s.get("pending_skills", {})
+	staff_people = s.get("staff_people", {})
+	pending_people = s.get("pending_people", {})
+	candidates = s.get("candidates", {})
+	candidates_day = int(s.get("candidates_day", 0))
 	_migrate_staff()
+	_migrate_people()
+	refresh_candidates()
 	skill_news = s.get("skill_news", [])
 	ads = s.get("ads", [])
 	freezer = s.get("freezer", [])
@@ -822,10 +836,12 @@ func front_customer_ready() -> Node:
 	return f if bool(f.call("is_ready_to_pay")) else null
 
 
-func checkout() -> void:
+## by_staff: 계산한 알바의 일 ("" = 플레이어). 친절한 알바는 가끔 만족 점수를 더함
+func checkout(by_staff: String = "") -> bool:
+	var kind := false
 	var f := front_customer_ready()
 	if f == null:
-		return
+		return false
 	var total := int(f.call("total_price"))
 	money += total
 	revenue_today += total
@@ -835,7 +851,13 @@ func checkout() -> void:
 		sold_kinds[sk] = int(sold_kinds.get(sk, 0)) + 1
 	queue.erase(f)
 	var review: Dictionary = react(f.get("breads"))
-	review["score"] = clampf(float(review.get("score", 50.0)) + float(f.call("score_bonus")), 0.0, 100.0)
+	var bonus := float(f.call("score_bonus"))
+	if by_staff != "":
+		var sp := skill_spec(by_staff)
+		if float(sp.get("kind_chance", 0.0)) > 0.0 and randf() < float(sp.get("kind_chance", 0.0)):
+			bonus += float(sp.get("kind_bonus", 0.0))
+			kind = true
+	review["score"] = clampf(float(review.get("score", 50.0)) + bonus, 0.0, 100.0)
 	if bool(f.call("wants_drink")):
 		drinks_today += 1
 	reviews.append(review)
@@ -856,6 +878,7 @@ func checkout() -> void:
 	_toast("+%s원 · 계산대에서 %s 손님에게 건네세요" % [Props.money_text(total), need], 4.0)
 	_soil_counter()
 	_update_hud()
+	return kind
 
 
 ## 계산할 때마다 계산대에 조금씩 얼룩 (쓸수록 더러워짐). data cleaning.counter_per_checkout
@@ -1281,6 +1304,19 @@ func skill_spec(job: String, skill: String = "") -> Dictionary:
 	var over: Variant = ((staff_jobs().get(job, {}) as Dictionary).get("skill_override", {}) as Dictionary).get(sk, {})
 	if over is Dictionary:
 		spec.merge(over, true)
+	# 고용한 사람의 특징 (홀·주방): 일 속도·오차·실수·친절
+	if skill == "" and staff_people.has(job):
+		var t := trait_spec(job, str((staff_people[job] as Dictionary).get("trait", "")))
+		if not t.is_empty():
+			spec["trait"] = str((staff_people[job] as Dictionary).get("trait", ""))
+			spec["speed"] = float(spec.get("speed", 1.0)) * float(t.get("speed_mult", 1.0))
+			var sm := float(t.get("spread_mult", 1.0))
+			spec["measure_spread"] = float(spec.get("measure_spread", 0.02)) * sm
+			spec["divide_spread"] = float(spec.get("divide_spread", 0.1)) * sm
+			spec["mistake_chance"] = float((t.get("mistake_chance", {}) as Dictionary).get(sk, 0.0))
+			spec["mistake_mult"] = float(t.get("mistake_mult", 1.0))
+			spec["kind_chance"] = float(t.get("kind_chance", 0.0))
+			spec["kind_bonus"] = float((t.get("kind_bonus", {}) as Dictionary).get(sk, 0.0))
 	return spec
 
 
@@ -1295,6 +1331,8 @@ func skill_available(skill: String) -> bool:
 
 ## 이 일을 이 숙련도로 할 때 하루 일당
 func wage_of(job: String, skill: String = "") -> int:
+	if skill == "" and staff_people.has(job):
+		return int((staff_people[job] as Dictionary).get("wage", 0))
 	var s := skill if skill != "" else staff_skill(job)
 	var base := float((staff_jobs().get(job, {}) as Dictionary).get("wage", 0))
 	return int(roundf(base * float(skill_spec(job, s).get("wage_mult", 1.0)) / 1000.0) * 1000.0)
@@ -1306,6 +1344,10 @@ func hire(job: String, skill: String) -> String:
 		return "아직 구할 수 없어요"
 	if not skill_available(skill):
 		return "평판이 더 올라야 이 숙련도 지원자가 와요"
+	if is_candidate_job(job):
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		return _take_person(job, make_person(job, skill, rng, ""))
 	if not hired.has(job):
 		hired.append(job)
 		new_hires.append(job)
@@ -1323,6 +1365,13 @@ func hire(job: String, skill: String) -> String:
 
 
 func _apply_pending_skills() -> void:
+	for job in pending_people:
+		if hired.has(job):
+			var p: Dictionary = pending_people[job]
+			staff_people[job] = p
+			staff_skills[job] = str(p.get("skill", "beginner"))
+			morning_news.append("알바(%s) 새 사람 %s 님이 왔어요 · %s" % [str((staff_jobs().get(job, {}) as Dictionary).get("name", job)), str(p.get("name", "")), person_text(job, p)])
+	pending_people.clear()
 	for job in pending_skills:
 		if hired.has(job):
 			staff_skills[job] = pending_skills[job]
@@ -1338,7 +1387,7 @@ func _skill_news() -> void:
 	for s in specs:
 		if float((specs[s] as Dictionary).get("min_reputation", 0)) > 0.0 and skill_available(s) and not skill_news.has(s):
 			skill_news.append(s)
-			morning_news.append("평판이 올라 %s 알바 지원자가 와요 (모니터 알바 탭, 빠르고 정확하지만 일당이 비싸요)" % str((specs[s] as Dictionary).get("name", s)))
+			morning_news.append("평판이 올라 %s 청소부를 구할 수 있어요 (모니터 알바 탭 · 빠르지만 일당이 비싸요)" % str((specs[s] as Dictionary).get("name", s)))
 
 ## 예전 알바(계산·음료·계량·분할)를 새 역할(홀·주방)로. 숙련도는 둘 중 높은 쪽
 func _migrate_staff() -> void:
@@ -1363,6 +1412,156 @@ func _migrate_staff() -> void:
 	pending_skills = pend
 
 
+# ---------------------------------------------------------------- 알바 지원자 (홀·주방)
+
+func candidate_spec() -> Dictionary:
+	return GameData.section("staff").get("candidates", {})
+
+
+func is_candidate_job(job: String) -> bool:
+	return (candidate_spec().get("candidate_jobs", []) as Array).has(job)
+
+
+## 특징 한 가지 (data staff.traits.일.id). 없으면 {}
+func trait_spec(job: String, id: String) -> Dictionary:
+	var t: Variant = ((GameData.section("staff").get("traits", {}) as Dictionary).get(job, {}) as Dictionary).get(id, {})
+	return t if t is Dictionary else {}
+
+
+func staff_person(job: String) -> Dictionary:
+	return staff_people.get(job, {})
+
+
+## "중수 · 친절함" (특징이 없으면 숙련도만)
+func person_text(job: String, p: Dictionary) -> String:
+	var sk := str((skill_specs().get(str(p.get("skill", "beginner")), {}) as Dictionary).get("name", ""))
+	var t := trait_spec(job, str(p.get("trait", "")))
+	return sk if t.is_empty() else "%s · %s" % [sk, str(t.get("name", ""))]
+
+
+## 지금 날짜·평판으로 숙련도 하나 뽑기 (data staff.candidates.odds)
+func roll_skill(rng: RandomNumberGenerator) -> String:
+	var odds: Dictionary = candidate_spec().get("odds", {})
+	var weights := {}
+	var total := 0.0
+	for sk in odds:
+		var o: Dictionary = odds[sk]
+		var w := float(o.get("base", 0.0)) + float(o.get("per_day", 0.0)) * float(day - 1) + float(o.get("per_rep", 0.0)) * maxf(reputation - float(o.get("rep_from", 0.0)), 0.0)
+		w = clampf(w, float(o.get("min", 0.0)), float(o.get("max", 1.0)))
+		weights[sk] = w
+		total += w
+	var r := rng.randf() * total
+	for sk in weights:
+		r -= float(weights[sk])
+		if r <= 0.0:
+			return str(sk)
+	return "beginner"
+
+
+func _random_name(rng: RandomNumberGenerator, taken: Array) -> String:
+	var nm: Dictionary = GameData.section("staff").get("names", {})
+	var fam: Array = nm.get("family", ["김"])
+	var giv: Array = nm.get("given", ["민", "지"])
+	var out := ""
+	for _try in 20:
+		out = str(fam[rng.randi_range(0, fam.size() - 1)]) + str(giv[rng.randi_range(0, giv.size() - 1)]) + str(giv[rng.randi_range(0, giv.size() - 1)])
+		if not taken.has(out) and out.substr(1, 1) != out.substr(2, 1):
+			break
+	return out
+
+
+## 지원자 한 명. trait "?" 면 그 일의 특징 중 하나를 아무거나
+func make_person(job: String, skill: String, rng: RandomNumberGenerator, trait_id: String = "?", taken: Array = []) -> Dictionary:
+	var tr := trait_id
+	if tr == "?":
+		var all: Array = ((GameData.section("staff").get("traits", {}) as Dictionary).get(job, {}) as Dictionary).keys()
+		tr = str(all[rng.randi_range(0, all.size() - 1)]) if not all.is_empty() else ""
+	var jit := float(candidate_spec().get("wage_jitter", 0.1))
+	var w := float(wage_of(job, skill)) * float(trait_spec(job, tr).get("wage_mult", 1.0)) * rng.randf_range(1.0 - jit, 1.0 + jit)
+	return {"name": _random_name(rng, taken), "skill": skill, "trait": tr, "wage": int(roundf(w / 1000.0) * 1000.0)}
+
+
+## 오늘의 지원자 (알바 탭이 열린 역할만, 하루에 한 번 새로). force: 날이 바뀌었을 때
+func refresh_candidates(force: bool = false) -> void:
+	if candidates_day == day and not force:
+		return
+	candidates_day = day
+	candidates = {}
+	if not owns("monitor"):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var taken: Array = []
+	for p in staff_people.values():
+		taken.append(str((p as Dictionary).get("name", "")))
+	for job in candidate_spec().get("candidate_jobs", []):
+		if not unlocked(staff_jobs().get(job, {})):
+			continue
+		var list: Array = []
+		for i in int(candidate_spec().get("count", 3)):
+			var p := make_person(str(job), roll_skill(rng), rng, "?", taken)
+			taken.append(p["name"])
+			list.append(p)
+		candidates[job] = list
+
+
+func _candidate_news() -> void:
+	var n := 0
+	var best := false
+	for job in candidates:
+		for p in (candidates[job] as Array):
+			n += 1
+			best = best or str((p as Dictionary).get("skill", "")) == "expert"
+	if n > 0:
+		morning_news.append("오늘의 알바 지원자 %d명이 왔어요%s (모니터 알바 탭)" % [n, " · 고수도 있어요!" if best else ""])
+
+
+## 지원자 고용 (없던 일이면 내일부터 출근, 있던 일이면 내일 아침 이 사람으로 바뀜). 안 되면 이유
+func hire_candidate(job: String, index: int) -> String:
+	var list: Array = candidates.get(job, [])
+	if index < 0 or index >= list.size():
+		return "이미 다른 곳에 갔어요"
+	if not unlocked(staff_jobs().get(job, {})):
+		return "아직 구할 수 없어요"
+	var p: Dictionary = list[index]
+	list.remove_at(index)
+	candidates[job] = list
+	return _take_person(job, p)
+
+
+func _take_person(job: String, p: Dictionary) -> String:
+	if not hired.has(job) or new_hires.has(job):
+		if not hired.has(job):
+			hired.append(job)
+			new_hires.append(job)
+		staff_people[job] = p
+		staff_skills[job] = str(p.get("skill", "beginner"))
+		pending_people.erase(job)
+		pending_skills.erase(job)
+		return ""
+	pending_people[job] = p
+	pending_skills.erase(job)
+	return ""
+
+
+## 지금 사람 그대로 두기 (바꾸기로 한 것 취소)
+func keep_person(job: String) -> void:
+	pending_people.erase(job)
+
+
+## 예전 저장: 홀·주방 알바가 사람 정보 없이 숙련도만 있으면 이름을 붙여 둠 (특징 없음)
+func _migrate_people() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	for job in hired:
+		if is_candidate_job(str(job)) and not staff_people.has(job):
+			staff_people[job] = make_person(str(job), staff_skill(str(job)), rng, "")
+	for job in pending_skills.keys():
+		if is_candidate_job(str(job)):
+			pending_people[job] = make_person(str(job), str(pending_skills[job]), rng, "")
+			pending_skills.erase(job)
+
+
 func has_staff(job: String) -> bool:
 	return hired.has(job)
 
@@ -1381,6 +1580,8 @@ func set_hired(job: String, on: bool) -> void:
 		new_hires.erase(job)
 		pending_skills.erase(job)
 		staff_skills.erase(job)
+		staff_people.erase(job)
+		pending_people.erase(job)
 
 
 func _spent(kind: String, amount: int) -> void:
@@ -1423,6 +1624,8 @@ func _pay_wages() -> void:
 			hired.erase(job)
 			pending_skills.erase(job)
 			staff_skills.erase(job)
+			staff_people.erase(job)
+			pending_people.erase(job)
 			morning_news.append("알바(%s)가 일당을 못 받아 그만뒀어요" % str(spec.get("name", job)))
 	new_hires.clear()
 	if paid_total > 0:
@@ -2113,7 +2316,7 @@ func _restore_leftovers() -> void:
 	leftover_breads.clear()
 	var note := ""
 	if moldy > 0:
-		note = "어제 남은 빵 %d개가 상했어요 · 쓰레기통에 버려요 (진열대에 있으면 손님이 보고 실망해요 · 청소 알바는 진열대 말고 나머지를 버려 줘요)" % moldy
+		note = "어제 남은 빵 %d개가 상했어요 · 쓰레기통에 버려요 (진열대에 있으면 손님이 보고 실망해요 · 청소부는 진열대 말고 나머지를 버려 줘요)" % moldy
 	if stale > 0:
 		note = ("어제 남은 빵 %d개가 딱딱해졌어요 · 팔면 평판이 깎여요" % stale) + ("\n" + note if note != "" else "")
 	if note != "":

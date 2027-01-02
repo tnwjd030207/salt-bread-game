@@ -544,6 +544,12 @@
 - 확인 (자동): _test/t_round6 (청결·예약 열림·예약 반응·상한 빵 치우기·냉동·영수증), t_rules, t_plate, t_ui(1600×900·1024×600), t_street(시간 4개), t_ovenshot, tools/showcase_customers.gd, tools/showcase_bake.gd + 회귀 (t_reserve, t_reserve2, t_clean, t_early, t_price, t_door, t_grease, t_boxclick, t_spoil, t_staff2, t_resplan, t_carry12·r·l)
 - 확인 (직접): 게임에서 ① 홀 창밖 보기 ② 오븐 문 열고 지글거림 듣기·꺼내서 김 보기 ③ 재료 붓는 소리 비교 ④ 계산대 컴퓨터 발주 ⑤ 하루 마감 정산 ⑥ 손님 표정·몸짓
 
+### 2027-01-02 (25차 · 꾸미기 고치기 · 치즈 계량 · 알바 지원자) — 확인 전
+- [ ] 꾸미기: 피부색 1·2번째(거의 같음) → 하나로 (7가지). 고를 때 신발 색이 바뀌던 것 → 같이 하는 사람은 씨앗을 모두 같게 해 고른 것 말고는 안 바뀌고 신발은 늘 같은 색 (avatar.gd seed_of, customer.gd). 키·체격은 고르지 않고 모두 같음. 탭 얼굴·머리 / 옷·악세서리, 앞치마 색 8가지(하늘색 포함, 흰 옷에 안 묻히게 흰색 대신)
+- [ ] 꾸미기 더 자세히: 제빵사 옷 세운 깃·두 줄 단추, 앞치마 윗단·아랫단·주머니·목끈(어깨 따라 뒤로)·뒤 리본·소금빵 자수, 모자 주름·윗면, 얼굴 윗눈꺼풀 선·속눈썹·눈동자 가운데·귓속·콧등 빛 (remote_player.gd _add_uniform, customer.gd av). 확인: _test/t_avgrid.gd, _test/t_avedit.gd 사진
+- [ ] 치즈 소금빵: 반죽은 플레인과 같고 치즈는 성형 때만. 레시피 종이에 "성형할 때 (볼에 넣지 않아요) · 치즈 한 개에 10g · 모두 120g"으로 따로, 치즈를 볼에 넣으려 하면 안 들어가고 알림 (game_data ingredients.cheese.shaping_only, pouring.gd, props.gd). 확인: _test/t_cheesebowl.gd (볼에 0g, 플레인 반죽 위엔 올라감)
+- [ ] 알바 지원자: 홀·주방은 날마다 3명씩 새 지원자 (이름·숙련도 초보/중수/고수·특징·일당), 날짜·평판 따라 숙련도 확률. 특징: 홀 계산이 빠름·친절함, 주방 꼼꼼함·빠름(가끔 실수, 숙련도 높을수록 덜). 있던 역할에서 고르면 다음 날 아침 바뀜. 예전 저장 알바엔 이름을 붙임(특징 없음). 청소 알바 → 청소부, 숙련도만 골라 속도만 다름 (shop.gd 지원자, staff.gd, monitor_panel.gd _candidate_rows, game_data staff.candidates/traits/names). 멀티에서도 같은 지원자 (방장 기준). 확인: _test/t_hire.gd (_test/shots/hire_tab.png)
+
 ### 2027-01-02 (24차 · 멀티 캐릭터 꾸미기) — 확인 전
 - [ ] 캐릭터 꾸미기 창: 같이 하기 → 닉네임 옆 "캐릭터 꾸미기". 미리보기 돌리기(끌기·버튼)·얼굴 가까이, 탭 얼굴/머리/악세서리, 랜덤·처음으로·저장하고 닫기·취소 (scripts/avatar_editor.gd, title.gd). 1600×900·800×600·600×800 에서 안 잘림 (_test/t_avedit.gd)
 - [ ] 고르는 것: 피부색 8·얼굴형·눈·눈동자 색 8·눈썹·코 5·입 5·볼터치 3·주근깨 / 머리 모양 10·머리색 10·키·체격 5단계 / 수염 6·안경 5·머리 장식 3(+색 8)·귀걸이 3·얼굴 표시 3·목 2(+색 6)·마스크. 값은 game_data.json "avatar" (scripts/avatar.gd)

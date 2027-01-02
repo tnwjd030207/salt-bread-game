@@ -454,12 +454,15 @@ func _cart_buy() -> void:
 
 func _build_staff() -> void:
 	_label(_body, "알바 구하기 · 가진 돈 %s원 · %s" % [Props.money_text(int(_shop.get("money"))), str(_shop.call("rating_text"))], 22, UI.TEXT)
-	_label(_body, "홀·주방·청소 알바를 한 명씩. 고용하면 다음 날 아침부터 출근하고, 일당은 일한 날 밤에 나가요. 숙련도가 높을수록 빠르고(주방은 할 수 있는 일도 늘어요) 일당이 비싸요. 중급·숙련 지원자는 평판이 오르면 와요. 주방에서 쓴 기구·작업대·철판은 직접 청소해요.", 16, UI.MUTED)
+	_label(_body, "홀·주방 알바는 오늘 온 지원자 중에서 골라요 (날마다 새 지원자, 날이 지나고 평판이 오를수록 중수·고수가 자주 와요). 청소부는 숙련도만 골라요. 고용하면 다음 날 아침부터 출근하고, 일당은 일한 날 밤에 나가요. 숙련도가 높을수록 빠르고 정확하며(주방은 할 수 있는 일도 늘어요) 일당이 비싸요. 주방에서 쓴 기구·작업대·철판은 직접 청소해요.", 16, UI.MUTED)
 	var jobs: Dictionary = _shop.call("staff_jobs")
 	var skills: Dictionary = _shop.call("skill_specs")
 	for job in jobs:
 		var j: Dictionary = jobs[job]
 		var key: String = job
+		if bool(_shop.call("is_candidate_job", key)):
+			_candidate_rows(key, j)
+			continue
 		var hired := bool(_shop.call("has_staff", key))
 		var fresh := (_shop.get("new_hires") as Array).has(key)
 		var cur := str(_shop.call("staff_skill", key))
@@ -522,6 +525,99 @@ func _build_staff() -> void:
 						_msg.text = "내일 아침부터 %s 알바로 바뀌어요" % nm
 					else:
 						_msg.text = "%s 알바를 고용했어요. 내일 아침부터 와요" % nm))
+
+
+## 홀·주방: 지금 일하는 사람 + 오늘의 지원자 카드 (이름·숙련도·특징·일당)
+func _candidate_rows(key: String, j: Dictionary) -> void:
+	var skills: Dictionary = _shop.call("skill_specs")
+	var hired := bool(_shop.call("has_staff", key))
+	var fresh := (_shop.get("new_hires") as Array).has(key)
+	var person: Dictionary = _shop.call("staff_person", key)
+	var pend: Dictionary = (_shop.get("pending_people") as Dictionary).get(key, {})
+	var row := VBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	_body.add_child(row)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	row.add_child(h)
+	var state := " · 아직 없음"
+	if hired:
+		state = " · %s 님 (%s) · 일당 %s원 · %s" % [str(person.get("name", "")), str(_shop.call("person_text", key, person)), Props.money_text(int(_shop.call("wage_of", key))), "내일부터 출근" if fresh else "일하는 중"]
+		if not pend.is_empty():
+			state += " → 내일부터 %s 님" % str(pend.get("name", ""))
+	var l := _label(h, str(j.get("name", key)) + " 알바" + state, 18)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not bool(_shop.call("unlocked", j)):
+		_label(h, "%d일차부터" % int(j.get("unlock_day", 1)), 16, UI.MUTED)
+		if str(j.get("desc", "")) != "":
+			_label(row, str(j.get("desc", "")), 15, UI.MUTED)
+		return
+	if hired and not pend.is_empty():
+		_button(h, " 지금 사람 그대로 두기 ", func() -> void:
+			_do([["keep_person", [key]]], "", func(_r: Array) -> void:
+				_show("staff")
+				_msg.text = "%s 님이 계속 일해요" % str(person.get("name", ""))))
+	if hired:
+		_button(h, " 내보내기 ", func() -> void:
+			_do([["set_hired", [key, false]]], "알바 내보내기: %s %s" % [str(j.get("name", key)), str(person.get("name", ""))], func(_r: Array) -> void:
+				_show("staff")
+				_msg.text = "내보냈어요"))
+	if str(j.get("desc", "")) != "":
+		_label(row, str(j.get("desc", "")), 15, UI.MUTED)
+	var list: Array = (_shop.get("candidates") as Dictionary).get(key, [])
+	if list.is_empty():
+		_label(row, "오늘은 지원자가 더 없어요. 내일 새 지원자가 와요", 15, UI.MUTED)
+		return
+	_label(row, "오늘의 지원자 (내일이면 바뀌어요)", 15, UI.MUTED)
+	var cards := HFlowContainer.new()
+	cards.add_theme_constant_override("h_separation", 8)
+	cards.add_theme_constant_override("v_separation", 8)
+	row.add_child(cards)
+	var base_speed := float((_shop.call("skill_spec", key, "beginner") as Dictionary).get("speed", 1.0))
+	for i in list.size():
+		var idx: int = i
+		var p: Dictionary = list[i]
+		var sk := str(p.get("skill", "beginner"))
+		var tr: Dictionary = _shop.call("trait_spec", key, str(p.get("trait", "")))
+		var card := PanelContainer.new()
+		var cs := StyleBoxFlat.new()
+		cs.bg_color = Color("#fdf0d8") if sk == "expert" else (Color("#f6f0e6") if sk == "intermediate" else Color(1, 1, 1, 0.55))
+		cs.border_color = Color("#c9a27a")
+		cs.set_border_width_all(1 if sk == "beginner" else 2)
+		cs.set_corner_radius_all(8)
+		cs.set_content_margin_all(10)
+		card.add_theme_stylebox_override("panel", cs)
+		card.custom_minimum_size = Vector2(250, 0)
+		cards.add_child(card)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 3)
+		card.add_child(v)
+		var sk_name := str((skills.get(sk, {}) as Dictionary).get("name", sk))
+		_label(v, "%s · %s" % [str(p.get("name", "")), sk_name], 19, UI.TEXT)
+		if not tr.is_empty():
+			_label(v, "%s: %s" % [str(tr.get("name", "")), str(tr.get("desc", ""))], 15, Color("#7a4a22"))
+		var sp := float((_shop.call("skill_spec", key, sk) as Dictionary).get("speed", 1.0)) * float(tr.get("speed_mult", 1.0))
+		var spd := "보통 속도" if absf(sp - base_speed) < 0.01 else ("%.1f배 빠름" % (base_speed / maxf(sp, 0.05)) if sp < base_speed else "%.1f배 느림" % (sp / maxf(base_speed, 0.05)))
+		var tasks := ""
+		if key == "kitchen":
+			var names := {"measure": "계량", "knead": "반죽", "divide": "분할", "display": "진열"}
+			var tl: PackedStringArray = []
+			for t in ((j.get("tasks", {}) as Dictionary).get(sk, []) as Array):
+				tl.append(str(names.get(str(t), str(t))))
+			tasks = " · " + "·".join(tl)
+		_label(v, "일당 %s원 · %s%s" % [Props.money_text(int(p.get("wage", 0))), spd, tasks], 15, UI.MUTED)
+		var nm := str(p.get("name", ""))
+		var btn := _button(v, " %s 님 고용 " % nm if not hired or fresh else " %s 님으로 바꾸기 " % nm, func() -> void:
+			_do([["hire_candidate", [key, idx]]], "알바 %s: %s %s (일당 %s원)" % [str(j.get("name", key)), nm, sk_name, Props.money_text(int(p.get("wage", 0)))], func(r: Array) -> void:
+				var why := str(r[0])
+				_show("staff")
+				if why != "":
+					_msg.text = why
+				elif hired and not fresh:
+					_msg.text = "내일 아침부터 %s 님이 일해요" % nm
+				else:
+					_msg.text = "%s 님을 고용했어요. 내일 아침부터 와요" % nm))
+		btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 
 
 ## "초보로" / "중급으로" (받침 있으면 으로, ㄹ받침·받침 없으면 로)

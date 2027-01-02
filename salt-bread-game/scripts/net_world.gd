@@ -46,7 +46,7 @@ var _other_hold: Dictionary = {}  ## 다른 사람 아바타 -> [[물건, 그 �
 var _pourers: Dictionary = {}  ## 붓는 사람 id -> 줄기 그리는 노드 (pouring.gd)
 const PouringScript := preload("res://scripts/pouring.gd")
 ## 모니터·계산대 화면에 쓰는 가게 값 (들어온 사람 화면도 같게)
-const SHOP_VARS := ["prices", "price", "recipes_owned", "hired", "staff_skills", "pending_skills", "ads", "review_log", "bags", "bought_day"]
+const SHOP_VARS := ["prices", "price", "recipes_owned", "hired", "staff_skills", "pending_skills", "staff_people", "pending_people", "candidates", "candidates_day", "ads", "review_log", "bags", "bought_day"]
 
 
 func setup(s: Node, is_host: bool) -> void:
