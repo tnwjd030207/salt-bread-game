@@ -1097,7 +1097,9 @@ func _update_aim() -> void:
 				hud.show_target(_item_name(collider), "클릭: 소금 뿌리기" if n_salt <= 1 else "클릭: 철판의 빵 %d개에 소금 뿌리기" % n_salt)
 			"pour":
 				var verb := str(_ingredient_info(held.ingredient).get("verb", "붓기"))
-				if collider is Node and "knead" in collider and float((collider as Node).get("knead")) > 0.02:
+				if bool(_ingredient_info(held.ingredient).get("shaping_only", false)):
+					hud.show_target(_item_name(collider), "%s는 볼에 넣지 않아요 · 성형할 때 밀어 편 반죽 위에 클릭" % held.display_name)
+				elif collider is Node and "knead" in collider and float((collider as Node).get("knead")) > 0.02:
 					hud.show_target(_item_name(collider), "반죽을 시작해서 재료를 더 넣을 수 없어요")
 				else:
 					hud.show_target(_item_name(collider), "누른 채 끌기: %s (%s)" % [verb, held.display_name])

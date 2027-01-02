@@ -577,8 +577,11 @@ static func recipe_lines(recipe_id: String) -> PackedStringArray:
 		var tg := maxf(roundf(float(targets[id]) * tol), 1.0)
 		lines.append("%s   %s g (±%s g)%s" % [str(info.get("name", id)), num(float(targets[id])), num(tg), note])
 	if recipe.has("cheese_per_piece"):
+		# 치즈는 반죽 재료가 아님: 성형할 때 한 개씩 올림 (계량 재료와 따로)
 		var cpp := float(recipe.get("cheese_per_piece", 10))
-		lines.append("%s   %s g (한 개에 %s g)" % [str((names.get("cheese", {}) as Dictionary).get("name", "치즈")), num(cpp * GameData.pieces(recipe)), num(cpp)])
+		lines.append("")
+		lines.append("성형할 때 (볼에 넣지 않아요)")
+		lines.append("%s   한 개에 %s g · 모두 %s g" % [str((names.get("cheese", {}) as Dictionary).get("name", "치즈")), num(cpp), num(cpp * GameData.pieces(recipe))])
 	var steps: Array = recipe.get("steps", [])
 	if not steps.is_empty():
 		lines.append("")
